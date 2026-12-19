@@ -1,0 +1,6 @@
+{
+  "name": "Daily Expense Tracker",
+  "description": "Fast daily expense tracker inspired by a clean dark bottom-sheet mobile flow.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

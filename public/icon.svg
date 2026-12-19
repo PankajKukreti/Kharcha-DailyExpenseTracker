@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Kharcha: Daily Expense Tracker">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#3B82F6" />
+      <stop offset="100%" stop-color="#1E40AF" />
+    </linearGradient>
+    <linearGradient id="bolt" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FDE047" />
+      <stop offset="100%" stop-color="#F59E0B" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <path d="M188 134h146c22 0 40 18 40 40v126c0 44-36 80-80 80H168c-22 0-40-18-40-40v-18h146c18 0 32-14 32-32V174c0-22-18-40-40-40h-78z" fill="#F4F1ED" />
+  <rect x="212" y="190" width="96" height="16" rx="8" fill="#8C96A5" />
+  <rect x="196" y="226" width="82" height="16" rx="8" fill="#8C96A5" />
+  <rect x="288" y="226" width="32" height="16" rx="8" fill="#8C96A5" />
+  <rect x="188" y="262" width="128" height="16" rx="8" fill="#8C96A5" />
+  <rect x="180" y="298" width="78" height="16" rx="8" fill="#8C96A5" />
+  <rect x="272" y="298" width="34" height="16" rx="8" fill="#8C96A5" />
+  <path d="M172 114h48l-28 56h36l-68 100 18-68h-34z" fill="url(#bolt)" />
+</svg>

@@ -1,0 +1,166 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background-color: #000000;
+  font-family: var(--font-sans);
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Rule #7: Every animation and transition uses ease-in-out and lasts >= 500ms */
+@keyframes sheetSlideUp {
+  from {
+    transform: translateY(100%);
+    opacity: 0.72;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes popupSlideDown {
+  from {
+    transform: translateY(-20px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes backdropFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes viewSlideIn {
+  from {
+    transform: translateX(28px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes countdownScale {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes ambientBreathe {
+  0%,
+  100% {
+    opacity: 0.16;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 0.3;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes caretBlink {
+  0%,
+  45% {
+    opacity: 1;
+  }
+  55%,
+  100% {
+    opacity: 0.15;
+  }
+}
+
+@keyframes gentleFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-sheet-up {
+  animation: sheetSlideUp 520ms ease-in-out forwards;
+}
+
+.animate-popup-down {
+  animation: popupSlideDown 500ms ease-in-out forwards;
+}
+
+.animate-backdrop-in {
+  animation: backdropFadeIn 500ms ease-in-out forwards;
+}
+
+.animate-view-in {
+  animation: viewSlideIn 500ms ease-in-out forwards;
+}
+
+.animate-countdown-bar {
+  transform-origin: left center;
+  animation: countdownScale 2000ms ease-in-out forwards;
+}
+
+.animate-countdown-voice {
+  transform-origin: left center;
+  animation: countdownScale 2000ms ease-in-out forwards;
+}
+
+.animate-ambient-breathe {
+  animation: ambientBreathe 8000ms ease-in-out infinite;
+}
+
+.animate-caret-blink {
+  animation: caretBlink 1000ms ease-in-out infinite;
+}
+
+.animate-gentle-in {
+  animation: gentleFadeIn 550ms ease-in-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-sheet-up,
+  .animate-popup-down,
+  .animate-backdrop-in,
+  .animate-view-in,
+  .animate-ambient-breathe,
+  .animate-caret-blink,
+  .animate-gentle-in {
+    animation-duration: 1ms;
+    animation-iteration-count: 1;
+  }
+}
