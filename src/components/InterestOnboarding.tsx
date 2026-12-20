@@ -103,9 +103,10 @@ export function InterestOnboarding({
           <button
             type="button"
             onClick={onSkip}
+            aria-label="Go back without hiding personalize"
             className="min-h-[40px] rounded-full px-3 text-[13.5px] font-medium text-[#94A3B8] hover:text-white"
           >
-            Skip
+            Back
           </button>
         </div>
 

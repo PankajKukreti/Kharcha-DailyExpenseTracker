@@ -112,12 +112,25 @@ export function SettingsModal({
           <label className="flex min-h-[54px] cursor-pointer items-center justify-between gap-3 rounded-2xl bg-white/[0.04] px-4 py-2.5">
             <div>
               <p className="text-[14px] font-medium text-white">Continuous Batch Mode</p>
-              <p className="text-[12px] text-[#94A3B8]">Re-opens mic automatically until you say “Done”</p>
+              <p className="text-[12px] text-[#94A3B8]">Keeps listening until you tap or say “Done”</p>
             </div>
             <input
               type="checkbox"
               checked={settings.batchMode}
               onChange={(e) => onUpdateSettings({ batchMode: e.target.checked })}
+              className="h-5 w-5 accent-[#F97316]"
+            />
+          </label>
+
+          <label className="flex min-h-[54px] cursor-pointer items-center justify-between gap-3 rounded-2xl bg-white/[0.04] px-4 py-2.5">
+            <div>
+              <p className="text-[14px] font-medium text-white">Sound chimes</p>
+              <p className="text-[12px] text-[#94A3B8]">Soft tones when listening or saving</p>
+            </div>
+            <input
+              type="checkbox"
+              checked={settings.soundEnabled}
+              onChange={(e) => onUpdateSettings({ soundEnabled: e.target.checked })}
               className="h-5 w-5 accent-[#F97316]"
             />
           </label>

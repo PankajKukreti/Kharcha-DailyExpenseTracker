@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   Download,
-  Repeat,
+  LayoutGrid,
   Search,
   Settings,
   Sparkles,
@@ -19,7 +19,12 @@ import {
   parseVoiceInput,
   toLocalDateISO,
 } from './lib/parser';
-import { playListenStartChime, playSaveSuccessChime, playUndoChime } from './lib/sound';
+import {
+  playListenStartChime,
+  playSaveSuccessChime,
+  playUndoChime,
+  setSoundEnabled,
+} from './lib/sound';
 import {
   AppSettings,
   AppState,
@@ -35,6 +40,7 @@ import {
   saveAppState,
   Transaction,
 } from './lib/store';
+import { useVoiceRecognition } from './lib/useVoiceRecognition';
 import { CategoryBar } from './components/CategoryBar';
 import { ClassicView } from './components/ClassicView';
 import { HeroDashboard } from './components/HeroDashboard';
@@ -46,42 +52,6 @@ import { RotateNotice } from './components/RotateNotice';
 import { SettingsModal } from './components/SettingsModal';
 import { VoiceConfirmSheet } from './components/VoiceConfirmSheet';
 import { VoiceDock, VoiceOrbState } from './components/VoiceDock';
-
-interface SpeechRecognitionAlternativeLike {
-  transcript: string;
-}
-
-interface SpeechRecognitionResultLike {
-  isFinal: boolean;
-  length: number;
-  [index: number]: SpeechRecognitionAlternativeLike;
-}
-
-interface SpeechRecognitionEventLike {
-  results: ArrayLike<SpeechRecognitionResultLike>;
-}
-
-interface SpeechRecognitionLike {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  maxAlternatives: number;
-  start: () => void;
-  stop: () => void;
-  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
-  onerror: ((event: { error: string }) => void) | null;
-  onend: (() => void) | null;
-}
-
-type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
-
-function getSpeechRecognition(): SpeechRecognitionCtor | null {
-  const win = window as unknown as {
-    SpeechRecognition?: SpeechRecognitionCtor;
-    webkitSpeechRecognition?: SpeechRecognitionCtor;
-  };
-  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
-}
 
 const FILTER_TABS: readonly string[] = [
   'All',
@@ -98,12 +68,11 @@ const FILTER_TABS: readonly string[] = [
   'Income',
 ] as const;
 
-const SILENCE_AFTER_SPEECH_MS = 1700;
-const SILENCE_INITIAL_MS = 4000;
-
 export default function App() {
   const [state, setState] = useState<AppState>(() => loadAppState());
-  const [showSplash, setShowSplash] = useState(() => !loadAppState().settings.autoListenOnOpen);
+  const [showSplash, setShowSplash] = useState(
+    () => !(loadAppState().settings.autoListenOnOpen && loadAppState().settings.uiStyle === 'voice')
+  );
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [manualDraft, setManualDraft] = useState<(Partial<Transaction> & { id?: string }) | null>(
@@ -113,31 +82,35 @@ export default function App() {
   const [activeFilter, setActiveFilter] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Voice runtime state
-  const [orbState, setOrbState] = useState<VoiceOrbState>('idle');
-  const [interimText, setInterimText] = useState('');
-  const [audioLevel, setAudioLevel] = useState(0);
+  // Transient UI states (voice phase comes directly from useVoiceRecognition)
+  const [overrideOrbState, setOverrideOrbState] = useState<'idle' | 'processing' | 'success'>('idle');
   const [statusHint, setStatusHint] = useState<string | null>(null);
   const [lastDeleted, setLastDeleted] = useState<Transaction | null>(null);
 
   const stateRef = useRef(state);
+  const pendingVoiceRef = useRef(pendingVoice);
+  const manualDraftRef = useRef(manualDraft);
+  const hintTimerRef = useRef<number | null>(null);
+  const successTimerRef = useRef<number | null>(null);
+  const processTimerRef = useRef<number | null>(null);
+  const batchReopenRef = useRef<number | null>(null);
+  const emptyBatchCountRef = useRef(0);
+  const holdModeRef = useRef(false);
+  const autoListenAttemptedRef = useRef(false);
+
   useEffect(() => {
     stateRef.current = state;
+    setSoundEnabled(state.settings.soundEnabled);
     saveAppState(state);
   }, [state]);
 
-  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
-  const transcriptRef = useRef('');
-  const silenceTimerRef = useRef<number | null>(null);
-  const finishHandledRef = useRef(false);
-  const hintTimerRef = useRef<number | null>(null);
-  const successTimerRef = useRef<number | null>(null);
-  const audioStreamRef = useRef<MediaStream | null>(null);
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const rafRef = useRef<number | null>(null);
-  const batchReopenRef = useRef<number | null>(null);
-  const holdModeRef = useRef(false);
-  const autoListenAttemptedRef = useRef(false);
+  useEffect(() => {
+    pendingVoiceRef.current = pendingVoice;
+  }, [pendingVoice]);
+
+  useEffect(() => {
+    manualDraftRef.current = manualDraft;
+  }, [manualDraft]);
 
   const currencySpec = getCurrencySpec(state.settings.currency);
 
@@ -154,125 +127,88 @@ export default function App() {
     }
   }, []);
 
-  const clearSilenceTimer = useCallback(() => {
-    if (silenceTimerRef.current !== null) {
-      window.clearTimeout(silenceTimerRef.current);
-      silenceTimerRef.current = null;
-    }
-  }, []);
-
-  const stopAudioMeter = useCallback(() => {
-    if (rafRef.current !== null) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-    if (audioStreamRef.current) {
-      audioStreamRef.current.getTracks().forEach((t) => t.stop());
-      audioStreamRef.current = null;
-    }
-    if (audioCtxRef.current) {
-      audioCtxRef.current.close().catch(() => {
-        // Ignore close failure
-      });
-      audioCtxRef.current = null;
-    }
-    setAudioLevel(0);
-  }, []);
-
-  const startAudioMeter = useCallback(async () => {
-    try {
-      if (!navigator.mediaDevices?.getUserMedia) return;
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      audioStreamRef.current = stream;
-      const Ctx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!Ctx) return;
-      const ctx = new Ctx();
-      audioCtxRef.current = ctx;
-      const source = ctx.createMediaStreamSource(stream);
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 256;
-      source.connect(analyser);
-      const data = new Uint8Array(analyser.frequencyBinCount);
-
-      const tick = () => {
-        analyser.getByteFrequencyData(data);
-        let sum = 0;
-        for (let i = 0; i < data.length; i++) {
-          sum += data[i];
-        }
-        const avg = sum / data.length;
-        setAudioLevel(Math.min(1, avg / 75));
-        rafRef.current = requestAnimationFrame(tick);
-      };
-      rafRef.current = requestAnimationFrame(tick);
-    } catch {
-      // Fall back quietly to gentle animation if microphone meter stream is blocked
-      setAudioLevel(0.28);
-    }
-  }, []);
-
-  const flashSuccess = useCallback((msg: string, isIncome = false) => {
-    setOrbState('success');
-    playSaveSuccessChime(isIncome);
-    triggerHaptic([12, 26, 12]);
-    showHint(msg, 3000);
-    if (successTimerRef.current !== null) {
-      window.clearTimeout(successTimerRef.current);
-    }
-    successTimerRef.current = window.setTimeout(() => {
-      setOrbState('idle');
-    }, 950);
-  }, [showHint]);
-
-  const stopRecognitionSafe = useCallback(() => {
-    clearSilenceTimer();
-    stopAudioMeter();
-    const rec = recognitionRef.current;
-    recognitionRef.current = null;
-    if (rec) {
-      try {
-        rec.stop();
-      } catch {
-        // Already stopped
-      }
-    }
-  }, [clearSilenceTimer, stopAudioMeter]);
-
-  // Ref holder so batch re-open always invokes the latest startListening
-  const startListeningRef = useRef<((fromHold?: boolean) => void) | null>(null);
-
-  const scheduleBatchReopen = useCallback(() => {
-    if (!stateRef.current.settings.batchMode) return;
+  const clearBatchReopen = useCallback(() => {
     if (batchReopenRef.current !== null) {
       window.clearTimeout(batchReopenRef.current);
-    }
-    batchReopenRef.current = window.setTimeout(() => {
       batchReopenRef.current = null;
-      if (stateRef.current.settings.batchMode && !pendingVoice && !manualDraft) {
-        startListeningRef.current?.(false);
+    }
+  }, []);
+
+  const flashSuccess = useCallback(
+    (msg: string, isIncome = false) => {
+      setOverrideOrbState('success');
+      playSaveSuccessChime(isIncome);
+      triggerHaptic([12, 26, 12]);
+      showHint(msg, 3000);
+      if (successTimerRef.current !== null) {
+        window.clearTimeout(successTimerRef.current);
       }
-    }, 1150);
-  }, [manualDraft, pendingVoice]);
+      successTimerRef.current = window.setTimeout(() => {
+        setOverrideOrbState('idle');
+      }, 950);
+    },
+    [showHint]
+  );
+
+  // Ref holder so callbacks can cleanly invoke latest startVoice without circular deps
+  const startVoiceRef = useRef<((fromHold?: boolean) => boolean) | null>(null);
+
+  const scheduleBatchReopen = useCallback(
+    (delayMs = 1150) => {
+      clearBatchReopen();
+      if (!stateRef.current.settings.batchMode || stateRef.current.settings.uiStyle !== 'voice') {
+        return;
+      }
+      batchReopenRef.current = window.setTimeout(() => {
+        batchReopenRef.current = null;
+        if (
+          stateRef.current.settings.batchMode &&
+          stateRef.current.settings.uiStyle === 'voice' &&
+          !pendingVoiceRef.current &&
+          !manualDraftRef.current
+        ) {
+          startVoiceRef.current?.(false);
+        }
+      }, delayMs);
+    },
+    [clearBatchReopen]
+  );
+
+  const stopBatchMode = useCallback(
+    (cancelVoice: () => void, message = 'Batch mode finished.') => {
+      clearBatchReopen();
+      emptyBatchCountRef.current = 0;
+      cancelVoice();
+      setOverrideOrbState('idle');
+      setState((prev) => ({
+        ...prev,
+        settings: { ...prev.settings, batchMode: false },
+      }));
+      showHint(message, 2600);
+    },
+    [clearBatchReopen, showHint]
+  );
 
   const processTranscript = useCallback(
     (rawText: string) => {
       const cleaned = rawText.trim();
-      if (!cleaned) {
-        setOrbState('idle');
-        showHint("Didn't catch that — tap the orb or type manually.", 2800);
-        return;
+      if (!cleaned) return;
+
+      emptyBatchCountRef.current = 0;
+      setOverrideOrbState('processing');
+
+      if (processTimerRef.current !== null) {
+        window.clearTimeout(processTimerRef.current);
       }
 
-      setOrbState('processing');
-      setInterimText('');
-
-      window.setTimeout(() => {
+      processTimerRef.current = window.setTimeout(() => {
+        processTimerRef.current = null;
         const result = parseVoiceInput(cleaned, stateRef.current.settings.currency);
 
         if (result.kind === 'command_done') {
-          setOrbState('idle');
+          clearBatchReopen();
+          emptyBatchCountRef.current = 0;
+          setOverrideOrbState('idle');
           setState((prev) => ({
             ...prev,
             settings: { ...prev.settings, batchMode: false },
@@ -286,7 +222,7 @@ export default function App() {
             (a, b) => b.createdAt - a.createdAt
           );
           if (sorted.length === 0) {
-            setOrbState('idle');
+            setOverrideOrbState('idle');
             showHint('No recent entry to delete.', 2600);
             return;
           }
@@ -298,11 +234,12 @@ export default function App() {
           }));
           playUndoChime();
           triggerHaptic(12);
-          setOrbState('idle');
+          setOverrideOrbState('idle');
           showHint(
             `Deleted ${target.note} (${formatMoney(target.amount, stateRef.current.settings.currency, { compact: true })}).`,
             3800
           );
+          if (stateRef.current.settings.batchMode) scheduleBatchReopen(1200);
           return;
         }
 
@@ -311,7 +248,7 @@ export default function App() {
             (a, b) => b.createdAt - a.createdAt
           );
           if (sorted.length === 0) {
-            setOrbState('idle');
+            setOverrideOrbState('idle');
             showHint('No recent entry to update.', 2600);
             return;
           }
@@ -326,140 +263,111 @@ export default function App() {
             `Updated ${target.note} to ${formatMoney(result.amount, stateRef.current.settings.currency, { compact: true })}`,
             target.type === 'income'
           );
+          if (stateRef.current.settings.batchMode) scheduleBatchReopen(1250);
           return;
         }
 
         if (result.kind === 'transaction') {
-          setOrbState('idle');
+          setOverrideOrbState('idle');
           setPendingVoice(result.data);
           return;
         }
 
-        setOrbState('idle');
-        showHint(`Try saying “Spent 180 on Uber” or “Received 5000 salary”.`, 3800);
-      }, 280);
+        setOverrideOrbState('idle');
+        showHint(`Try saying “Tea 20”, “Butter at 20”, or “Salary 5000”.`, 3800);
+        if (stateRef.current.settings.batchMode) scheduleBatchReopen(1600);
+      }, 220);
     },
-    [flashSuccess, showHint]
+    [clearBatchReopen, flashSuccess, scheduleBatchReopen, showHint]
   );
 
-  const finalizeListening = useCallback(() => {
-    if (finishHandledRef.current) return;
-    finishHandledRef.current = true;
-    const spoken = transcriptRef.current.trim();
-    stopRecognitionSafe();
-    processTranscript(spoken);
-  }, [processTranscript, stopRecognitionSafe]);
-
-  const startListening = useCallback(
-    (fromHold = false) => {
-      if (recognitionRef.current) {
-        finalizeListening();
+  const voice = useVoiceRecognition({
+    currencyCode: state.settings.currency,
+    onFinalTranscript: processTranscript,
+    onNoSpeech: () => {
+      setOverrideOrbState('idle');
+      if (stateRef.current.settings.batchMode) {
+        emptyBatchCountRef.current += 1;
+        if (emptyBatchCountRef.current >= 2) {
+          emptyBatchCountRef.current = 0;
+          clearBatchReopen();
+          setState((prev) => ({
+            ...prev,
+            settings: { ...prev.settings, batchMode: false },
+          }));
+          showHint('Batch paused — no speech heard. Tap orb anytime.', 3600);
+          return;
+        }
+        showHint("Didn't hear that — listening again (say “Done” to stop)…", 2200);
+        scheduleBatchReopen(900);
         return;
       }
-
-      if (batchReopenRef.current !== null) {
-        window.clearTimeout(batchReopenRef.current);
-        batchReopenRef.current = null;
+      showHint("Didn't hear anything — tap the orb or type manually.", 3000);
+    },
+    onUnavailable: (_reason, message) => {
+      clearBatchReopen();
+      emptyBatchCountRef.current = 0;
+      setOverrideOrbState('idle');
+      if (stateRef.current.settings.batchMode) {
+        setState((prev) => ({
+          ...prev,
+          settings: { ...prev.settings, batchMode: false },
+        }));
       }
+      showHint(message, 3800);
+      // Suggestion #1: Open quick-tap manual entry automatically when voice is unavailable on phones
+      window.setTimeout(() => {
+        if (!manualDraftRef.current && stateRef.current.settings.uiStyle === 'voice') {
+          setManualDraft({});
+        }
+      }, 320);
+    },
+  });
+
+  const startVoice = useCallback(
+    (fromHold = false): boolean => {
+      clearBatchReopen();
       setPendingVoice(null);
       setManualDraft(null);
       setLastDeleted(null);
-
-      const SpeechRec = getSpeechRecognition();
-      if (!navigator.onLine || !SpeechRec) {
-        showHint('Voice needs internet and a supported browser — tap keyboard to type.', 4000);
-        return;
-      }
-
-      try {
-        const rec = new SpeechRec();
-        rec.lang = navigator.language || 'en-US';
-        rec.continuous = true;
-        rec.interimResults = true;
-        rec.maxAlternatives = 1;
-        recognitionRef.current = rec;
-        transcriptRef.current = '';
-        finishHandledRef.current = false;
-        holdModeRef.current = fromHold;
-
-        setInterimText('');
-        setOrbState('listening');
+      holdModeRef.current = fromHold;
+      const started = voice.start(fromHold);
+      if (started) {
         playListenStartChime();
         triggerHaptic(8);
-        void startAudioMeter();
-
-        if (!fromHold) {
-          silenceTimerRef.current = window.setTimeout(() => {
-            finalizeListening();
-          }, SILENCE_INITIAL_MS);
-        }
-
-        rec.onresult = (event) => {
-          const chunks: string[] = [];
-          for (let i = 0; i < event.results.length; i++) {
-            const part = (event.results[i][0]?.transcript ?? '').trim();
-            if (part) chunks.push(part);
-          }
-          const combined = chunks.join(' ').replace(/\s+/g, ' ').trim();
-          transcriptRef.current = combined;
-          setInterimText(combined);
-
-          if (!holdModeRef.current) {
-            clearSilenceTimer();
-            silenceTimerRef.current = window.setTimeout(() => {
-              finalizeListening();
-            }, SILENCE_AFTER_SPEECH_MS);
-          }
-        };
-
-        rec.onerror = (event) => {
-          stopRecognitionSafe();
-          finishHandledRef.current = true;
-          setOrbState('idle');
-          setInterimText('');
-          if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-            showHint('Allow microphone access in browser settings, or type manually.', 4200);
-          } else if (event.error === 'no-speech') {
-            showHint("Didn't hear anything — tap the orb to try again.", 2800);
-          } else if (event.error !== 'aborted') {
-            showHint('Voice unavailable right now — tap keyboard to type.', 3400);
-          }
-        };
-
-        rec.onend = () => {
-          if (!finishHandledRef.current) {
-            finalizeListening();
-          }
-        };
-
-        rec.start();
-      } catch {
-        stopRecognitionSafe();
-        setOrbState('idle');
-        showHint('Could not start voice — tap keyboard to type.', 3400);
       }
+      return started;
     },
-    [clearSilenceTimer, finalizeListening, showHint, startAudioMeter, stopRecognitionSafe]
+    [clearBatchReopen, voice]
   );
 
   useEffect(() => {
-    startListeningRef.current = startListening;
-  }, [startListening]);
+    startVoiceRef.current = startVoice;
+  }, [startVoice]);
 
-  // Optional Auto-Listen on Open
+  const orbState: VoiceOrbState = voice.isStarting
+    ? 'starting'
+    : voice.isListening
+      ? 'listening'
+      : overrideOrbState;
+
+  // Optional Auto-Listen on Open (Style B only)
   useEffect(() => {
     if (
+      state.settings.uiStyle === 'voice' &&
       state.settings.autoListenOnOpen &&
       !autoListenAttemptedRef.current &&
       !showSplash
     ) {
       autoListenAttemptedRef.current = true;
-      const t = window.setTimeout(() => startListening(false), 300);
+      const t = window.setTimeout(() => {
+        startVoiceRef.current?.(false);
+      }, 320);
       return () => window.clearTimeout(t);
     }
-  }, [showSplash, startListening, state.settings.autoListenOnOpen]);
+  }, [showSplash, state.settings.autoListenOnOpen, state.settings.uiStyle]);
 
-  // Keyboard Escape closes open overlays cleanly
+  // Escape closes open overlays cleanly
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
@@ -472,15 +380,15 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [manualDraft, pendingVoice, showOnboarding, showSettings]);
 
-  // Clean up voice resources on unmount
+  // Cleanup timers on unmount
   useEffect(() => {
     return () => {
-      stopRecognitionSafe();
+      clearBatchReopen();
       if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current);
       if (successTimerRef.current !== null) window.clearTimeout(successTimerRef.current);
-      if (batchReopenRef.current !== null) window.clearTimeout(batchReopenRef.current);
+      if (processTimerRef.current !== null) window.clearTimeout(processTimerRef.current);
     };
-  }, [stopRecognitionSafe]);
+  }, [clearBatchReopen]);
 
   const handleConfirmVoiceEntry = useCallback(
     (entry: ParsedTransaction) => {
@@ -503,7 +411,7 @@ export default function App() {
         tx.type === 'income'
       );
       if (stateRef.current.settings.batchMode) {
-        scheduleBatchReopen();
+        scheduleBatchReopen(1100);
       }
     },
     [flashSuccess, scheduleBatchReopen]
@@ -563,12 +471,40 @@ export default function App() {
     showHint('Entry restored.', 2200);
   }, [lastDeleted, showHint]);
 
-  const handleUpdateSettings = useCallback((patch: Partial<AppSettings>) => {
+  const handleUpdateSettings = useCallback(
+    (patch: Partial<AppSettings>) => {
+      if (patch.uiStyle && patch.uiStyle !== stateRef.current.settings.uiStyle) {
+        clearBatchReopen();
+        voice.cancel();
+        setOverrideOrbState('idle');
+      }
+      setState((prev) => ({
+        ...prev,
+        settings: { ...prev.settings, ...patch },
+      }));
+    },
+    [clearBatchReopen, voice]
+  );
+
+  const handleToggleBatch = useCallback(() => {
+    if (stateRef.current.settings.batchMode) {
+      stopBatchMode(voice.cancel, 'Batch mode OFF.');
+      return;
+    }
+    emptyBatchCountRef.current = 0;
     setState((prev) => ({
       ...prev,
-      settings: { ...prev.settings, ...patch },
+      settings: { ...prev.settings, batchMode: true },
     }));
-  }, []);
+    // Immediately begin listening so the user is never left wondering if Batch is active!
+    const started = startVoice(false);
+    if (!started) {
+      setState((prev) => ({
+        ...prev,
+        settings: { ...prev.settings, batchMode: false },
+      }));
+    }
+  }, [startVoice, stopBatchMode, voice.cancel]);
 
   const stats = useMemo(
     () => computeDashboardStats(state.transactions, state.settings.monthlyBudget),
@@ -576,17 +512,17 @@ export default function App() {
   );
 
   const livePills = useMemo(
-    () => parseLiveTokens(interimText, currencySpec.symbol, state.settings.currency),
-    [currencySpec.symbol, interimText, state.settings.currency]
+    () => parseLiveTokens(voice.interimText, currencySpec.symbol, state.settings.currency),
+    [currencySpec.symbol, state.settings.currency, voice.interimText]
   );
 
   const detectedVoiceType: 'expense' | 'income' = useMemo(() => {
-    if (!interimText.trim()) return 'expense';
+    if (!voice.interimText.trim()) return 'expense';
     return livePills.some((p) => p.kind === 'type' && p.label === 'Income') ||
       livePills.some((p) => p.kind === 'category' && p.label === 'Income')
       ? 'income'
       : 'expense';
-  }, [interimText, livePills]);
+  }, [livePills, voice.interimText]);
 
   const filteredTransactions = useMemo(() => {
     const todayISO = toLocalDateISO();
@@ -680,6 +616,7 @@ export default function App() {
               isDemo: false,
             }));
           }}
+          onChangeCurrencyCode={(code) => handleUpdateSettings({ currency: code })}
           onSwitchToVoiceStyle={() => handleUpdateSettings({ uiStyle: 'voice' })}
         />
         <RotateNotice />
@@ -690,15 +627,15 @@ export default function App() {
 
   return (
     <div className="relative min-h-[100dvh] w-full bg-[#080A0E] text-[#F1F5F9]">
-      {/* Calm full-width ambient edge wash (shifts subtly coral/amber ↔ emerald when listening) */}
+      {/* Calm full-width ambient edge wash */}
       <div
         aria-hidden="true"
         className="animate-edge-wash pointer-events-none fixed inset-0 z-0 transition-all duration-700"
         style={{
           background:
-            orbState === 'listening' && detectedVoiceType === 'income'
+            (voice.isStarting || voice.isListening) && detectedVoiceType === 'income'
               ? 'linear-gradient(to top, rgba(16,185,129,0.22) 0%, rgba(15,23,42,0.28) 32%, #080A0E 70%)'
-              : orbState === 'listening'
+              : voice.isStarting || voice.isListening
                 ? 'linear-gradient(to top, rgba(249,115,22,0.2) 0%, rgba(15,23,42,0.28) 32%, #080A0E 70%)'
                 : 'linear-gradient(to top, rgba(249,115,22,0.12) 0%, rgba(79,70,229,0.11) 24%, #080A0E 58%)',
         }}
@@ -706,11 +643,10 @@ export default function App() {
 
       <PwaUpdateBanner />
 
-      {/* Main Responsive Shell: Thumb-friendly mobile + balanced 2-column desktop */}
-      <div className="relative z-10 mx-auto flex min-h-[100dvh] w-full max-w-5xl flex-col px-4 pb-[168px] pt-[max(14px,env(safe-area-inset-top))] sm:px-6 lg:pb-[156px]">
-        {/* Top Bar: ISO Currency Dropdown (left) | CSV Export + Batch Toggle + Settings (right) */}
-        <header className="mb-4 flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2.5">
+      <div className="relative z-10 mx-auto flex min-h-[100dvh] w-full max-w-5xl flex-col px-4 pb-[176px] pt-[max(14px,env(safe-area-inset-top))] sm:px-6 lg:pb-[160px]">
+        {/* Clean Top Bar: Currency (left) | Classic toggle + CSV + Personalize + Settings (right) */}
+        <header className="mb-4 flex items-center justify-between gap-2.5">
+          <div className="flex min-w-0 items-center gap-2">
             <div className="relative">
               <select
                 aria-label="Select currency"
@@ -720,7 +656,7 @@ export default function App() {
                   handleUpdateSettings({ currency: nextCode });
                   showHint(`Currency set to ${nextCode}`, 2000);
                 }}
-                className="min-h-[42px] appearance-none rounded-full border border-white/[0.1] bg-[#121620]/90 pl-3.5 pr-8 text-[13.5px] font-semibold text-white transition-colors hover:border-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316]"
+                className="min-h-[40px] appearance-none rounded-full border border-white/[0.1] bg-[#121620]/90 pl-3.5 pr-8 text-[13.5px] font-semibold text-white transition-colors hover:border-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316]"
               >
                 {CURRENCIES.map((c) => (
                   <option key={c.code} value={c.code} className="bg-[#0F131C] text-white">
@@ -742,19 +678,12 @@ export default function App() {
           <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
-              onClick={() =>
-                handleUpdateSettings({ batchMode: !state.settings.batchMode })
-              }
-              aria-pressed={state.settings.batchMode}
-              title="Continuous Batch Mode"
-              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-full border px-3 text-[12.5px] font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316] ${
-                state.settings.batchMode
-                  ? 'border-[#FBBF24]/60 bg-[#F97316]/20 text-[#FDBA74]'
-                  : 'border-white/[0.1] bg-[#121620]/90 text-[#CBD5E1] hover:border-white/25 hover:text-white'
-              }`}
+              onClick={() => handleUpdateSettings({ uiStyle: 'classic' })}
+              aria-label="Switch to Classic Tap style"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[#3B82F6]/35 bg-[#2563EB]/15 px-3 text-[12.5px] font-semibold text-[#93C5FD] whitespace-nowrap transition-colors hover:bg-[#2563EB]/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#60A5FA]"
             >
-              <Repeat className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">Batch</span>
+              <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Classic</span>
             </button>
 
             <button
@@ -765,10 +694,20 @@ export default function App() {
               }}
               aria-label="Export transactions to CSV"
               title="Export CSV"
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-white/[0.1] bg-[#121620]/90 px-3 text-[12.5px] font-medium text-[#CBD5E1] whitespace-nowrap transition-colors hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316]"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.1] bg-[#121620]/90 text-[#CBD5E1] transition-colors hover:border-white/25 hover:text-white sm:w-auto sm:gap-1.5 sm:px-3"
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>CSV</span>
+              <span className="hidden text-[12.5px] font-medium sm:inline">CSV</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowOnboarding(true)}
+              aria-label="Personalize categories and quick items"
+              title="Personalize"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.1] bg-[#121620]/90 text-[#FDBA74] transition-colors hover:border-[#F97316]/40 hover:bg-[#F97316]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316]"
+            >
+              <Sparkles className="h-[16px] w-[16px]" />
             </button>
 
             <button
@@ -784,7 +723,6 @@ export default function App() {
 
         {/* Responsive Content Grid */}
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)] lg:items-start lg:gap-8">
-          {/* Left Column (or Top on Mobile): Hero Dashboard + Category Breakdown + Optional Personalize Strip */}
           <div className="space-y-4 lg:sticky lg:top-6">
             <HeroDashboard
               currency={state.settings.currency}
@@ -837,9 +775,7 @@ export default function App() {
             )}
           </div>
 
-          {/* Right Column (or Middle Feed on Mobile): Search + Filter Bar + Scrollable Transaction Feed */}
           <div className="space-y-3.5">
-            {/* Search input — STRICTLY NO microphone icon inside */}
             <div className="relative">
               <Search
                 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]"
@@ -855,7 +791,6 @@ export default function App() {
               />
             </div>
 
-            {/* Interactive Filter Tabs */}
             <div
               role="tablist"
               aria-label="Filter transactions"
@@ -888,13 +823,15 @@ export default function App() {
               })}
             </div>
 
-            {/* Scrollable Transaction Feed */}
-            <section aria-label="Recent transactions" className="divide-y divide-white/[0.06] rounded-[24px] border border-white/[0.08] bg-[#10141C]/85 px-2 backdrop-blur-sm">
+            <section
+              aria-label="Recent transactions"
+              className="divide-y divide-white/[0.06] rounded-[24px] border border-white/[0.08] bg-[#10141C]/85 px-2 backdrop-blur-sm"
+            >
               {filteredTransactions.length === 0 ? (
                 <div className="px-4 py-10 text-center">
                   <p className="text-[15px] font-medium text-[#CBD5E1]">No matching entries</p>
                   <p className="mt-1 text-[13px] text-[#64748B]">
-                    Tap the orb below and say something like “Spent 180 on Uber”.
+                    Tap the orb below and say something like “Tea 20” or “Uber 180”.
                   </p>
                 </div>
               ) : (
@@ -958,29 +895,34 @@ export default function App() {
       <VoiceDock
         orbState={orbState}
         detectedType={detectedVoiceType}
-        audioLevel={audioLevel}
-        interimText={interimText}
+        interimText={voice.interimText}
         livePills={livePills}
         batchMode={state.settings.batchMode}
         statusHint={statusHint}
-        onTapStartStop={() => startListening(false)}
-        onHoldStart={() => startListening(true)}
-        onHoldEnd={() => {
-          if (holdModeRef.current) {
-            finalizeListening();
+        onTapStartStop={() => {
+          if (voice.isActive) {
+            voice.stop();
+          } else {
+            startVoice(false);
           }
         }}
-        onOpenManual={() => setManualDraft({})}
-        onToggleBatch={() => {
-          const next = !state.settings.batchMode;
-          handleUpdateSettings({ batchMode: next });
-          showHint(
-            next
-              ? 'Batch mode ON — say “Done” when finished.'
-              : 'Batch mode OFF.',
-            2600
-          );
+        onHoldStart={() => {
+          if (!voice.isActive) {
+            startVoice(true);
+          }
         }}
+        onHoldEnd={() => {
+          if (holdModeRef.current && voice.isActive) {
+            voice.stop();
+          }
+        }}
+        onStopBatch={() => stopBatchMode(voice.cancel, 'Batch mode finished.')}
+        onOpenManual={() => {
+          clearBatchReopen();
+          voice.cancel();
+          setManualDraft({});
+        }}
+        onToggleBatch={handleToggleBatch}
       />
 
       {/* Voice Confirmation Card (3s auto-save countdown + shared 5x+ typo guard) */}
@@ -997,22 +939,25 @@ export default function App() {
           onCancel={() => {
             setPendingVoice(null);
             showHint('Cancelled.', 1800);
+            if (stateRef.current.settings.batchMode) scheduleBatchReopen(1000);
           }}
         />
       )}
 
-      {/* Secondary Manual Entry / Edit Drawer (5 fields + +/- calculator keypad) */}
+      {/* Manual Entry / Edit Drawer with quick-tap items row & smart prefix suggestions */}
       {manualDraft !== null && (
         <ManualEntryDrawer
           currency={state.settings.currency}
           initialEntry={manualDraft}
+          recentTransactions={state.transactions}
+          customQuickItems={state.settings.customQuickItems}
           onSave={handleSaveManual}
           onDelete={handleDeleteEntry}
           onClose={() => setManualDraft(null)}
         />
       )}
 
-      {/* Optional Pinterest-style First-Time Personalization */}
+      {/* Personalization Sheet (backing out keeps the card visible until actually saved!) */}
       {showOnboarding && (
         <InterestOnboarding
           initialSelected={state.settings.selectedInterests}
@@ -1023,10 +968,9 @@ export default function App() {
               customQuickItems: quickItems,
             });
             setShowOnboarding(false);
-            showHint('Preferences saved!', 2400);
+            showHint('Preferences saved! Quick items updated.', 2600);
           }}
           onSkip={() => {
-            handleUpdateSettings({ hasCompletedOnboarding: true });
             setShowOnboarding(false);
           }}
         />
@@ -1038,7 +982,18 @@ export default function App() {
           settings={state.settings}
           isDemo={Boolean(state.isDemo)}
           entryCount={state.transactions.length}
-          onUpdateSettings={handleUpdateSettings}
+          onUpdateSettings={(patch) => {
+            if (patch.batchMode === true && !stateRef.current.settings.batchMode) {
+              setShowSettings(false);
+              handleToggleBatch();
+              return;
+            }
+            if (patch.batchMode === false && stateRef.current.settings.batchMode) {
+              stopBatchMode(voice.cancel, 'Batch mode OFF.');
+              return;
+            }
+            handleUpdateSettings(patch);
+          }}
           onReopenPersonalize={() => {
             setShowSettings(false);
             setShowOnboarding(true);
@@ -1080,10 +1035,7 @@ export default function App() {
         />
       )}
 
-      {/* Calm portrait-only message for sideways phones */}
       <RotateNotice />
-
-      {/* Single clean opening splash */}
       {showSplash && <OpeningSplash onDone={() => setShowSplash(false)} />}
     </div>
   );

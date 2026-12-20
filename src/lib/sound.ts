@@ -1,9 +1,18 @@
 // Subtle synthesized Web Audio chimes — zero external audio files, offline-safe
 
 let audioCtx: AudioContext | null = null;
+let soundEnabled = true;
+
+export function setSoundEnabled(enabled: boolean) {
+  soundEnabled = enabled;
+}
+
+export function isSoundEnabled(): boolean {
+  return soundEnabled;
+}
 
 function getAudioContext(): AudioContext | null {
-  if (typeof window === 'undefined') {
+  if (!soundEnabled || typeof window === 'undefined') {
     return null;
   }
   const Ctx =
@@ -34,6 +43,9 @@ function playTone(
   delaySec = 0,
   type: OscillatorType = 'sine'
 ) {
+  if (!soundEnabled) {
+    return;
+  }
   const ctx = getAudioContext();
   if (!ctx) {
     return;

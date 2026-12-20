@@ -5,8 +5,10 @@ import {
   Clock,
   Coffee,
   Home,
+  Mic,
   MoreHorizontal,
   ShoppingBag,
+  Square,
   Zap,
 } from 'lucide-react';
 import {
@@ -14,7 +16,6 @@ import {
   CATEGORY_COLORS,
   CategoryId as ClassicCatId,
   formatAmount,
-  formatPreviewText,
   formatSavedPopup,
   getItemSuggestions,
   ItemSuggestion,
@@ -23,6 +24,8 @@ import {
 import { getCurrencySpec } from '../lib/currencies';
 import { triggerHaptic } from '../lib/haptics';
 import { parseVoiceInput, toLocalDateISO } from '../lib/parser';
+import { playListenStartChime, playSaveSuccessChime, playUndoChime } from '../lib/sound';
+import { useVoiceRecognition } from '../lib/useVoiceRecognition';
 import {
   AddCustomItemResult,
   ExpenseEntry,
@@ -61,6 +64,7 @@ interface ClassicViewProps {
   onImportBackup: (raw: string) => void;
   onLoadSample: () => void;
   onClearAll: () => void;
+  onChangeCurrencyCode: (currencyCode: string) => void;
   onSwitchToVoiceStyle: () => void;
 }
 
@@ -95,6 +99,7 @@ export function ClassicView({
   onImportBackup,
   onLoadSample,
   onClearAll,
+  onChangeCurrencyCode,
   onSwitchToVoiceStyle,
 }: ClassicViewProps) {
   const currencySymbol = getCurrencySpec(currencyCode).symbol;
@@ -186,6 +191,7 @@ export function ClassicView({
         ids.push(created.id);
       }
       lastSavedIdsRef.current = ids;
+      playSaveSuccessChime(false);
       triggerHaptic([12, 24, 12]);
       showNotice('saved', formatSavedPopup(entries, currencySymbol), ids.length > 0);
     },
@@ -241,60 +247,127 @@ export function ClassicView({
     [customItems, derived]
   );
 
+  const processRawText = useCallback(
+    (rawText: string) => {
+      const combined = rawText.trim();
+      if (!combined) return;
+      const sharedResult = parseVoiceInput(combined, currencyCode);
+      const classicParsed = parseExpenseInput(combined, customItems, currencySymbol);
+
+      if (sharedResult.kind === 'command_delete_last') {
+        const latest = [...transactions].sort((a, b) => b.createdAt - a.createdAt)[0];
+        if (!latest) {
+          showNotice('info', 'No recent entry to delete.');
+          return;
+        }
+        onDeleteTransactions([latest.id]);
+        playUndoChime();
+        showNotice('info', `Deleted ${latest.note}.`);
+        return;
+      }
+
+      if (sharedResult.kind === 'command_update_amount') {
+        const latest = [...transactions].sort((a, b) => b.createdAt - a.createdAt)[0];
+        if (!latest) {
+          showNotice('info', 'No recent entry to update.');
+          return;
+        }
+        onUpdateTransaction(latest.id, { amount: sharedResult.amount });
+        playSaveSuccessChime(latest.type === 'income');
+        showNotice('saved', `Updated ${latest.note} to ${formatAmount(sharedResult.amount, currencySymbol)}.`);
+        return;
+      }
+
+      if (classicParsed.length > 0) {
+        const matched = classicParsed.filter((p) => p.type === 'matched');
+        const unknowns = classicParsed.filter((p) => p.type === 'unknown');
+        if (matched.length === 1 && unknowns.length === 0) {
+          requestSave(matched[0].category, matched[0].item, matched[0].amount, matched[0].dayOffset);
+          return;
+        }
+        if (matched.length > 0) {
+          commitShared(matched);
+        }
+        if (unknowns.length > 0) {
+          setUnknownQueue(unknowns);
+        }
+        return;
+      }
+
+      if (sharedResult.kind === 'transaction') {
+        const classicCat = mapV10ToV9Category(sharedResult.data.category);
+        requestSave(classicCat, sharedResult.data.note, sharedResult.data.amount);
+        return;
+      }
+
+      showNotice('info', 'Try "Butter at 20" or "milk 28".');
+    },
+    [commitShared, currencyCode, currencySymbol, customItems, onDeleteTransactions, onUpdateTransaction, requestSave, showNotice, transactions]
+  );
+
   const handleSubmitBar = useCallback(() => {
     const combined = `${inputText.trim()} ${amountText.trim()}`.trim();
     if (!combined) return;
-    // Try shared natural-language parser first ("Butter at 20", "milk @10", "two fifty coffee")
-    const sharedResult = parseVoiceInput(combined, currencyCode);
-    const classicParsed = parseExpenseInput(combined, customItems, currencySymbol);
-
     setInputText('');
     setAmountText('');
     inputRef.current?.blur();
     amountRef.current?.blur();
     setIsItemFocused(false);
+    processRawText(combined);
+  }, [amountText, inputText, processRawText]);
 
-    if (classicParsed.length > 0) {
-      const matched = classicParsed.filter((p) => p.type === 'matched');
-      const unknowns = classicParsed.filter((p) => p.type === 'unknown');
-      if (matched.length === 1 && unknowns.length === 0) {
-        requestSave(matched[0].category, matched[0].item, matched[0].amount, matched[0].dayOffset);
-        return;
-      }
-      if (matched.length > 0) {
-        commitShared(matched);
-      }
-      if (unknowns.length > 0) {
-        setUnknownQueue(unknowns);
-      }
+  const voice = useVoiceRecognition({
+    currencyCode,
+    onFinalTranscript: (spoken) => {
+      processRawText(spoken);
+    },
+    onNoSpeech: () => {
+      showNotice('info', "Didn't hear anything — tap the mic or type below.");
+    },
+    onUnavailable: (_reason, message) => {
+      showNotice('info', message);
+      window.setTimeout(() => inputRef.current?.focus(), 80);
+    },
+  });
+
+  const handleMicClick = () => {
+    if (voice.isActive) {
+      voice.stop();
       return;
     }
-
-    if (sharedResult.kind === 'transaction') {
-      const classicCat = mapV10ToV9Category(sharedResult.data.category);
-      requestSave(classicCat, sharedResult.data.note, sharedResult.data.amount);
-      return;
+    const started = voice.start(false);
+    if (started) {
+      playListenStartChime();
+      triggerHaptic(8);
     }
-
-    showNotice('info', 'Try "Butter at 20" or "milk 28".');
-  }, [amountText, commitShared, currencyCode, currencySymbol, customItems, inputText, requestSave, showNotice]);
+  };
 
   const liveSuggestions = useMemo(() => {
-    if (!isItemFocused || activeCategory || unknownQueue.length > 0) return [];
+    if (!isItemFocused || activeCategory || unknownQueue.length > 0 || voice.isActive) return [];
     return getItemSuggestions(inputText, customItems, derived.itemCounts, 4);
-  }, [activeCategory, customItems, derived.itemCounts, inputText, isItemFocused, unknownQueue.length]);
+  }, [activeCategory, customItems, derived.itemCounts, inputText, isItemFocused, unknownQueue.length, voice.isActive]);
 
-  const slotState: StatusSlotState | null = pendingWarning
+  const slotState: StatusSlotState | null = voice.isActive
     ? {
-        kind: 'warning',
-        id: pendingWarning.id,
-        text: `Did you mean ${formatAmount(pendingWarning.amount, currencySymbol)} for ${pendingWarning.item}? (usually ${formatAmount(pendingWarning.typical, currencySymbol)})`,
-        secondaryLabel: 'Cancel',
-        primaryLabel: 'Yes, save',
+        kind: 'info',
+        id: 1,
+        text: voice.interimText
+          ? `“${voice.interimText}”`
+          : voice.isStarting
+            ? 'Opening mic…'
+            : 'Listening… speak now (e.g. "Tea 20")',
       }
-    : liveSuggestions.length > 0
-      ? { kind: 'suggestions', items: liveSuggestions }
-      : notice;
+    : pendingWarning
+      ? {
+          kind: 'warning',
+          id: pendingWarning.id,
+          text: `Did you mean ${formatAmount(pendingWarning.amount, currencySymbol)} for ${pendingWarning.item}? (usually ${formatAmount(pendingWarning.typical, currencySymbol)})`,
+          secondaryLabel: 'Cancel',
+          primaryLabel: 'Yes, save',
+        }
+      : liveSuggestions.length > 0
+        ? { kind: 'suggestions', items: liveSuggestions }
+        : notice;
 
   return (
     <div className="flex min-h-[100dvh] w-full items-center justify-center bg-[#000000] sm:bg-[#050608] sm:p-4">
@@ -407,7 +480,7 @@ export function ClassicView({
               onFocus={() => setIsItemFocused(true)}
               onBlur={() => window.setTimeout(() => setIsItemFocused(false), 120)}
               onChange={(e) => setInputText(e.target.value)}
-              placeholder='Item (e.g. "Butter at 20")'
+              placeholder='Item (e.g. Butter 20)'
               className="min-w-0 flex-1 bg-transparent pr-2 text-[14.5px] text-white placeholder:text-[#8E959E] focus:outline-none"
             />
             <span className="h-7 w-px bg-white/[0.12]" />
@@ -420,13 +493,35 @@ export function ClassicView({
               placeholder={currencySymbol}
               className="w-[64px] shrink-0 bg-transparent px-2 text-center text-[15px] font-semibold tabular-nums text-white placeholder:text-[#8E959E] focus:outline-none"
             />
-            <button
-              type="submit"
-              aria-label="Add expense"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#2563EB] text-white hover:bg-[#1D4ED8]"
-            >
-              <ArrowUp className="h-5 w-5" />
-            </button>
+            {voice.isActive ? (
+              <button
+                type="button"
+                onClick={handleMicClick}
+                aria-label="Stop listening"
+                aria-pressed={true}
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#EA580C] text-white ring-2 ring-[#FDBA74]/60 transition-colors"
+              >
+                <Square className="h-3.5 w-3.5 fill-white stroke-white" />
+              </button>
+            ) : inputText.trim() || amountText.trim() ? (
+              <button
+                type="submit"
+                aria-label="Add expense"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#2563EB] text-white hover:bg-[#1D4ED8] transition-colors"
+              >
+                <ArrowUp className="h-5 w-5" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleMicClick}
+                aria-label="Speak an expense"
+                aria-pressed={false}
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#2563EB] text-white hover:bg-[#1D4ED8] transition-colors"
+              >
+                <Mic className="h-5 w-5" />
+              </button>
+            )}
           </form>
         </section>
 
@@ -499,7 +594,19 @@ export function ClassicView({
             isDemo={isDemo}
             entryCount={transactions.length}
             currency={currencySymbol}
-            onChangeCurrency={() => showNotice('info', 'Change currency in Style B top bar.')}
+            onChangeCurrency={(sym) => {
+              const codeMap: Record<string, string> = {
+                '₹': 'INR',
+                $: 'USD',
+                '€': 'EUR',
+                '£': 'GBP',
+                '¥': 'JPY',
+                AED: 'AED',
+              };
+              const nextCode = codeMap[sym] ?? currencyCode;
+              onChangeCurrencyCode(nextCode);
+              showNotice('saved', `Currency updated to ${nextCode}.`);
+            }}
             onShare={() => {
               navigator.clipboard?.writeText(window.location.href).catch(() => {});
               showNotice('saved', 'Link copied!');

@@ -376,7 +376,7 @@ function detectDateISO(text: string): string {
 }
 
 const NOISE_WORDS =
-  /\b(rs|inr|usd|eur|gbp|jpy|aed|dollars|dollar|bucks|buck|euros|euro|pounds|pound|rupees|rupee|dirhams|dirham|spent|spend|paid|pay|bought|buy|ordered|order|received|receive|credited|credit|earned|earn|got|just|now|right|today|yesterday|last|night|day|before|on|at|for|from|to|in|my|the|a|an|of|and|with|via|by|using|through|please|add|added|log|logged|enter|save|put|upi|gpay|phonepe|paytm|cash|card|credit|debit|bank|transfer|online|expense|income|rs\.)\b/gi;
+  /\b(rs|inr|usd|eur|gbp|jpy|aed|dollars|dollar|bucks|buck|euros|euro|pounds|pound|rupees|rupee|dirhams|dirham|spent|spend|paid|pay|bought|buy|ordered|order|received|receive|credited|credit|earned|earn|got|just|now|right|today|yesterday|last|night|day|before|on|at|for|from|to|in|my|the|a|an|of|and|with|via|by|using|through|please|can|you|could|would|will|hey|ok|okay|me|i|want|like|tell|about|around|maybe|record|track|add|added|log|logged|enter|save|put|upi|gpay|phonepe|paytm|cash|card|credit|debit|bank|transfer|online|expense|income|rs\.)\b/gi;
 
 function buildCleanNote(rawCleaned: string, category: CategoryId, type: TransactionType): string {
   const withoutDates = rawCleaned

@@ -252,6 +252,23 @@ body,
   animation: edgeWashDrift 9s ease-in-out infinite;
 }
 
+@keyframes voiceWaveBar {
+  0%,
+  100% {
+    transform: scaleY(0.32);
+    opacity: 0.65;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.animate-voice-wave {
+  transform-origin: center;
+  animation: voiceWaveBar 0.85s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-orb-morph,
   .animate-orb-morph-fast,
@@ -268,7 +285,8 @@ body,
   .animate-splash-bar,
   .animate-pinterest-float,
   .animate-pinterest-settle,
-  .animate-edge-wash {
+  .animate-edge-wash,
+  .animate-voice-wave {
     animation-duration: 1ms;
     animation-iteration-count: 1;
   }

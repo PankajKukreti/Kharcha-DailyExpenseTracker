@@ -20,6 +20,7 @@ export interface AppSettings {
   monthlyBudget: number;
   autoListenOnOpen: boolean;
   batchMode: boolean;
+  soundEnabled: boolean;
   uiStyle: UIStyle;
   hasCompletedOnboarding: boolean;
   selectedInterests: string[];
@@ -45,7 +46,8 @@ export function createDefaultSettings(currency = detectDefaultCurrency()): AppSe
     monthlyBudget: defaultBudget,
     autoListenOnOpen: false,
     batchMode: false,
-    uiStyle: 'voice',
+    soundEnabled: true,
+    uiStyle: 'classic',
     hasCompletedOnboarding: false,
     selectedInterests: [],
     customQuickItems: {},
