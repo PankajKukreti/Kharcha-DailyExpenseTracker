@@ -1,0 +1,417 @@
+import { CategoryId, PaymentMode, TransactionType } from '../data/categories';
+import { detectDefaultCurrency, getCurrencySpec } from './currencies';
+import { shiftLocalDateISO, toLocalDateISO } from './parser';
+
+export interface Transaction {
+  id: string;
+  amount: number;
+  type: TransactionType;
+  category: CategoryId;
+  paymentMode?: PaymentMode;
+  note: string;
+  date: string; // YYYY-MM-DD
+  createdAt: number;
+}
+
+export type UIStyle = 'voice' | 'classic';
+
+export interface AppSettings {
+  currency: string;
+  monthlyBudget: number;
+  autoListenOnOpen: boolean;
+  batchMode: boolean;
+  uiStyle: UIStyle;
+  hasCompletedOnboarding: boolean;
+  selectedInterests: string[];
+  customQuickItems: Record<string, string[]>;
+}
+
+export interface AppState {
+  transactions: Transaction[];
+  settings: AppSettings;
+  isDemo?: boolean;
+}
+
+export const STORAGE_KEY = 'kharcha_voice_v10';
+
+function makeId(): string {
+  return `tx_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function createDefaultSettings(currency = detectDefaultCurrency()): AppSettings {
+  const defaultBudget = currency === 'INR' ? 40000 : currency === 'JPY' ? 300000 : currency === 'KRW' ? 3000000 : 3000;
+  return {
+    currency,
+    monthlyBudget: defaultBudget,
+    autoListenOnOpen: false,
+    batchMode: false,
+    uiStyle: 'voice',
+    hasCompletedOnboarding: false,
+    selectedInterests: [],
+    customQuickItems: {},
+  };
+}
+
+export function createSampleTransactions(currency: string): Transaction[] {
+  const scale =
+    currency === 'INR' ? 1 : currency === 'JPY' ? 1.8 : currency === 'KRW' ? 16 : currency === 'KWD' ? 0.004 : 0.014;
+  const r = (inr: number) => {
+    const raw = inr * scale;
+    if (currency === 'KWD') return Math.round(raw * 100) / 100;
+    if (currency === 'INR' || currency === 'JPY' || currency === 'KRW') return Math.max(5, Math.round(raw / 5) * 5);
+    return Math.max(1, Math.round(raw));
+  };
+
+  const now = Date.now();
+  return [
+    {
+      id: makeId(),
+      amount: r(180),
+      type: 'expense',
+      category: 'Transport',
+      paymentMode: 'UPI/Online',
+      note: 'Uber to office',
+      date: toLocalDateISO(),
+      createdAt: now - 1000 * 60 * 35,
+    },
+    {
+      id: makeId(),
+      amount: r(240),
+      type: 'expense',
+      category: 'Food',
+      paymentMode: 'Card',
+      note: 'Lunch bowl & coffee',
+      date: toLocalDateISO(),
+      createdAt: now - 1000 * 60 * 140,
+    },
+    {
+      id: makeId(),
+      amount: r(450),
+      type: 'expense',
+      category: 'Groceries',
+      paymentMode: 'Cash',
+      note: 'Milk, veggies & fruit',
+      date: shiftLocalDateISO(-1),
+      createdAt: now - 1000 * 60 * 60 * 22,
+    },
+    {
+      id: makeId(),
+      amount: r(649),
+      type: 'expense',
+      category: 'Subscriptions',
+      paymentMode: 'Card',
+      note: 'Netflix monthly',
+      date: shiftLocalDateISO(-2),
+      createdAt: now - 1000 * 60 * 60 * 48,
+    },
+    {
+      id: makeId(),
+      amount: r(1200),
+      type: 'expense',
+      category: 'Bills',
+      paymentMode: 'UPI/Online',
+      note: 'Fiber internet bill',
+      date: shiftLocalDateISO(-3),
+      createdAt: now - 1000 * 60 * 60 * 72,
+    },
+    {
+      id: makeId(),
+      amount: r(5000),
+      type: 'income',
+      category: 'Income',
+      paymentMode: 'Bank',
+      note: 'Freelance design milestone',
+      date: shiftLocalDateISO(-4),
+      createdAt: now - 1000 * 60 * 60 * 96,
+    },
+  ];
+}
+
+export function createInitialState(): AppState {
+  const currency = detectDefaultCurrency();
+  return {
+    transactions: createSampleTransactions(currency),
+    settings: createDefaultSettings(currency),
+    isDemo: true,
+  };
+}
+
+export type ClassicCategoryId = 'Household' | 'Shopping' | 'Utility' | 'Extra';
+
+export function mapV9ToV10Category(cat: string, item: string): CategoryId {
+  const lower = item.toLowerCase();
+  if (/netflix|hotstar|prime|spotify|plan|subscription|recharge/.test(lower)) return 'Subscriptions';
+  if (/uber|auto|taxi|cab|ride|fuel|petrol|diesel|bus|metro|parking|car|bike/.test(lower)) return 'Transport';
+  if (/medicine|doctor|gym|health|pharmacy/.test(lower)) return 'Health';
+  if (/movie|cinema|game|party|trip|concert/.test(lower)) return 'Entertainment';
+  if (/tea|chai|coffee|snack|biscuit|peanut|dining|lunch|dinner|breakfast|pizza|burger|food/.test(lower)) return 'Food';
+  if (cat === 'Household') return 'Groceries';
+  if (cat === 'Shopping') return 'Shopping';
+  if (cat === 'Utility') return 'Bills';
+  return 'Other';
+}
+
+export function mapV10ToV9Category(cat: CategoryId): ClassicCategoryId {
+  if (cat === 'Groceries') return 'Household';
+  if (cat === 'Shopping') return 'Shopping';
+  if (cat === 'Bills' || cat === 'Subscriptions') return 'Utility';
+  return 'Extra';
+}
+
+function tryMigrateLegacyV9(): AppState | null {
+  const legacyKeys = ['kharcha_expense_tracker_v9', 'kharcha_expense_tracker_v8', 'kharcha_expense_tracker_v7'];
+  for (const key of legacyKeys) {
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as {
+        expenses?: Array<{ id?: string; category?: string; item?: string; amount?: number; timestamp?: number }>;
+        currency?: string;
+        isDemo?: boolean;
+      };
+      if (!parsed || !Array.isArray(parsed.expenses) || parsed.expenses.length === 0) continue;
+      // Only migrate if there are real entries or keep currency
+      const hasReal = parsed.expenses.some((e) => typeof e.id === 'string' && !e.id.startsWith('demo-'));
+      if (!hasReal && parsed.isDemo) continue;
+
+      const cur =
+        parsed.currency === '₹'
+          ? 'INR'
+          : parsed.currency === '$'
+            ? 'USD'
+            : parsed.currency === '€'
+              ? 'EUR'
+              : parsed.currency === '£'
+                ? 'GBP'
+                : parsed.currency === '¥'
+                  ? 'JPY'
+                  : parsed.currency === 'AED'
+                    ? 'AED'
+                    : detectDefaultCurrency();
+
+      const transactions: Transaction[] = parsed.expenses
+        .filter(
+          (e) =>
+            typeof e.item === 'string' &&
+            typeof e.amount === 'number' &&
+            Number.isFinite(e.amount) &&
+            e.amount > 0 &&
+            typeof e.timestamp === 'number'
+        )
+        .map((e) => {
+          const dt = new Date(e.timestamp!);
+          const y = dt.getFullYear();
+          const m = String(dt.getMonth() + 1).padStart(2, '0');
+          const d = String(dt.getDate()).padStart(2, '0');
+          return {
+            id: typeof e.id === 'string' ? e.id : makeId(),
+            amount: e.amount!,
+            type: 'expense' as const,
+            category: mapV9ToV10Category(e.category ?? 'Extra', e.item!),
+            note: e.item!.slice(0, 60),
+            date: `${y}-${m}-${d}`,
+            createdAt: e.timestamp!,
+          };
+        });
+
+      if (transactions.length > 0) {
+        return {
+          transactions,
+          settings: createDefaultSettings(cur),
+          isDemo: false,
+        };
+      }
+    } catch {
+      // Ignore corrupt legacy entry
+    }
+  }
+  return null;
+}
+
+export function loadAppState(): AppState {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      const migrated = tryMigrateLegacyV9();
+      if (migrated) {
+        saveAppState(migrated);
+        return migrated;
+      }
+      return createInitialState();
+    }
+    const parsed = JSON.parse(raw) as Partial<AppState>;
+    if (!parsed || typeof parsed !== 'object') {
+      return createInitialState();
+    }
+    const fallbackSettings = createDefaultSettings();
+    return {
+      transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
+      settings: {
+        ...fallbackSettings,
+        ...(parsed.settings ?? {}),
+      },
+      isDemo: Boolean(parsed.isDemo),
+    };
+  } catch {
+    return createInitialState();
+  }
+}
+
+export function saveAppState(state: AppState): boolean {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function createTransaction(
+  partial: Omit<Transaction, 'id' | 'createdAt'>
+): Transaction {
+  return {
+    ...partial,
+    id: makeId(),
+    createdAt: Date.now(),
+  };
+}
+
+export function getMonthPrefix(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
+export function getDaysRemainingInMonth(date: Date = new Date()): number {
+  const totalDays = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+  return Math.max(1, totalDays - date.getDate() + 1);
+}
+
+export function isWithinLast7Days(dateISO: string): boolean {
+  const today = toLocalDateISO();
+  const weekAgo = shiftLocalDateISO(-6);
+  return dateISO >= weekAgo && dateISO <= today;
+}
+
+export function computeDashboardStats(transactions: Transaction[], monthlyBudget: number) {
+  const todayISO = toLocalDateISO();
+  const monthPrefix = getMonthPrefix();
+
+  let spentToday = 0;
+  let spentThisMonth = 0;
+  let incomeThisMonth = 0;
+
+  const categoryTotals: Record<string, number> = {};
+
+  for (const tx of transactions) {
+    if (tx.date.startsWith(monthPrefix)) {
+      if (tx.type === 'income') {
+        incomeThisMonth += tx.amount;
+      } else {
+        spentThisMonth += tx.amount;
+        categoryTotals[tx.category] = (categoryTotals[tx.category] ?? 0) + tx.amount;
+      }
+    }
+    if (tx.date === todayISO && tx.type === 'expense') {
+      spentToday += tx.amount;
+    }
+  }
+
+  const effectivePool = Math.max(monthlyBudget, incomeThisMonth);
+  const remainingBalance = effectivePool - spentThisMonth;
+  const daysLeft = getDaysRemainingInMonth();
+  const dailySafeAllowance = remainingBalance > 0 ? remainingBalance / daysLeft : 0;
+
+  const breakdown = Object.entries(categoryTotals)
+    .map(([category, amount]) => ({
+      category: category as CategoryId,
+      amount,
+      share: spentThisMonth > 0 ? amount / spentThisMonth : 0,
+    }))
+    .sort((a, b) => b.amount - a.amount);
+
+  return {
+    spentToday,
+    spentThisMonth,
+    incomeThisMonth,
+    effectivePool,
+    remainingBalance,
+    dailySafeAllowance,
+    daysLeft,
+    breakdown,
+  };
+}
+
+function escapeCSV(val: string | number): string {
+  const str = String(val ?? '');
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export function exportTransactionsCSV(transactions: Transaction[], currencyCode: string): void {
+  const spec = getCurrencySpec(currencyCode);
+  const header = ['Date', 'Type', 'Category', 'Note', 'Payment Mode', `Amount (${spec.code})`];
+  const rows = [...transactions]
+    .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)
+    .map((tx) => [
+      escapeCSV(tx.date),
+      escapeCSV(tx.type),
+      escapeCSV(tx.category),
+      escapeCSV(tx.note),
+      escapeCSV(tx.paymentMode ?? ''),
+      escapeCSV(tx.amount.toFixed(spec.decimals)),
+    ]);
+
+  const csv = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `kharcha-${toLocalDateISO()}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+export function exportBackupJSON(state: AppState): void {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `kharcha-backup-${toLocalDateISO()}.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+export function parseBackupJSON(raw: string): AppState | null {
+  try {
+    const parsed = JSON.parse(raw) as Partial<AppState>;
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.transactions)) {
+      return null;
+    }
+    const fallback = createDefaultSettings();
+    return {
+      transactions: parsed.transactions.filter(
+        (t): t is Transaction =>
+          Boolean(t) &&
+          typeof t.id === 'string' &&
+          typeof t.amount === 'number' &&
+          Number.isFinite(t.amount) &&
+          t.amount > 0 &&
+          typeof t.date === 'string'
+      ),
+      settings: {
+        ...fallback,
+        ...(parsed.settings ?? {}),
+      },
+      isDemo: false,
+    };
+  } catch {
+    return null;
+  }
+}

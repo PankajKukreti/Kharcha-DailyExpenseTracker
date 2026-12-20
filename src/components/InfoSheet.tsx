@@ -20,20 +20,20 @@ interface InfoSheetProps {
 
 const FAQ_ITEMS = [
   {
-    q: 'Is Kharcha free to use every day?',
-    a: 'Yes. Everything runs locally on your phone with zero paid AI APIs, so everyday tracking stays free with no login.',
+    q: 'Is Kharcha free?',
+    a: 'Yes. It works right on your phone with no sign-in, no fees, and no ads.',
   },
   {
-    q: 'Where is my expense data stored?',
-    a: 'Your expenses stay privately inside your browser storage on this device. Use Backup JSON or Export CSV in History before clearing browser data or switching phones.',
+    q: 'Where are my expenses saved?',
+    a: 'Everything stays privately on this phone. Use Save backup or Export sheet before clearing your browser or switching phones.',
   },
   {
-    q: 'Does Kharcha work offline?',
-    a: 'Yes. Tapping categories, typing entries, viewing History, and exporting CSV all work offline. Only voice input needs internet.',
+    q: 'Does it work without internet?',
+    a: 'Yes. Tapping, typing, History, and Export sheet all work without internet. Only voice needs internet.',
   },
   {
-    q: 'How do I edit or delete a past expense?',
-    a: 'Open History, tap the pencil icon beside any entry in All entries or expanded By item rows, then save changes or delete.',
+    q: 'How do I change or delete an entry?',
+    a: 'Open History, tap any row under Recent or tap the pencil icon beside an entry, then save or delete it.',
   },
 ];
 
@@ -194,7 +194,7 @@ export function InfoSheet({
                   Kharcha
                 </h2>
                 <p className="text-[12.5px] text-[#A3AAB3]">
-                  v7 · {isDemo ? 'Demo data' : `${entryCount} saved`}
+                  v9 · {isDemo ? 'Sample data' : `${entryCount} saved`}
                 </p>
               </div>
             </div>
@@ -297,7 +297,7 @@ export function InfoSheet({
                   className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#212328] text-[13.5px] font-medium text-[#E8EAED] transition-colors duration-500 ease-in-out hover:bg-[#2A2D34]"
                 >
                   <Download className="h-4 w-4" />
-                  Backup JSON
+                  Save backup
                 </button>
                 <button
                   type="button"
@@ -305,7 +305,7 @@ export function InfoSheet({
                   className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#212328] text-[13.5px] font-medium text-[#E8EAED] transition-colors duration-500 ease-in-out hover:bg-[#2A2D34]"
                 >
                   <Upload className="h-4 w-4" />
-                  Restore JSON
+                  Load backup
                 </button>
                 <input
                   ref={fileRef}
@@ -318,7 +318,7 @@ export function InfoSheet({
 
               <div className="border-t border-white/[0.08] pt-3">
                 <p className="mb-2 text-[12.5px] font-medium text-[#A3AAB3]">
-                  Testing controls
+                  Practice data
                 </p>
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
@@ -327,7 +327,7 @@ export function InfoSheet({
                     className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#1E232D] text-[13.5px] font-medium text-[#93C5FD] transition-colors duration-500 ease-in-out hover:bg-[#262E3C]"
                   >
                     <RotateCcw className="h-4 w-4" />
-                    Load demo data
+                    Try sample data
                   </button>
                   <button
                     type="button"
@@ -339,7 +339,7 @@ export function InfoSheet({
                     }`}
                   >
                     <Trash2 className="h-4 w-4" />
-                    {confirmClear ? 'Confirm clear' : 'Start blank'}
+                    {confirmClear ? 'Confirm clear' : 'Clear all'}
                   </button>
                 </div>
               </div>
@@ -367,16 +367,16 @@ export function InfoSheet({
                 </p>
               </div>
               <div className="rounded-2xl bg-[#212328] p-3.5">
-                <p className="font-semibold text-white">What&rsquo;s new in v7</p>
+                <p className="font-semibold text-white">What&rsquo;s new in v9</p>
                 <ul className="mt-1.5 list-disc space-y-1 pl-4">
-                  <li>New Royal Blue 3D universal icon &amp; Kharcha branding.</li>
-                  <li>Currency-neutral plain numbers by default with optional currency picker.</li>
-                  <li>Renamed Auto to Ride; local dates in CSV export.</li>
-                  <li>Compact keyboard view, word-by-word voice preview, and pencil edit icons in History.</li>
+                  <li>Smooth midnight-blue edge glow with a pulsing mic ring and language tag.</li>
+                  <li>One steady spot for every message, preview, Undo, and warning above the keyboard.</li>
+                  <li>Live search suggestions as you type (try &ldquo;p&rdquo;), plus auto-jump if an item already exists.</li>
+                  <li>Balanced 1-word items (with full support for 2-word names like Car Service) and simpler wording everywhere.</li>
                 </ul>
               </div>
               <p className="text-[12.5px] text-[#8E959E]">
-                Terms &amp; Privacy: Data stays locally in your browser with zero trackers, zero logins, and zero paid APIs.
+                Privacy: Saved privately on this phone — no sign-in, no fees, and no ads.
               </p>
             </div>
           )}
@@ -419,7 +419,7 @@ export function InfoSheet({
                 </span>
                 {feedbackStatus === 'entered' && (
                   <span className="animate-gentle-in font-medium text-[#93C5FD]">
-                    Feedback entered
+                    Thank you for making Kharcha better!
                   </span>
                 )}
                 {feedbackStatus === 'cooldown' && (

@@ -1,70 +1,32 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en" class="dark" style="background:#080A0E;color-scheme:dark;">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
-    <meta name="theme-color" content="#000000" />
+    <meta name="theme-color" content="#080A0E" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Kharcha" />
-    <title>Kharcha: Daily Expense Tracker</title>
-    <meta name="description" content="Log daily expenses in 2–3 taps or by voice. Works offline with smart repeat prices, monthly charts, and CSV export — free with zero paid APIs." />
-    <meta property="og:title" content="Kharcha: Daily Expense Tracker" />
-    <meta property="og:description" content="Fast daily expense tracker with voice, typing, local history, and offline support. Free with zero paid APIs." />
+    <title>Kharcha — Voice-First Expense Tracker</title>
+    <meta name="description" content="Log daily expenses and income hands-free with a fluid voice orb, global ISO currencies, safe-to-spend balance, instant CSV export, and offline storage." />
+    <meta property="og:title" content="Kharcha — Voice-First Expense Tracker" />
+    <meta property="og:description" content="Effortless voice-first personal expense tracker with global currencies, safe-to-spend insights, and offline privacy." />
     <meta property="og:type" content="website" />
     <meta property="og:image" content="/pwa-512x512.png" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Kharcha: Daily Expense Tracker" />
-    <meta name="twitter:description" content="Fast daily expense tracker with voice, typing, local history, and offline support." />
+    <meta name="twitter:title" content="Kharcha — Voice-First Expense Tracker" />
+    <meta name="twitter:description" content="Voice-first personal expense tracker with global currencies, batch mode, and offline privacy." />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "FAQPage",
-        "mainEntity": [
-          {
-            "@type": "Question",
-            "name": "Is Kharcha free to use every day?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Yes. Everything runs locally on your phone with zero paid AI APIs, so everyday tracking works for free with no login."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Where is my expense data stored?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Your expenses are saved privately in your browser's local storage on your device. Use Backup JSON or Export CSV in History before clearing browser data or changing phones."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Does Kharcha work offline?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Yes. Tapping categories, typing entries, viewing History, and exporting CSV all work offline. Only voice recognition needs an internet connection."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "How do I edit or delete a past expense?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Open History, tap the pencil icon beside any entry in All entries or expanded By item rows, then save changes or delete."
-            }
-          }
-        ]
-      }
-    </script>
   </head>
-  <body class="bg-black text-[#E8EAED] antialiased selection:bg-[#3B82F6]/30 selection:text-white">
-    <div id="root"></div>
+  <body class="bg-[#080A0E] text-[#F1F5F9] antialiased selection:bg-[#F97316]/25 selection:text-white" style="margin:0;background:#080A0E;color:#F1F5F9;color-scheme:dark;">
+    <div id="root" style="min-height:100dvh;background:#080A0E;">
+      <div style="min-height:100dvh;width:100%;background:linear-gradient(to top,rgba(249,115,22,0.14) 0%,rgba(15,23,42,0.25) 26%,#080A0E 60%),#080A0E;"></div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

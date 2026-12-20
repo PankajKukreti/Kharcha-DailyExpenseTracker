@@ -1,34 +1,31 @@
-# Kharcha: Daily Expense Tracker (v7)
+# README.md — Kharcha: Daily Expense Tracker (v9)
 
 Fast, global, offline-ready daily expense tracker built for 2–3 tap and voice entry. Zero paid AI APIs, zero login, and all data stays privately in your device's browser storage.
 
 ## GitHub Repo Description
-`Kharcha — Fast offline-first daily expense tracker with voice input, smart repeat prices, monthly charts, and CSV export. Zero paid APIs.`
+`Kharcha — Fast offline-first daily expense tracker with Gboard-style voice input, live suggestions, auto-expanding phrase box, 1x/2x/3x quick amounts, Undo, monthly charts, and sheet export. Zero paid APIs.`
 
 ## Live URL Status
-- Public live URL is **not yet deployed** (publishing through Google AI Studio requires Google Cloud billing on the current account).
-- You can test immediately inside the preview or deploy the built `dist/` folder for free on static hosting (Netlify Drop, Cloudflare Pages, or GitHub Pages).
+- **Live URL (Cloudflare Workers free tier, no billing):** `https://kharcha-dailyexpensetracker.hi-0ac.workers.dev`
+- GitHub repo: `PankajKukreti/Kharcha-DailyExpenseTracker` (auto-deploys on push to `main`).
+- Future clean link option (deferred until testing completes): `kharcha.beatthemehta.in`.
 
-## Features (v7)
-- **4 fixed thumb-zone categories:** Household, Shopping, Utility, Extra (subtle category colours on front icons, emoji inside subcategory tiles).
-- **Smart bottom sheet:** Most-used & time-aware item comes first; real repeat past prices appear next to the last rate (`From your last rate`), with dynamic starter defaults before first save.
-- **Global currency neutral:** Plain numbers by default (`28`, `56`, `30`) with an optional currency picker in `••• → App` (`None · $ · € · £ · ₹ · ¥ · AED`).
-- **Continuous voice & type bar:** Multi-item local parsing (`"milk 28 ride 40"`, `"28 milk"`, `"mango 50"`), phone-locale speech recognition (`navigator.language`), **Stop** button while listening, word-by-word reveal, and a **~2-second review pause** before saving.
-- **Auto-learning unknown items:** Pick a category once for a new item and Kharcha remembers it permanently.
-- **History & editing:** Month switcher (swipe left/right), 4-category bar chart, daily spending bars, `By item` / `All entries` toggle, visible pencil edit icons, date + time display, tap to edit/delete (with 3.5s auto-reset `Confirm`), and **Export CSV** using local `YYYY-MM-DD` dates.
-- **PWA & Reliability:** Custom Royal Blue 3D universal icon, offline precaching, non-intrusive update prompt (never auto-reloads mid-entry), `ErrorBoundary` recovery screen, spam-protected Feedback tab (honeypot, 8s cooldown, length cap, shows `"Feedback entered"` with no saving yet), collapsible FAQ + `FAQPage` JSON-LD, and full `Esc` keyboard support.
+## Features (v9)
+- **Single smooth opening screen (fresh open only):** Smooth full-width midnight-blue bottom edge gradient (zero circular spotlight patch, zero duplicate logo/name), centered **Kharcha** icon + name, slim progress bar, and ordered skeleton placeholders fading smoothly into the home screen (~1.6s). Includes tap-to-skip and fail-open safety timers so you can never get stuck.
+- **Never-stuck recovery:** `ErrorBoundary` displays a plain **"Something went wrong"** card with **Go back** and **Reload app** buttons while keeping saved data safe.
+- **Auto-expanding phrase box + long-list safety:** The `Item` field stays compact on 1 line normally and grows smoothly up to 4 lines when speaking or typing longer phrases so words never scroll off-screen. Overly long/noisy voice lists (`> 12` words, `> 3` items, or `> 3` numbers) stay in the box for editing with a gentle tip (`Try 1–2 items at a time for best results.`).
+- **Balanced 1-word starter buttons (supports 2+ word custom names):** Equal-height aligned tiles lock icons at the top and handle custom 2-word names like `Car Service` cleanly (gentle tip when > 3 words).
+- **Cross-category duplicate protection:** Adding an item that already exists in another category (such as `Recharge` or `chai`) automatically jumps to that category and highlights it.
+- **One unified status slot:** Suggestions, listening status, 2-second preview countdown (`Adding Tea 10 for Yesterday… [Cancel]`), typo warning (`Change` / `Yes, save`), and `Saved` + `Undo` share one calm position.
+- **Gboard-style voice button & faster auto-stop:** Pulsing blue ring and locale badge (`EN`) while listening. Stops automatically `1.5s` after you finish speaking (`3.5s` initial silence). Strips filler words and `@` shorthand (`milk @10` → `Milk 10`), and maps `gas` to `Fuel` when currency is `$`.
+- **Live Google-search-style suggestions:** Typing 1+ letter in the `Item` box shows matching item chips; tap any chip to fill `Item` and jump straight to the `0–9` amount keypad.
+- **Plain everyday wording:** `Export sheet`, `Save backup` / `Load backup`, `Practice data` / `Try sample data`, plain-English FAQ, `"Thank you for making Kharcha better!"`, safe PWA updates, and full `Esc` keyboard control.
 
 ## Non-Coder Upload & Free Deployment Steps
-1. Run `npm install` and `npm run build` to create the production `dist/` folder (or download the project zip from AI Studio).
-2. **To host free without a billing card:**
-   - Open [Netlify Drop](https://app.netlify.com/drop) or create a GitHub repository and enable **GitHub Pages** serving the `dist/` output.
-   - Drag and drop the `dist/` folder onto Netlify Drop.
-   - Copy the generated `https://...` link and open it directly in **Chrome on your Pixel 8**.
-3. **To install the app icon on Pixel 8:**
-   - Open that `https://...` link in Chrome → tap **`⋮` → `Install app`** (or **`Add to Home screen`**).
-   - Allow **Microphone** when prompted (or in Chrome `lock/tune icon → Permissions → Microphone → Allow`).
-4. **When updating GitHub `docs/assets/`:**
-   - Replace old bundled assets inside `docs/assets/` so only the newest `index-*.js` and `index-*.css` remain after each build.
+1. Export or download your updated files from AI Studio (skipping `node_modules`, `dist`, `dev-dist`, `.aistudio`, and `public/assets/aistudio/`).
+2. **Privacy cleanup:** Exclude/delete `public/assets/aistudio/` before pushing so uploaded screenshots never go public on GitHub.
+3. Push to **`PankajKukreti/Kharcha-DailyExpenseTracker`** (`main` branch). Cloudflare Workers auto-builds (`bun run build`) and deploys (`npx wrangler deploy --assets=dist --name=kharcha-dailyexpensetracker --compatibility-date=2025-01-01`).
+4. **Refresh on Pixel 8:** Open `https://kharcha-dailyexpensetracker.hi-0ac.workers.dev` in Chrome → accept the update banner (or reopen the installed app).
 
 ## Local Development
 ```bash

@@ -6,6 +6,10 @@
 
 :root {
   color-scheme: dark;
+  --orb-a: #3b82f6;
+  --orb-b: #6366f1;
+  --orb-c: #0ea5e9;
+  --orb-glow: rgba(99, 102, 241, 0.35);
 }
 
 html,
@@ -13,7 +17,8 @@ body,
 #root {
   height: 100%;
   margin: 0;
-  background-color: #000000;
+  background-color: #080a0e;
+  color: #f1f5f9;
   font-family: var(--font-sans);
   overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
@@ -23,16 +28,74 @@ body,
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
-
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
 
-/* Rule #7: Every animation and transition uses ease-in-out and lasts >= 500ms */
+/* Fluid organic morphing Voice Orb (60fps compositor-only) */
+@keyframes orbMorph {
+  0%,
+  100% {
+    border-radius: 58% 42% 54% 46% / 48% 56% 44% 52%;
+    transform: rotate(0deg) scale(1);
+  }
+  33% {
+    border-radius: 44% 56% 42% 58% / 58% 42% 56% 44%;
+    transform: rotate(120deg) scale(1.03);
+  }
+  66% {
+    border-radius: 52% 48% 60% 40% / 44% 54% 46% 56%;
+    transform: rotate(240deg) scale(0.98);
+  }
+}
+
+@keyframes orbBreathe {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.88;
+    transform: scale(1.09);
+  }
+}
+
+@keyframes orbAuraRing {
+  0% {
+    transform: scale(0.94);
+    opacity: 0.65;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+@keyframes processingShimmer {
+  0% {
+    transform: translateX(-120%) skewX(-20deg);
+  }
+  100% {
+    transform: translateX(220%) skewX(-20deg);
+  }
+}
+
+@keyframes pillPopIn {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.86);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 @keyframes sheetSlideUp {
   from {
     transform: translateY(100%);
-    opacity: 0.72;
+    opacity: 0.7;
   }
   to {
     transform: translateY(0);
@@ -40,18 +103,7 @@ body,
   }
 }
 
-@keyframes popupSlideDown {
-  from {
-    transform: translateY(-20px);
-    opacity: 0;
-  }
-  to {
-    transform: translateY(0);
-    opacity: 1;
-  }
-}
-
-@keyframes backdropFadeIn {
+@keyframes fadeInSoft {
   from {
     opacity: 0;
   }
@@ -60,106 +112,163 @@ body,
   }
 }
 
-@keyframes viewSlideIn {
+@keyframes countdownShrink {
   from {
-    transform: translateX(28px);
-    opacity: 0;
+    transform: scaleX(1);
   }
   to {
-    transform: translateX(0);
-    opacity: 1;
-  }
-}
-
-@keyframes countdownScale {
-  from {
     transform: scaleX(0);
+  }
+}
+
+@keyframes checkPop {
+  0% {
+    transform: scale(0.5);
+    opacity: 0;
+  }
+  65% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes skeletonPulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+@keyframes splashProgress {
+  from {
+    transform: scaleX(0.12);
   }
   to {
     transform: scaleX(1);
   }
 }
 
-@keyframes ambientBreathe {
+@keyframes pinterestFloat {
   0%,
   100% {
-    opacity: 0.16;
-    transform: scale(0.95);
+    transform: translateY(0px) scale(1);
   }
   50% {
-    opacity: 0.3;
-    transform: scale(1.06);
+    transform: translateY(-10px) scale(1.03);
   }
 }
 
-@keyframes caretBlink {
-  0%,
-  45% {
-    opacity: 1;
-  }
-  55%,
-  100% {
-    opacity: 0.15;
-  }
-}
-
-@keyframes gentleFadeIn {
-  from {
+@keyframes pinterestSettle {
+  0% {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(24px) scale(0.92);
   }
-  to {
+  100% {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
   }
+}
+
+@keyframes edgeWashDrift {
+  0%,
+  100% {
+    opacity: 0.78;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.animate-orb-morph {
+  animation: orbMorph 7.5s ease-in-out infinite;
+}
+
+.animate-orb-morph-fast {
+  animation: orbMorph 2.4s ease-in-out infinite;
+}
+
+.animate-orb-breathe {
+  animation: orbBreathe 4.2s ease-in-out infinite;
+}
+
+.animate-orb-ring {
+  animation: orbAuraRing 1.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.animate-orb-ring-delayed {
+  animation: orbAuraRing 1.6s cubic-bezier(0.16, 1, 0.3, 1) 0.55s infinite;
+}
+
+.animate-shimmer-sweep {
+  animation: processingShimmer 1.15s ease-in-out infinite;
+}
+
+.animate-pill-pop {
+  animation: pillPopIn 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-sheet-up {
-  animation: sheetSlideUp 520ms ease-in-out forwards;
+  animation: sheetSlideUp 320ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-.animate-popup-down {
-  animation: popupSlideDown 500ms ease-in-out forwards;
+.animate-fade-in {
+  animation: fadeInSoft 220ms ease-out forwards;
 }
 
-.animate-backdrop-in {
-  animation: backdropFadeIn 500ms ease-in-out forwards;
-}
-
-.animate-view-in {
-  animation: viewSlideIn 500ms ease-in-out forwards;
-}
-
-.animate-countdown-bar {
+.animate-countdown-shrink {
   transform-origin: left center;
-  animation: countdownScale 2000ms ease-in-out forwards;
+  animation: countdownShrink 3000ms linear forwards;
 }
 
-.animate-countdown-voice {
+.animate-check-pop {
+  animation: checkPop 360ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-skeleton-pulse {
+  animation: skeletonPulse 1400ms ease-in-out infinite;
+}
+
+.animate-splash-bar {
   transform-origin: left center;
-  animation: countdownScale 2000ms ease-in-out forwards;
+  animation: splashProgress 1100ms ease-in-out forwards;
 }
 
-.animate-ambient-breathe {
-  animation: ambientBreathe 8000ms ease-in-out infinite;
+.animate-pinterest-float {
+  animation: pinterestFloat 1600ms ease-in-out infinite;
 }
 
-.animate-caret-blink {
-  animation: caretBlink 1000ms ease-in-out infinite;
+.animate-pinterest-settle {
+  animation: pinterestSettle 500ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-.animate-gentle-in {
-  animation: gentleFadeIn 550ms ease-in-out forwards;
+.animate-edge-wash {
+  animation: edgeWashDrift 9s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .animate-orb-morph,
+  .animate-orb-morph-fast,
+  .animate-orb-breathe,
+  .animate-orb-ring,
+  .animate-orb-ring-delayed,
+  .animate-shimmer-sweep,
+  .animate-pill-pop,
   .animate-sheet-up,
-  .animate-popup-down,
-  .animate-backdrop-in,
-  .animate-view-in,
-  .animate-ambient-breathe,
-  .animate-caret-blink,
-  .animate-gentle-in {
+  .animate-fade-in,
+  .animate-countdown-shrink,
+  .animate-check-pop,
+  .animate-skeleton-pulse,
+  .animate-splash-bar,
+  .animate-pinterest-float,
+  .animate-pinterest-settle,
+  .animate-edge-wash {
     animation-duration: 1ms;
     animation-iteration-count: 1;
   }

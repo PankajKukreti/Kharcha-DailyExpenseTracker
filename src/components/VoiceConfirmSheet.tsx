@@ -1,0 +1,225 @@
+import { useEffect, useRef, useState } from 'react';
+import { Check, Pencil, X } from 'lucide-react';
+import { CategoryId, getCategoryMeta, PAYMENT_MODES, PaymentMode } from '../data/categories';
+import { formatMoney } from '../lib/currencies';
+import { formatReadableDate, ParsedTransaction } from '../lib/parser';
+
+interface VoiceConfirmSheetProps {
+  parsed: ParsedTransaction;
+  currency: string;
+  typicalAmount?: number | null;
+  onConfirm: (entry: ParsedTransaction) => void;
+  onEditFull: (entry: ParsedTransaction) => void;
+  onCancel: () => void;
+}
+
+const AUTO_SAVE_MS = 3000;
+
+export function VoiceConfirmSheet({
+  parsed,
+  currency,
+  typicalAmount,
+  onConfirm,
+  onEditFull,
+  onCancel,
+}: VoiceConfirmSheetProps) {
+  const hasTypoWarning = typeof typicalAmount === 'number' && typicalAmount > 0;
+  const [draft, setDraft] = useState<ParsedTransaction>(parsed);
+  const [paused, setPaused] = useState(hasTypoWarning);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setDraft(parsed);
+    setPaused(Boolean(typicalAmount && typicalAmount > 0));
+  }, [parsed, typicalAmount]);
+
+  useEffect(() => {
+    if (paused) {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      return;
+    }
+
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      onConfirm(draft);
+    }, AUTO_SAVE_MS);
+
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    };
+  }, [paused, draft, onConfirm]);
+
+  const meta = getCategoryMeta(draft.category);
+  const isIncome = draft.type === 'income';
+
+  const pauseAndCycleType = () => {
+    setPaused(true);
+    setDraft((prev) => ({
+      ...prev,
+      type: prev.type === 'income' ? 'expense' : 'income',
+      category: prev.type === 'income' ? 'Other' : 'Income',
+    }));
+  };
+
+  const pauseAndCycleMode = () => {
+    setPaused(true);
+    const idx = draft.paymentMode ? PAYMENT_MODES.indexOf(draft.paymentMode) : -1;
+    const next: PaymentMode = PAYMENT_MODES[(idx + 1) % PAYMENT_MODES.length];
+    setDraft((prev) => ({ ...prev, paymentMode: next }));
+  };
+
+  const quickCategories: CategoryId[] = isIncome
+    ? ['Income', 'Other']
+    : ['Food', 'Transport', 'Groceries', 'Bills', 'Shopping', 'Subscriptions', 'Health', 'Entertainment'];
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Confirm voice entry"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 backdrop-blur-[2px] animate-fade-in"
+      onClick={onCancel}
+    >
+      <div
+        className="animate-sheet-up relative w-full max-w-[460px] overflow-hidden rounded-t-[28px] border border-white/[0.1] bg-[#131720] pb-[max(20px,env(safe-area-inset-bottom))] shadow-[0_-18px_60px_rgba(0,0,0,0.65)]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* 3-second auto-save countdown bar */}
+        <div className="h-1 w-full bg-white/[0.08]">
+          <div
+            key={`${parsed.rawText}-${paused ? 'paused' : 'run'}`}
+            className={`h-full ${isIncome ? 'bg-[#10B981]' : 'bg-[#F97316]'} ${
+              paused ? 'w-full opacity-40' : 'animate-countdown-shrink'
+            }`}
+          />
+        </div>
+
+        <div className="px-5 pt-4">
+          {hasTypoWarning && (
+            <div className="mb-3 rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/12 px-3.5 py-2 text-[12.5px] font-medium text-[#FDE68A]">
+              Unusually high — usually {formatMoney(typicalAmount!, currency, { compact: true })}. Double-check before saving.
+            </div>
+          )}
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[12px] font-medium text-[#94A3B8]">
+                {paused
+                  ? hasTypoWarning
+                    ? 'Auto-save paused for safety · tap Save or Edit'
+                    : 'Auto-save paused · tap Save when ready'
+                  : 'Saving automatically in 3s…'}
+              </p>
+              <div className="mt-1 flex items-baseline gap-2">
+                <span
+                  className={`text-[32px] font-bold leading-none tracking-[-0.03em] tabular-nums ${
+                    isIncome ? 'text-[#34D399]' : 'text-white'
+                  }`}
+                >
+                  {formatMoney(draft.amount, currency, {
+                    compact: true,
+                    signed: isIncome,
+                  })}
+                </span>
+                <span className="truncate text-[15px] font-medium text-[#CBD5E1]">
+                  {draft.note}
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onCancel}
+              aria-label="Cancel entry"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-[#94A3B8] hover:bg-white/[0.12] hover:text-white"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+
+          {/* Large tap target adjustment controls */}
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={pauseAndCycleType}
+              className={`min-h-[40px] rounded-full px-3.5 text-[13px] font-semibold transition-colors ${
+                isIncome
+                  ? 'bg-[#10B981]/20 text-[#6EE7B7] ring-1 ring-[#34D399]/40'
+                  : 'bg-[#F97316]/20 text-[#FDBA74] ring-1 ring-[#FB923C]/40'
+              }`}
+            >
+              {isIncome ? 'Income' : 'Expense'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setPaused(true);
+                const nextIdx = (quickCategories.indexOf(draft.category) + 1) % quickCategories.length;
+                setDraft((prev) => ({ ...prev, category: quickCategories[nextIdx] }));
+              }}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-white/[0.08] px-3.5 text-[13px] font-medium text-[#F1F5F9] hover:bg-white/[0.14]"
+            >
+              <span aria-hidden="true">{meta.emoji}</span>
+              <span>{meta.label}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={pauseAndCycleMode}
+              className="min-h-[40px] rounded-full bg-white/[0.08] px-3.5 text-[13px] font-medium text-[#CBD5E1] hover:bg-white/[0.14]"
+            >
+              {draft.paymentMode ?? 'Payment mode'}
+            </button>
+
+            <span className="inline-flex min-h-[40px] items-center rounded-full bg-white/[0.05] px-3.5 text-[13px] text-[#94A3B8]">
+              {formatReadableDate(draft.date)}
+            </span>
+          </div>
+
+          {/* Primary Actions */}
+          <div className="mt-5 grid grid-cols-[1fr_auto_auto] gap-2.5">
+            <button
+              type="button"
+              onClick={() => onConfirm(draft)}
+              className={`flex min-h-[50px] items-center justify-center gap-2 rounded-2xl px-4 text-[15px] font-semibold text-white transition-colors ${
+                isIncome
+                  ? 'bg-[#059669] hover:bg-[#047857]'
+                  : 'bg-[#EA580C] hover:bg-[#C2410C]'
+              }`}
+            >
+              <Check className="h-4.5 w-4.5 stroke-[2.5]" />
+              <span>Save now</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setPaused(true);
+                onEditFull(draft);
+              }}
+              aria-label="Edit details manually"
+              className="flex h-[50px] items-center justify-center gap-1.5 rounded-2xl bg-white/[0.08] px-4 text-[14px] font-medium text-[#E2E8F0] hover:bg-white/[0.14]"
+            >
+              <Pencil className="h-4 w-4" />
+              <span>Edit</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onCancel}
+              className="flex h-[50px] items-center justify-center rounded-2xl bg-white/[0.06] px-4 text-[14px] font-medium text-[#94A3B8] hover:bg-white/[0.12] hover:text-white"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

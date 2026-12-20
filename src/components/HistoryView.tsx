@@ -12,6 +12,7 @@ import {
   CATEGORY_COLORS,
   CategoryId,
   formatAmount,
+  getDisplayItemName,
   getItemIcon,
   isEmojiIcon,
 } from '../data/catalog';
@@ -66,9 +67,22 @@ export function HistoryView({
     setSelectedDay(null);
   };
 
+  const isCurrentMonth = viewYear === now.getFullYear() && viewMonth === now.getMonth();
+
+  const jumpToCurrentMonth = () => {
+    const today = new Date();
+    setViewYear(today.getFullYear());
+    setViewMonth(today.getMonth());
+    setSelectedDay(null);
+  };
+
   const monthLabel = new Date(viewYear, viewMonth, 1).toLocaleString(undefined, {
     month: 'long',
     year: 'numeric',
+  });
+
+  const shortMonthLabel = new Date(viewYear, viewMonth, 1).toLocaleString(undefined, {
+    month: 'short',
   });
 
   const monthEntries = useMemo(
@@ -127,6 +141,13 @@ export function HistoryView({
 
   const maxDaily = Math.max(...dailyTotals, 1);
 
+  const recentEntries = useMemo(() => monthEntries.slice(0, 3), [monthEntries]);
+
+  const dateTicks = useMemo(() => {
+    const ticks = [1, 5, 10, 15, 20, 25, daysInMonth];
+    return [...new Set(ticks.filter((d) => d <= daysInMonth))];
+  }, [daysInMonth]);
+
   const handleTouchStart = (e: TouchEvent<HTMLDivElement>) => {
     swipeStartXRef.current = e.touches[0].clientX;
   };
@@ -176,7 +197,7 @@ export function HistoryView({
           </h1>
           {isDemo && (
             <span className="text-[12.5px] font-medium text-[#A3AAB3] whitespace-nowrap">
-              · Demo
+              · Sample
             </span>
           )}
         </div>
@@ -187,7 +208,7 @@ export function HistoryView({
           className="flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-[#191C22] px-3.5 text-[13px] font-medium text-[#E8EAED] transition-colors duration-500 ease-in-out hover:bg-[#232730]"
         >
           <Download className="h-3.5 w-3.5" />
-          <span className="whitespace-nowrap">Export CSV</span>
+          <span className="whitespace-nowrap">Export sheet</span>
         </button>
       </header>
 
@@ -218,6 +239,15 @@ export function HistoryView({
                   ? 'No entries yet'
                   : `${monthEntries.length} ${monthEntries.length === 1 ? 'entry' : 'entries'}`}
               </p>
+              {!isCurrentMonth && (
+                <button
+                  type="button"
+                  onClick={jumpToCurrentMonth}
+                  className="mt-2 inline-flex h-8 items-center rounded-full bg-[#2563EB]/20 px-3 text-[12px] font-semibold text-[#93C5FD] transition-colors duration-500 ease-in-out hover:bg-[#2563EB]/35 hover:text-white"
+                >
+                  This month
+                </button>
+              )}
             </div>
 
             <button
@@ -265,7 +295,7 @@ export function HistoryView({
                 <span>Daily spending</span>
                 <span className="tabular-nums text-[#E8EAED]">
                   {selectedDay !== null
-                    ? `Day ${selectedDay}: ${formatAmount(dailyTotals[selectedDay - 1], currency)}`
+                    ? `${selectedDay} ${shortMonthLabel}: ${formatAmount(dailyTotals[selectedDay - 1], currency)}`
                     : 'Tap a bar'}
                 </span>
               </div>
@@ -278,7 +308,7 @@ export function HistoryView({
                     <button
                       key={day}
                       type="button"
-                      aria-label={`Day ${day}: ${formatAmount(val, currency)}`}
+                      aria-label={`${day} ${shortMonthLabel}: ${formatAmount(val, currency)}`}
                       onClick={() => setSelectedDay(isSelected ? null : day)}
                       className="flex h-full flex-1 items-end focus:outline-none focus-visible:ring-1 focus-visible:ring-[#60A5FA]"
                     >
@@ -298,9 +328,64 @@ export function HistoryView({
                   );
                 })}
               </div>
+              <div className="mt-1.5 flex items-center justify-between px-0.5 text-[10.5px] font-medium tabular-nums text-[#7A818B]">
+                {dateTicks.map((d) => (
+                  <span
+                    key={d}
+                    className={selectedDay === d ? 'text-[#93C5FD]' : undefined}
+                  >
+                    {d}
+                  </span>
+                ))}
+              </div>
             </div>
           )}
         </div>
+
+        {/* Recent 1-tap quick edit strip (fixes 3-click edit on recent items like Milk) */}
+        {recentEntries.length > 0 && (
+          <div className="mt-4 overflow-hidden rounded-[20px] bg-[#14161A]">
+            <p className="px-4 pb-1 pt-3 text-[12px] font-semibold uppercase tracking-[0.04em] text-[#8E959E]">
+              Recent
+            </p>
+            <div className="divide-y divide-white/[0.05]">
+              {recentEntries.map((entry) => {
+                const label = getDisplayItemName(entry.item, currency);
+                const icon = getItemIcon(label);
+                const emoji = isEmojiIcon(icon);
+                return (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    onClick={() => setEditingEntry(entry)}
+                    aria-label={`Edit ${label} ${formatAmount(entry.amount, currency)}`}
+                    className="flex min-h-[52px] w-full items-center justify-between px-4 py-2 text-left transition-colors duration-500 ease-in-out hover:bg-white/[0.04]"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#20232A] text-[16px]">
+                        {emoji ? icon : <span className="text-[13px] font-semibold">{icon}</span>}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-[14px] font-medium text-[#E8EAED]">
+                          {label}
+                        </p>
+                        <p className="text-[11.5px] text-[#8E959E]">
+                          {formatEntryDateTime(entry.timestamp)}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="flex shrink-0 items-center gap-2.5 pl-2">
+                      <span className="text-[14px] font-semibold tabular-nums text-white">
+                        {formatAmount(entry.amount, currency)}
+                      </span>
+                      <Pencil className="h-3.5 w-3.5 text-[#93C5FD]" aria-hidden="true" />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {monthEntries.length > 0 ? (
           <>
@@ -388,8 +473,43 @@ export function HistoryView({
                           ? groupedItems.map(([key, group]) => {
                               const fullKey = `${cat}::${key}`;
                               const itemOpen = Boolean(openItems[fullKey]);
-                              const icon = getItemIcon(group.label);
+                              const displayLabel = getDisplayItemName(group.label, currency);
+                              const icon = getItemIcon(displayLabel);
                               const emoji = isEmojiIcon(icon);
+                              const isSingle = group.list.length === 1;
+
+                              if (isSingle) {
+                                const onlyEntry = group.list[0];
+                                return (
+                                  <button
+                                    key={fullKey}
+                                    type="button"
+                                    onClick={() => setEditingEntry(onlyEntry)}
+                                    aria-label={`Edit ${displayLabel} ${formatAmount(onlyEntry.amount, currency)}`}
+                                    className="flex min-h-[54px] w-full items-center justify-between px-4 py-2.5 text-left transition-colors duration-500 ease-in-out hover:bg-white/[0.03]"
+                                  >
+                                    <div className="flex items-center gap-3">
+                                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#20232A] text-[16px]">
+                                        {emoji ? icon : <span className="text-[13px] font-semibold">{icon}</span>}
+                                      </span>
+                                      <div>
+                                        <p className="text-[14.5px] font-medium text-[#E8EAED]">
+                                          {displayLabel}
+                                        </p>
+                                        <p className="text-[12px] text-[#8E959E]">
+                                          {formatEntryDateTime(onlyEntry.timestamp)}
+                                        </p>
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center gap-2.5">
+                                      <span className="text-[14.5px] font-semibold tabular-nums text-[#E8EAED]">
+                                        {formatAmount(onlyEntry.amount, currency)}
+                                      </span>
+                                      <Pencil className="h-3.5 w-3.5 text-[#8E959E]" aria-hidden="true" />
+                                    </div>
+                                  </button>
+                                );
+                              }
 
                               return (
                                 <div key={fullKey}>
@@ -404,10 +524,10 @@ export function HistoryView({
                                       </span>
                                       <div>
                                         <p className="text-[14.5px] font-medium text-[#E8EAED]">
-                                          {group.label}
+                                          {displayLabel}
                                         </p>
                                         <p className="text-[12px] text-[#8E959E] tabular-nums">
-                                          {group.list.length} {group.list.length === 1 ? 'time' : 'times'}
+                                          {group.list.length} times
                                         </p>
                                       </div>
                                     </div>
@@ -430,7 +550,7 @@ export function HistoryView({
                                           key={entry.id}
                                           type="button"
                                           onClick={() => setEditingEntry(entry)}
-                                          aria-label={`Edit ${entry.item} ${formatAmount(entry.amount, currency)}`}
+                                          aria-label={`Edit ${displayLabel} ${formatAmount(entry.amount, currency)}`}
                                           className="flex min-h-[48px] w-full items-center justify-between pl-14 pr-4 py-2 text-left text-[13.5px] transition-colors duration-500 ease-in-out hover:bg-white/[0.04]"
                                         >
                                           <span className="text-[#A3AAB3]">
@@ -453,14 +573,15 @@ export function HistoryView({
                               );
                             })
                           : entries.map((entry) => {
-                              const icon = getItemIcon(entry.item);
+                              const displayLabel = getDisplayItemName(entry.item, currency);
+                              const icon = getItemIcon(displayLabel);
                               const emoji = isEmojiIcon(icon);
                               return (
                                 <button
                                   key={entry.id}
                                   type="button"
                                   onClick={() => setEditingEntry(entry)}
-                                  aria-label={`Edit ${entry.item} ${formatAmount(entry.amount, currency)}`}
+                                  aria-label={`Edit ${displayLabel} ${formatAmount(entry.amount, currency)}`}
                                   className="flex min-h-[54px] w-full items-center justify-between px-4 py-2.5 text-left transition-colors duration-500 ease-in-out hover:bg-white/[0.03]"
                                 >
                                   <div className="flex items-center gap-3">
@@ -469,7 +590,7 @@ export function HistoryView({
                                     </span>
                                     <div>
                                       <p className="text-[14.5px] font-medium text-[#E8EAED]">
-                                        {entry.item}
+                                        {displayLabel}
                                       </p>
                                       <p className="text-[12px] text-[#8E959E]">
                                         {formatEntryDateTime(entry.timestamp)}

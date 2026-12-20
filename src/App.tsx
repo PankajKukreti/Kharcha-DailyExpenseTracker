@@ -1,47 +1,51 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowUp,
-  Clock,
-  Coffee,
-  Home,
-  Mic,
-  MoreHorizontal,
-  ShoppingBag,
-  Square,
-  X,
-  Zap,
+  ChevronDown,
+  Download,
+  Repeat,
+  Search,
+  Settings,
+  Sparkles,
+  Undo2,
 } from 'lucide-react';
-import {
-  CATEGORIES,
-  CATEGORY_COLORS,
-  CategoryId,
-  formatAmount,
-  formatSavedPopup,
-  parseExpenseInput,
-} from './data/catalog';
+import { CategoryId, getCategoryMeta } from './data/categories';
+import { CURRENCIES, formatMoney, getCurrencySpec } from './lib/currencies';
 import { triggerHaptic } from './lib/haptics';
 import {
-  createDemoState,
-  createEmptyState,
-  deleteExpenseEntry,
+  checkUnusuallyHighAmount,
+  formatReadableDate,
+  ParsedTransaction,
+  parseLiveTokens,
+  parseVoiceInput,
+  toLocalDateISO,
+} from './lib/parser';
+import { playListenStartChime, playSaveSuccessChime, playUndoChime } from './lib/sound';
+import {
+  AppSettings,
+  AppState,
+  computeDashboardStats,
+  createDefaultSettings,
+  createSampleTransactions,
+  createTransaction,
   exportBackupJSON,
-  getTodaySavedCount,
-  loadTrackerState,
+  exportTransactionsCSV,
+  isWithinLast7Days,
+  loadAppState,
   parseBackupJSON,
-  recordExpenses,
-  SaveExpensePayload,
-  saveTrackerState,
-  TrackerState,
-  updateCurrencyPreference,
-  updateExpenseEntry,
-} from './lib/storage';
-import { ExpenseSheet } from './components/ExpenseSheet';
-import { HistoryView } from './components/HistoryView';
-import { InfoSheet } from './components/InfoSheet';
-import { PopupMessage, PopupTone, TopPopup } from './components/TopPopup';
+  saveAppState,
+  Transaction,
+} from './lib/store';
+import { CategoryBar } from './components/CategoryBar';
+import { ClassicView } from './components/ClassicView';
+import { HeroDashboard } from './components/HeroDashboard';
+import { InterestOnboarding } from './components/InterestOnboarding';
+import { ManualEntryDrawer } from './components/ManualEntryDrawer';
+import { OpeningSplash } from './components/OpeningSplash';
 import { PwaUpdateBanner } from './components/PwaUpdateBanner';
-import { TypewriterHeadline } from './components/TypewriterHeadline';
-import { VoiceCategorySheet } from './components/VoiceCategorySheet';
+import { RotateNotice } from './components/RotateNotice';
+import { SettingsModal } from './components/SettingsModal';
+import { VoiceConfirmSheet } from './components/VoiceConfirmSheet';
+import { VoiceDock, VoiceOrbState } from './components/VoiceDock';
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -54,13 +58,12 @@ interface SpeechRecognitionResultLike {
 }
 
 interface SpeechRecognitionEventLike {
-  resultIndex?: number;
   results: ArrayLike<SpeechRecognitionResultLike>;
 }
 
 interface SpeechRecognitionLike {
   lang: string;
-  continuous?: boolean;
+  continuous: boolean;
   interimResults: boolean;
   maxAlternatives: number;
   start: () => void;
@@ -70,96 +73,85 @@ interface SpeechRecognitionLike {
   onend: (() => void) | null;
 }
 
-type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
+type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 
-function getSpeechRecognition(): SpeechRecognitionConstructor | null {
+function getSpeechRecognition(): SpeechRecognitionCtor | null {
   const win = window as unknown as {
-    SpeechRecognition?: SpeechRecognitionConstructor;
-    webkitSpeechRecognition?: SpeechRecognitionConstructor;
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
   };
   return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
 }
 
-const CATEGORY_ICONS: Record<CategoryId, typeof Home> = {
-  Household: Home,
-  Shopping: ShoppingBag,
-  Utility: Zap,
-  Extra: Coffee,
-};
+const FILTER_TABS: readonly string[] = [
+  'All',
+  'Today',
+  'This Week',
+  'Food',
+  'Transport',
+  'Groceries',
+  'Bills',
+  'Shopping',
+  'Subscriptions',
+  'Health',
+  'Entertainment',
+  'Income',
+] as const;
 
-interface UnknownItemEntry {
-  itemLabel: string;
-  amount: number;
-}
-
-const VOICE_REVIEW_DELAY_MS = 2000;
-const VOICE_WORD_STEP_MS = 200;
+const SILENCE_AFTER_SPEECH_MS = 1700;
+const SILENCE_INITIAL_MS = 4000;
 
 export default function App() {
-  const initialLoad = useMemo(() => loadTrackerState(), []);
-  const [tracker, setTracker] = useState<TrackerState>(initialLoad.state);
-  const [activeCategory, setActiveCategory] = useState<CategoryId | null>(null);
-  const [showHistory, setShowHistory] = useState(false);
-  const [showInfo, setShowInfo] = useState(false);
-  const [unknownQueue, setUnknownQueue] = useState<UnknownItemEntry[]>([]);
-  const [inputText, setInputText] = useState('');
-  const [isListening, setIsListening] = useState(false);
-  const [voiceReviewId, setVoiceReviewId] = useState<number | null>(null);
-  const [isOnline, setIsOnline] = useState(
-    typeof navigator !== 'undefined' ? navigator.onLine : true
+  const [state, setState] = useState<AppState>(() => loadAppState());
+  const [showSplash, setShowSplash] = useState(() => !loadAppState().settings.autoListenOnOpen);
+  const [showOnboarding, setShowOnboarding] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [manualDraft, setManualDraft] = useState<(Partial<Transaction> & { id?: string }) | null>(
+    null
   );
-  const [popup, setPopup] = useState<PopupMessage | null>(
-    initialLoad.storageUnavailable
-      ? {
-          id: Date.now(),
-          text: 'Browser storage is full or blocked. Changes may not persist.',
-          tone: 'info',
-        }
-      : null
-  );
+  const [pendingVoice, setPendingVoice] = useState<ParsedTransaction | null>(null);
+  const [activeFilter, setActiveFilter] = useState<string>('All');
+  const [searchQuery, setSearchQuery] = useState('');
 
-  const popupTimerRef = useRef<number | null>(null);
-  const voiceDelayRef = useRef<number | null>(null);
-  const voiceRevealTimerRef = useRef<number | null>(null);
-  const silenceTimerRef = useRef<number | null>(null);
+  // Voice runtime state
+  const [orbState, setOrbState] = useState<VoiceOrbState>('idle');
+  const [interimText, setInterimText] = useState('');
+  const [audioLevel, setAudioLevel] = useState(0);
+  const [statusHint, setStatusHint] = useState<string | null>(null);
+  const [lastDeleted, setLastDeleted] = useState<Transaction | null>(null);
+
+  const stateRef = useRef(state);
+  useEffect(() => {
+    stateRef.current = state;
+    saveAppState(state);
+  }, [state]);
+
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const transcriptRef = useRef('');
-  const voiceFinishedRef = useRef(false);
-  const inputRef = useRef<HTMLInputElement | null>(null);
+  const silenceTimerRef = useRef<number | null>(null);
+  const finishHandledRef = useRef(false);
+  const hintTimerRef = useRef<number | null>(null);
+  const successTimerRef = useRef<number | null>(null);
+  const audioStreamRef = useRef<MediaStream | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const batchReopenRef = useRef<number | null>(null);
+  const holdModeRef = useRef(false);
+  const autoListenAttemptedRef = useRef(false);
 
-  useEffect(() => {
-    const onOnline = () => setIsOnline(true);
-    const onOffline = () => setIsOnline(false);
-    window.addEventListener('online', onOnline);
-    window.addEventListener('offline', onOffline);
-    return () => {
-      window.removeEventListener('online', onOnline);
-      window.removeEventListener('offline', onOffline);
-    };
-  }, []);
+  const currencySpec = getCurrencySpec(state.settings.currency);
 
-  const showPopup = useCallback((text: string, tone: PopupTone = 'info', durationMs = 3800) => {
-    if (popupTimerRef.current !== null) {
-      window.clearTimeout(popupTimerRef.current);
-      popupTimerRef.current = null;
+  const showHint = useCallback((msg: string, ms = 3200) => {
+    if (hintTimerRef.current !== null) {
+      window.clearTimeout(hintTimerRef.current);
     }
-
-    setPopup({ id: Date.now(), text, tone });
-
-    if (durationMs > 0) {
-      popupTimerRef.current = window.setTimeout(() => {
-        popupTimerRef.current = null;
-        setPopup(null);
-      }, durationMs);
+    setStatusHint(msg);
+    if (ms > 0) {
+      hintTimerRef.current = window.setTimeout(() => {
+        hintTimerRef.current = null;
+        setStatusHint(null);
+      }, ms);
     }
-  }, []);
-
-  const dismissPopup = useCallback(() => {
-    if (popupTimerRef.current !== null) {
-      window.clearTimeout(popupTimerRef.current);
-      popupTimerRef.current = null;
-    }
-    setPopup(null);
   }, []);
 
   const clearSilenceTimer = useCallback(() => {
@@ -169,670 +161,930 @@ export default function App() {
     }
   }, []);
 
-  const clearVoiceRevealTimer = useCallback(() => {
-    if (voiceRevealTimerRef.current !== null) {
-      window.clearInterval(voiceRevealTimerRef.current);
-      voiceRevealTimerRef.current = null;
+  const stopAudioMeter = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
     }
-  }, []);
-
-  const cancelVoiceReview = useCallback(() => {
-    clearSilenceTimer();
-    clearVoiceRevealTimer();
-    if (voiceDelayRef.current !== null) {
-      window.clearTimeout(voiceDelayRef.current);
-      voiceDelayRef.current = null;
+    if (audioStreamRef.current) {
+      audioStreamRef.current.getTracks().forEach((t) => t.stop());
+      audioStreamRef.current = null;
     }
-    setVoiceReviewId(null);
-  }, [clearSilenceTimer, clearVoiceRevealTimer]);
-
-  // Rule #14: Full keyboard Escape support to close open overlays cleanly
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') {
-        return;
-      }
-      if (unknownQueue.length > 0) {
-        setUnknownQueue([]);
-      } else if (activeCategory) {
-        setActiveCategory(null);
-      } else if (showInfo) {
-        setShowInfo(false);
-      } else if (showHistory) {
-        setShowHistory(false);
-      } else if (voiceReviewId !== null) {
-        cancelVoiceReview();
-        setInputText('');
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeCategory, showInfo, showHistory, unknownQueue.length, voiceReviewId, cancelVoiceReview]);
-
-  useEffect(() => {
-    return () => {
-      if (popupTimerRef.current !== null) {
-        window.clearTimeout(popupTimerRef.current);
-      }
-      if (voiceDelayRef.current !== null) {
-        window.clearTimeout(voiceDelayRef.current);
-      }
-      if (voiceRevealTimerRef.current !== null) {
-        window.clearInterval(voiceRevealTimerRef.current);
-      }
-      if (silenceTimerRef.current !== null) {
-        window.clearTimeout(silenceTimerRef.current);
-      }
-      if (recognitionRef.current) {
-        recognitionRef.current.stop();
-      }
-    };
-  }, []);
-
-  const saveEntries = useCallback(
-    (entries: SaveExpensePayload[]) => {
-      if (entries.length === 0) {
-        return;
-      }
-      triggerHaptic([12, 28, 12]);
-      let storageOk = true;
-      setTracker((prev) => {
-        const result = recordExpenses(prev, entries);
-        storageOk = result.saved;
-        return result.state;
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => {
+        // Ignore close failure
       });
-      if (!storageOk) {
-        showPopup('Could not save to browser storage. Check free space.', 'info', 4200);
-        return;
-      }
-      showPopup(formatSavedPopup(entries, tracker.currency), 'saved', 3800);
-    },
-    [showPopup, tracker.currency]
-  );
+      audioCtxRef.current = null;
+    }
+    setAudioLevel(0);
+  }, []);
 
-  const handleSaveFromSheet = useCallback(
-    (category: CategoryId, item: string, amount: number) => {
-      saveEntries([{ category, item, amount }]);
-    },
-    [saveEntries]
-  );
+  const startAudioMeter = useCallback(async () => {
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) return;
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      audioStreamRef.current = stream;
+      const Ctx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      audioCtxRef.current = ctx;
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      const data = new Uint8Array(analyser.frequencyBinCount);
 
-  const processSmartText = useCallback(
-    (rawText: string) => {
-      const parsed = parseExpenseInput(rawText, tracker.customItems);
-      if (parsed.length === 0) {
-        showPopup('Try an item and amount, like "milk 28" or "milk 28 ride 40".', 'info', 3800);
-        return;
-      }
-
-      const matched: SaveExpensePayload[] = [];
-      const unknowns: UnknownItemEntry[] = [];
-
-      for (const entry of parsed) {
-        if (entry.type === 'matched') {
-          matched.push({
-            category: entry.category,
-            item: entry.item,
-            amount: entry.amount,
-          });
-        } else {
-          unknowns.push({ itemLabel: entry.itemLabel, amount: entry.amount });
+      const tick = () => {
+        analyser.getByteFrequencyData(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) {
+          sum += data[i];
         }
-      }
-
-      if (matched.length > 0) {
-        saveEntries(matched);
-      }
-
-      if (unknowns.length > 0) {
-        if (matched.length === 0) {
-          dismissPopup();
-        }
-        setActiveCategory(null);
-        setUnknownQueue(unknowns);
-      }
-    },
-    [tracker.customItems, saveEntries, showPopup, dismissPopup]
-  );
-
-  // Reveal heard words naturally word-by-word, then pause ~2s before saving
-  const scheduleVoiceAutoSubmit = useCallback(
-    (finalTranscript: string) => {
-      cancelVoiceReview();
-      const cleaned = finalTranscript.trim();
-      if (!cleaned) {
-        return;
-      }
-      dismissPopup();
-
-      const words = cleaned.split(/\s+/).filter(Boolean);
-      const startCountdown = () => {
-        const id = Date.now();
-        setVoiceReviewId(id);
-        voiceDelayRef.current = window.setTimeout(() => {
-          voiceDelayRef.current = null;
-          setVoiceReviewId(null);
-          setInputText('');
-          processSmartText(cleaned);
-        }, VOICE_REVIEW_DELAY_MS);
+        const avg = sum / data.length;
+        setAudioLevel(Math.min(1, avg / 75));
+        rafRef.current = requestAnimationFrame(tick);
       };
+      rafRef.current = requestAnimationFrame(tick);
+    } catch {
+      // Fall back quietly to gentle animation if microphone meter stream is blocked
+      setAudioLevel(0.28);
+    }
+  }, []);
 
-      if (words.length <= 1) {
-        setInputText(cleaned);
-        startCountdown();
-        return;
-      }
+  const flashSuccess = useCallback((msg: string, isIncome = false) => {
+    setOrbState('success');
+    playSaveSuccessChime(isIncome);
+    triggerHaptic([12, 26, 12]);
+    showHint(msg, 3000);
+    if (successTimerRef.current !== null) {
+      window.clearTimeout(successTimerRef.current);
+    }
+    successTimerRef.current = window.setTimeout(() => {
+      setOrbState('idle');
+    }, 950);
+  }, [showHint]);
 
-      let index = 1;
-      setInputText(words.slice(0, index).join(' '));
-      voiceRevealTimerRef.current = window.setInterval(() => {
-        index += 1;
-        if (index >= words.length) {
-          clearVoiceRevealTimer();
-          setInputText(cleaned);
-          startCountdown();
-          return;
-        }
-        setInputText(words.slice(0, index).join(' '));
-      }, VOICE_WORD_STEP_MS);
-    },
-    [cancelVoiceReview, clearVoiceRevealTimer, dismissPopup, processSmartText]
-  );
-
-  const handleUnknownCategorySelect = useCallback(
-    (category: CategoryId) => {
-      if (unknownQueue.length === 0) {
-        return;
-      }
-      const [current, ...rest] = unknownQueue;
-      setUnknownQueue(rest);
-      saveEntries([
-        {
-          category,
-          item: current.itemLabel,
-          amount: current.amount,
-          learnAsCustom: true,
-        },
-      ]);
-    },
-    [unknownQueue, saveEntries]
-  );
-
-  const handleTypedSubmit = useCallback(
-    (e?: FormEvent) => {
-      if (e) {
-        e.preventDefault();
-      }
-      cancelVoiceReview();
-      const trimmed = inputText.trim();
-      if (!trimmed) {
-        return;
-      }
-      if (inputRef.current) {
-        inputRef.current.blur();
-      }
-      if (document.activeElement instanceof HTMLElement) {
-        document.activeElement.blur();
-      }
-      setInputText('');
-      processSmartText(trimmed);
-    },
-    [cancelVoiceReview, inputText, processSmartText]
-  );
-
-  const finishListeningNow = useCallback(() => {
+  const stopRecognitionSafe = useCallback(() => {
     clearSilenceTimer();
+    stopAudioMeter();
     const rec = recognitionRef.current;
+    recognitionRef.current = null;
     if (rec) {
       try {
         rec.stop();
       } catch {
-        // Ignore already stopped error
+        // Already stopped
       }
     }
-    if (!voiceFinishedRef.current) {
-      voiceFinishedRef.current = true;
-      setIsListening(false);
-      recognitionRef.current = null;
-      if (transcriptRef.current) {
-        scheduleVoiceAutoSubmit(transcriptRef.current);
-      } else {
-        showPopup('No speech heard. Try again or type below.', 'info', 3000);
+  }, [clearSilenceTimer, stopAudioMeter]);
+
+  // Ref holder so batch re-open always invokes the latest startListening
+  const startListeningRef = useRef<((fromHold?: boolean) => void) | null>(null);
+
+  const scheduleBatchReopen = useCallback(() => {
+    if (!stateRef.current.settings.batchMode) return;
+    if (batchReopenRef.current !== null) {
+      window.clearTimeout(batchReopenRef.current);
+    }
+    batchReopenRef.current = window.setTimeout(() => {
+      batchReopenRef.current = null;
+      if (stateRef.current.settings.batchMode && !pendingVoice && !manualDraft) {
+        startListeningRef.current?.(false);
       }
-    }
-  }, [clearSilenceTimer, scheduleVoiceAutoSubmit, showPopup]);
+    }, 1150);
+  }, [manualDraft, pendingVoice]);
 
-  const handleVoicePress = useCallback(() => {
-    if (isListening) {
-      finishListeningNow();
-      return;
-    }
-
-    cancelVoiceReview();
-
-    const SpeechRec = getSpeechRecognition();
-    if (!navigator.onLine || !SpeechRec) {
-      showPopup('Voice needs internet. Tap a category or type.', 'info', 3600);
-      return;
-    }
-
-    try {
-      const recognition = new SpeechRec();
-      recognition.lang = navigator.language || 'en-US';
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      recognition.maxAlternatives = 1;
-      recognitionRef.current = recognition;
-      transcriptRef.current = '';
-      voiceFinishedRef.current = false;
-
-      setInputText('');
-      setIsListening(true);
-      triggerHaptic(8);
-      showPopup('Listening… tap Stop when finished.', 'listening', 0);
-
-      silenceTimerRef.current = window.setTimeout(() => {
-        finishListeningNow();
-      }, 7000);
-
-      recognition.onresult = (event) => {
-        const parts: string[] = [];
-        let lastFinal = '';
-
-        for (let i = 0; i < event.results.length; i++) {
-          const result = event.results[i];
-          const text = (result[0]?.transcript ?? '').trim();
-          if (!text) {
-            continue;
-          }
-          if (result.isFinal) {
-            if (text.toLowerCase() === lastFinal.toLowerCase()) {
-              continue;
-            }
-            lastFinal = text;
-          }
-          parts.push(text);
-        }
-
-        const combined = parts.join(' ').replace(/\s+/g, ' ').trim();
-        transcriptRef.current = combined;
-        setInputText(combined);
-
-        clearSilenceTimer();
-        silenceTimerRef.current = window.setTimeout(() => {
-          finishListeningNow();
-        }, 2400);
-      };
-
-      recognition.onerror = (event) => {
-        clearSilenceTimer();
-        if (event.error === 'network') {
-          showPopup('Voice needs internet. Tap a category or type.', 'info', 3600);
-        } else if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-          showPopup('Allow microphone in browser settings, or type below.', 'info', 4200);
-        } else if (event.error === 'no-speech') {
-          showPopup('No speech heard. Try again or type below.', 'info', 3200);
-        } else if (event.error !== 'aborted') {
-          showPopup('Voice needs internet. Tap a category or type.', 'info', 3600);
-        }
-      };
-
-      recognition.onend = () => {
-        clearSilenceTimer();
-        setIsListening(false);
-        recognitionRef.current = null;
-        if (!voiceFinishedRef.current && transcriptRef.current) {
-          voiceFinishedRef.current = true;
-          scheduleVoiceAutoSubmit(transcriptRef.current);
-        }
-      };
-
-      recognition.start();
-    } catch {
-      clearSilenceTimer();
-      setIsListening(false);
-      recognitionRef.current = null;
-      showPopup('Voice needs internet. Tap a category or type.', 'info', 3600);
-    }
-  }, [cancelVoiceReview, clearSilenceTimer, finishListeningNow, isListening, scheduleVoiceAutoSubmit, showPopup]);
-
-  const handleUpdateEntry = useCallback(
-    (id: string, updates: { category: CategoryId; item: string; amount: number }) => {
-      let saved = true;
-      setTracker((prev) => {
-        const result = updateExpenseEntry(prev, id, updates);
-        saved = result.saved;
-        return result.state;
-      });
-      if (!saved) {
-        showPopup('Could not update storage.', 'info', 3200);
+  const processTranscript = useCallback(
+    (rawText: string) => {
+      const cleaned = rawText.trim();
+      if (!cleaned) {
+        setOrbState('idle');
+        showHint("Didn't catch that — tap the orb or type manually.", 2800);
         return;
       }
-      showPopup(`${updates.item} ${formatAmount(updates.amount, tracker.currency)} updated.`, 'saved', 2800);
+
+      setOrbState('processing');
+      setInterimText('');
+
+      window.setTimeout(() => {
+        const result = parseVoiceInput(cleaned, stateRef.current.settings.currency);
+
+        if (result.kind === 'command_done') {
+          setOrbState('idle');
+          setState((prev) => ({
+            ...prev,
+            settings: { ...prev.settings, batchMode: false },
+          }));
+          showHint('Batch mode finished.', 2400);
+          return;
+        }
+
+        if (result.kind === 'command_delete_last') {
+          const sorted = [...stateRef.current.transactions].sort(
+            (a, b) => b.createdAt - a.createdAt
+          );
+          if (sorted.length === 0) {
+            setOrbState('idle');
+            showHint('No recent entry to delete.', 2600);
+            return;
+          }
+          const target = sorted[0];
+          setLastDeleted(target);
+          setState((prev) => ({
+            ...prev,
+            transactions: prev.transactions.filter((t) => t.id !== target.id),
+          }));
+          playUndoChime();
+          triggerHaptic(12);
+          setOrbState('idle');
+          showHint(
+            `Deleted ${target.note} (${formatMoney(target.amount, stateRef.current.settings.currency, { compact: true })}).`,
+            3800
+          );
+          return;
+        }
+
+        if (result.kind === 'command_update_amount') {
+          const sorted = [...stateRef.current.transactions].sort(
+            (a, b) => b.createdAt - a.createdAt
+          );
+          if (sorted.length === 0) {
+            setOrbState('idle');
+            showHint('No recent entry to update.', 2600);
+            return;
+          }
+          const target = sorted[0];
+          setState((prev) => ({
+            ...prev,
+            transactions: prev.transactions.map((t) =>
+              t.id === target.id ? { ...t, amount: result.amount } : t
+            ),
+          }));
+          flashSuccess(
+            `Updated ${target.note} to ${formatMoney(result.amount, stateRef.current.settings.currency, { compact: true })}`,
+            target.type === 'income'
+          );
+          return;
+        }
+
+        if (result.kind === 'transaction') {
+          setOrbState('idle');
+          setPendingVoice(result.data);
+          return;
+        }
+
+        setOrbState('idle');
+        showHint(`Try saying “Spent 180 on Uber” or “Received 5000 salary”.`, 3800);
+      }, 280);
     },
-    [showPopup, tracker.currency]
+    [flashSuccess, showHint]
+  );
+
+  const finalizeListening = useCallback(() => {
+    if (finishHandledRef.current) return;
+    finishHandledRef.current = true;
+    const spoken = transcriptRef.current.trim();
+    stopRecognitionSafe();
+    processTranscript(spoken);
+  }, [processTranscript, stopRecognitionSafe]);
+
+  const startListening = useCallback(
+    (fromHold = false) => {
+      if (recognitionRef.current) {
+        finalizeListening();
+        return;
+      }
+
+      if (batchReopenRef.current !== null) {
+        window.clearTimeout(batchReopenRef.current);
+        batchReopenRef.current = null;
+      }
+      setPendingVoice(null);
+      setManualDraft(null);
+      setLastDeleted(null);
+
+      const SpeechRec = getSpeechRecognition();
+      if (!navigator.onLine || !SpeechRec) {
+        showHint('Voice needs internet and a supported browser — tap keyboard to type.', 4000);
+        return;
+      }
+
+      try {
+        const rec = new SpeechRec();
+        rec.lang = navigator.language || 'en-US';
+        rec.continuous = true;
+        rec.interimResults = true;
+        rec.maxAlternatives = 1;
+        recognitionRef.current = rec;
+        transcriptRef.current = '';
+        finishHandledRef.current = false;
+        holdModeRef.current = fromHold;
+
+        setInterimText('');
+        setOrbState('listening');
+        playListenStartChime();
+        triggerHaptic(8);
+        void startAudioMeter();
+
+        if (!fromHold) {
+          silenceTimerRef.current = window.setTimeout(() => {
+            finalizeListening();
+          }, SILENCE_INITIAL_MS);
+        }
+
+        rec.onresult = (event) => {
+          const chunks: string[] = [];
+          for (let i = 0; i < event.results.length; i++) {
+            const part = (event.results[i][0]?.transcript ?? '').trim();
+            if (part) chunks.push(part);
+          }
+          const combined = chunks.join(' ').replace(/\s+/g, ' ').trim();
+          transcriptRef.current = combined;
+          setInterimText(combined);
+
+          if (!holdModeRef.current) {
+            clearSilenceTimer();
+            silenceTimerRef.current = window.setTimeout(() => {
+              finalizeListening();
+            }, SILENCE_AFTER_SPEECH_MS);
+          }
+        };
+
+        rec.onerror = (event) => {
+          stopRecognitionSafe();
+          finishHandledRef.current = true;
+          setOrbState('idle');
+          setInterimText('');
+          if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+            showHint('Allow microphone access in browser settings, or type manually.', 4200);
+          } else if (event.error === 'no-speech') {
+            showHint("Didn't hear anything — tap the orb to try again.", 2800);
+          } else if (event.error !== 'aborted') {
+            showHint('Voice unavailable right now — tap keyboard to type.', 3400);
+          }
+        };
+
+        rec.onend = () => {
+          if (!finishHandledRef.current) {
+            finalizeListening();
+          }
+        };
+
+        rec.start();
+      } catch {
+        stopRecognitionSafe();
+        setOrbState('idle');
+        showHint('Could not start voice — tap keyboard to type.', 3400);
+      }
+    },
+    [clearSilenceTimer, finalizeListening, showHint, startAudioMeter, stopRecognitionSafe]
+  );
+
+  useEffect(() => {
+    startListeningRef.current = startListening;
+  }, [startListening]);
+
+  // Optional Auto-Listen on Open
+  useEffect(() => {
+    if (
+      state.settings.autoListenOnOpen &&
+      !autoListenAttemptedRef.current &&
+      !showSplash
+    ) {
+      autoListenAttemptedRef.current = true;
+      const t = window.setTimeout(() => startListening(false), 300);
+      return () => window.clearTimeout(t);
+    }
+  }, [showSplash, startListening, state.settings.autoListenOnOpen]);
+
+  // Keyboard Escape closes open overlays cleanly
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (pendingVoice) setPendingVoice(null);
+      else if (manualDraft) setManualDraft(null);
+      else if (showSettings) setShowSettings(false);
+      else if (showOnboarding) setShowOnboarding(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [manualDraft, pendingVoice, showOnboarding, showSettings]);
+
+  // Clean up voice resources on unmount
+  useEffect(() => {
+    return () => {
+      stopRecognitionSafe();
+      if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current);
+      if (successTimerRef.current !== null) window.clearTimeout(successTimerRef.current);
+      if (batchReopenRef.current !== null) window.clearTimeout(batchReopenRef.current);
+    };
+  }, [stopRecognitionSafe]);
+
+  const handleConfirmVoiceEntry = useCallback(
+    (entry: ParsedTransaction) => {
+      setPendingVoice(null);
+      const tx = createTransaction({
+        amount: entry.amount,
+        type: entry.type,
+        category: entry.category,
+        paymentMode: entry.paymentMode,
+        note: entry.note,
+        date: entry.date,
+      });
+      setState((prev) => ({
+        ...prev,
+        isDemo: false,
+        transactions: [tx, ...prev.transactions],
+      }));
+      flashSuccess(
+        `Saved ${tx.note} · ${formatMoney(tx.amount, stateRef.current.settings.currency, { compact: true })}`,
+        tx.type === 'income'
+      );
+      if (stateRef.current.settings.batchMode) {
+        scheduleBatchReopen();
+      }
+    },
+    [flashSuccess, scheduleBatchReopen]
+  );
+
+  const handleSaveManual = useCallback(
+    (payload: Omit<Transaction, 'id' | 'createdAt'>, existingId?: string) => {
+      setManualDraft(null);
+      if (existingId) {
+        setState((prev) => ({
+          ...prev,
+          transactions: prev.transactions.map((t) =>
+            t.id === existingId ? { ...t, ...payload } : t
+          ),
+        }));
+        flashSuccess('Entry updated', payload.type === 'income');
+        return;
+      }
+      const tx = createTransaction(payload);
+      setState((prev) => ({
+        ...prev,
+        isDemo: false,
+        transactions: [tx, ...prev.transactions],
+      }));
+      flashSuccess(
+        `Saved ${tx.note} · ${formatMoney(tx.amount, stateRef.current.settings.currency, { compact: true })}`,
+        tx.type === 'income'
+      );
+    },
+    [flashSuccess]
   );
 
   const handleDeleteEntry = useCallback(
     (id: string) => {
-      setTracker((prev) => deleteExpenseEntry(prev, id).state);
-      showPopup('Expense deleted.', 'info', 2600);
+      const target = stateRef.current.transactions.find((t) => t.id === id) ?? null;
+      setManualDraft(null);
+      setState((prev) => ({
+        ...prev,
+        transactions: prev.transactions.filter((t) => t.id !== id),
+      }));
+      if (target) setLastDeleted(target);
+      playUndoChime();
+      triggerHaptic(10);
+      showHint('Entry deleted.', 3800);
     },
-    [showPopup]
+    [showHint]
   );
 
-  const handleChangeCurrency = useCallback(
-    (currency: string) => {
-      setTracker((prev) => updateCurrencyPreference(prev, currency).state);
-      showPopup(
-        currency ? `Showing ${currency} amounts.` : 'Showing plain numbers.',
-        'saved',
-        2600
-      );
-    },
-    [showPopup]
+  const handleUndoDelete = useCallback(() => {
+    if (!lastDeleted) return;
+    const restored = lastDeleted;
+    setLastDeleted(null);
+    setState((prev) => ({
+      ...prev,
+      transactions: [restored, ...prev.transactions],
+    }));
+    showHint('Entry restored.', 2200);
+  }, [lastDeleted, showHint]);
+
+  const handleUpdateSettings = useCallback((patch: Partial<AppSettings>) => {
+    setState((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, ...patch },
+    }));
+  }, []);
+
+  const stats = useMemo(
+    () => computeDashboardStats(state.transactions, state.settings.monthlyBudget),
+    [state.transactions, state.settings.monthlyBudget]
   );
 
-  const handleShare = useCallback(async () => {
-    const shareUrl = window.location.href;
-    const shareData = {
-      title: 'Kharcha: Daily Expense Tracker',
-      text: 'Log daily expenses in 2–3 taps or by voice.',
-      url: shareUrl,
-    };
-
-    try {
-      if (navigator.share) {
-        await navigator.share(shareData);
-        return;
-      }
-      await navigator.clipboard.writeText(shareUrl);
-      showPopup('App link copied. Ready to share.', 'saved', 3000);
-    } catch {
-      // User cancelled share dialog
-    }
-  }, [showPopup]);
-
-  const handleBackup = useCallback(() => {
-    exportBackupJSON(tracker);
-    showPopup('Backup file downloaded.', 'saved', 3000);
-  }, [tracker, showPopup]);
-
-  const handleRestoreFile = useCallback(
-    (rawText: string) => {
-      const restored = parseBackupJSON(rawText);
-      if (!restored) {
-        showPopup('That backup file could not be read.', 'info', 3400);
-        return;
-      }
-      setTracker(restored);
-      setShowInfo(false);
-      showPopup(`Restored ${restored.expenses.length} expenses.`, 'saved', 3400);
-    },
-    [showPopup]
+  const livePills = useMemo(
+    () => parseLiveTokens(interimText, currencySpec.symbol, state.settings.currency),
+    [currencySpec.symbol, interimText, state.settings.currency]
   );
 
-  const handleLoadDemo = useCallback(() => {
-    const demo = createDemoState(tracker.currency);
-    saveTrackerState(demo);
-    setTracker(demo);
-    setShowInfo(false);
-    showPopup('Demo data loaded for testing.', 'saved', 3000);
-  }, [showPopup, tracker.currency]);
+  const detectedVoiceType: 'expense' | 'income' = useMemo(() => {
+    if (!interimText.trim()) return 'expense';
+    return livePills.some((p) => p.kind === 'type' && p.label === 'Income') ||
+      livePills.some((p) => p.kind === 'category' && p.label === 'Income')
+      ? 'income'
+      : 'expense';
+  }, [interimText, livePills]);
 
-  const handleClearAll = useCallback(() => {
-    const empty = createEmptyState(tracker.currency);
-    saveTrackerState(empty);
-    setTracker(empty);
-    setShowInfo(false);
-    showPopup('Cleared. Showing blank first-open screen.', 'info', 3200);
-  }, [showPopup, tracker.currency]);
+  const filteredTransactions = useMemo(() => {
+    const todayISO = toLocalDateISO();
+    const q = searchQuery.trim().toLowerCase();
 
-  const isFirstOpen = tracker.expenses.length === 0;
-  const hasTypedText = inputText.trim().length > 0;
-  const currentUnknown = unknownQueue[0] ?? null;
+    return [...state.transactions]
+      .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)
+      .filter((tx) => {
+        if (activeFilter === 'Today' && tx.date !== todayISO) return false;
+        if (activeFilter === 'This Week' && !isWithinLast7Days(tx.date)) return false;
+        if (
+          activeFilter !== 'All' &&
+          activeFilter !== 'Today' &&
+          activeFilter !== 'This Week'
+        ) {
+          const filterMatch =
+            activeFilter === 'Fun'
+              ? tx.category === 'Entertainment'
+              : activeFilter === 'Plans'
+                ? tx.category === 'Subscriptions'
+                : tx.category === activeFilter;
+          if (!filterMatch) return false;
+        }
+        if (q) {
+          const hay = `${tx.note} ${tx.category} ${tx.paymentMode ?? ''} ${tx.amount}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+  }, [activeFilter, searchQuery, state.transactions]);
 
-  // Rule #19: lightweight earned daily encouragement (hidden until earned)
-  const todayCount = useMemo(() => getTodaySavedCount(tracker.expenses), [tracker.expenses]);
-  const encouragement =
-    todayCount >= 5
-      ? 'Great habit — keep it simple.'
-      : todayCount >= 2
-        ? 'Nice momentum today.'
-        : null;
+  const pendingTypoWarning = useMemo(() => {
+    if (!pendingVoice || pendingVoice.type !== 'expense') return null;
+    const check = checkUnusuallyHighAmount(
+      pendingVoice.note,
+      pendingVoice.category,
+      pendingVoice.amount,
+      state.transactions
+    );
+    return check.unusual ? check.typical : null;
+  }, [pendingVoice, state.transactions]);
+
+  if (state.settings.uiStyle === 'classic') {
+    return (
+      <>
+        <PwaUpdateBanner />
+        <ClassicView
+          transactions={state.transactions}
+          currencyCode={state.settings.currency}
+          isDemo={Boolean(state.isDemo)}
+          onAddTransaction={(partial) => {
+            const tx = createTransaction(partial);
+            setState((prev) => ({
+              ...prev,
+              isDemo: false,
+              transactions: [tx, ...prev.transactions],
+            }));
+            return tx;
+          }}
+          onUpdateTransaction={(id, patch) => {
+            setState((prev) => ({
+              ...prev,
+              transactions: prev.transactions.map((t) =>
+                t.id === id ? { ...t, ...patch } : t
+              ),
+            }));
+          }}
+          onDeleteTransactions={(ids) => {
+            const set = new Set(ids);
+            setState((prev) => ({
+              ...prev,
+              transactions: prev.transactions.filter((t) => !set.has(t.id)),
+            }));
+          }}
+          onExportBackup={() => exportBackupJSON(state)}
+          onImportBackup={(raw) => {
+            const restored = parseBackupJSON(raw);
+            if (restored) setState(restored);
+          }}
+          onLoadSample={() => {
+            setState((prev) => ({
+              ...prev,
+              isDemo: true,
+              transactions: createSampleTransactions(prev.settings.currency),
+            }));
+          }}
+          onClearAll={() => {
+            setState((prev) => ({
+              ...prev,
+              transactions: [],
+              isDemo: false,
+            }));
+          }}
+          onSwitchToVoiceStyle={() => handleUpdateSettings({ uiStyle: 'voice' })}
+        />
+        <RotateNotice />
+        {showSplash && <OpeningSplash onDone={() => setShowSplash(false)} />}
+      </>
+    );
+  }
 
   return (
-    <div className="flex min-h-[100dvh] w-full items-center justify-center bg-[#000000] sm:bg-[#050608] sm:p-4">
-      <main className="relative flex h-[100dvh] w-full max-w-[440px] flex-col overflow-hidden bg-[#000000] text-[#E8EAED] sm:h-[min(860px,94dvh)] sm:rounded-[32px] sm:border sm:border-white/[0.08] sm:shadow-[0_24px_80px_rgba(0,0,0,0.85)]">
-        <TopPopup message={popup} onDismiss={dismissPopup} />
-        <PwaUpdateBanner />
+    <div className="relative min-h-[100dvh] w-full bg-[#080A0E] text-[#F1F5F9]">
+      {/* Calm full-width ambient edge wash (shifts subtly coral/amber ↔ emerald when listening) */}
+      <div
+        aria-hidden="true"
+        className="animate-edge-wash pointer-events-none fixed inset-0 z-0 transition-all duration-700"
+        style={{
+          background:
+            orbState === 'listening' && detectedVoiceType === 'income'
+              ? 'linear-gradient(to top, rgba(16,185,129,0.22) 0%, rgba(15,23,42,0.28) 32%, #080A0E 70%)'
+              : orbState === 'listening'
+                ? 'linear-gradient(to top, rgba(249,115,22,0.2) 0%, rgba(15,23,42,0.28) 32%, #080A0E 70%)'
+                : 'linear-gradient(to top, rgba(249,115,22,0.12) 0%, rgba(79,70,229,0.11) 24%, #080A0E 58%)',
+        }}
+      />
 
-        {/* Quiet minimal top bar */}
-        <header className="relative z-10 flex items-center justify-between px-4 pb-2 pt-[max(16px,env(safe-area-inset-top))]">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <img
-              src="/pwa-192x192.png"
-              alt=""
-              className="h-7 w-7 shrink-0 rounded-[8px] border border-white/[0.12]"
-              aria-hidden="true"
-            />
-            <h1 className="truncate text-[17px] font-medium tracking-[-0.01em] text-[#E3E5E8] whitespace-nowrap">
-              Kharcha
-            </h1>
+      <PwaUpdateBanner />
+
+      {/* Main Responsive Shell: Thumb-friendly mobile + balanced 2-column desktop */}
+      <div className="relative z-10 mx-auto flex min-h-[100dvh] w-full max-w-5xl flex-col px-4 pb-[168px] pt-[max(14px,env(safe-area-inset-top))] sm:px-6 lg:pb-[156px]">
+        {/* Top Bar: ISO Currency Dropdown (left) | CSV Export + Batch Toggle + Settings (right) */}
+        <header className="mb-4 flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="relative">
+              <select
+                aria-label="Select currency"
+                value={state.settings.currency}
+                onChange={(e) => {
+                  const nextCode = e.target.value;
+                  handleUpdateSettings({ currency: nextCode });
+                  showHint(`Currency set to ${nextCode}`, 2000);
+                }}
+                className="min-h-[42px] appearance-none rounded-full border border-white/[0.1] bg-[#121620]/90 pl-3.5 pr-8 text-[13.5px] font-semibold text-white transition-colors hover:border-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316]"
+              >
+                {CURRENCIES.map((c) => (
+                  <option key={c.code} value={c.code} className="bg-[#0F131C] text-white">
+                    {c.symbol} {c.code}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]"
+                aria-hidden="true"
+              />
+            </div>
+
+            {state.isDemo && (
+              <span className="hidden text-[12px] text-[#94A3B8] sm:inline">Sample data</span>
+            )}
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setShowHistory(true)}
-              className="flex min-h-[44px] items-center gap-1.5 rounded-full px-3 text-[13.5px] font-medium text-[#C5CBD3] transition-colors duration-500 ease-in-out hover:bg-white/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#60A5FA]"
+              onClick={() =>
+                handleUpdateSettings({ batchMode: !state.settings.batchMode })
+              }
+              aria-pressed={state.settings.batchMode}
+              title="Continuous Batch Mode"
+              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-full border px-3 text-[12.5px] font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316] ${
+                state.settings.batchMode
+                  ? 'border-[#FBBF24]/60 bg-[#F97316]/20 text-[#FDBA74]'
+                  : 'border-white/[0.1] bg-[#121620]/90 text-[#CBD5E1] hover:border-white/25 hover:text-white'
+              }`}
             >
-              <Clock className="h-4 w-4" aria-hidden="true" />
-              <span className="whitespace-nowrap">History</span>
+              <Repeat className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Batch</span>
             </button>
+
             <button
               type="button"
-              onClick={() => setShowInfo(true)}
-              aria-label="App info, settings, feedback, and FAQ"
-              className="flex h-11 w-11 items-center justify-center rounded-full text-[#C5CBD3] transition-colors duration-500 ease-in-out hover:bg-white/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#60A5FA]"
+              onClick={() => {
+                exportTransactionsCSV(state.transactions, state.settings.currency);
+                showHint('CSV downloaded.', 2200);
+              }}
+              aria-label="Export transactions to CSV"
+              title="Export CSV"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-white/[0.1] bg-[#121620]/90 px-3 text-[12.5px] font-medium text-[#CBD5E1] whitespace-nowrap transition-colors hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316]"
             >
-              <MoreHorizontal className="h-5 w-5" />
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>CSV</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowSettings(true)}
+              aria-label="Open settings"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.1] bg-[#121620]/90 text-[#CBD5E1] transition-colors hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316]"
+            >
+              <Settings className="h-[17px] w-[17px]" />
             </button>
           </div>
         </header>
 
-        {/* Calm center headline with fixed 2-line typewriter & subtle ambient glow */}
-        <div className="relative flex flex-1 flex-col items-center justify-center gap-3 px-7 text-center">
-          <div
-            aria-hidden="true"
-            className="animate-ambient-breathe pointer-events-none absolute h-56 w-56 rounded-full bg-[radial-gradient(circle,rgba(59,130,246,0.45)_0%,rgba(59,130,246,0.08)_50%,transparent_75%)] blur-2xl"
-          />
+        {/* Responsive Content Grid */}
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)] lg:items-start lg:gap-8">
+          {/* Left Column (or Top on Mobile): Hero Dashboard + Category Breakdown + Optional Personalize Strip */}
+          <div className="space-y-4 lg:sticky lg:top-6">
+            <HeroDashboard
+              currency={state.settings.currency}
+              remainingBalance={stats.remainingBalance}
+              dailySafeAllowance={stats.dailySafeAllowance}
+              daysLeft={stats.daysLeft}
+              spentToday={stats.spentToday}
+              spentThisMonth={stats.spentThisMonth}
+              monthlyBudget={state.settings.monthlyBudget}
+              incomeThisMonth={stats.incomeThisMonth}
+              onSaveBudget={(nextBudget) => {
+                handleUpdateSettings({ monthlyBudget: nextBudget });
+                showHint('Monthly budget updated.', 2200);
+              }}
+            />
 
-          <div className="relative z-10 flex flex-col items-center gap-2.5">
-            <TypewriterHeadline />
-            {isFirstOpen ? (
-              <p className="text-[14px] text-[#A3AAB3]">
-                Tap a category to add an expense
-              </p>
-            ) : !isOnline ? (
-              <p className="text-[13px] text-[#A3AAB3]">
-                Offline mode · Tap or type works normally
-              </p>
-            ) : encouragement ? (
-              <p className="animate-gentle-in text-[13px] font-medium text-[#93C5FD]/90">
-                {encouragement}
-              </p>
-            ) : null}
+            <CategoryBar
+              breakdown={stats.breakdown}
+              currency={state.settings.currency}
+              activeCategory={activeFilter}
+              onSelectCategory={setActiveFilter}
+            />
+
+            {!state.settings.hasCompletedOnboarding && (
+              <button
+                type="button"
+                onClick={() => setShowOnboarding(true)}
+                className="flex min-h-[46px] w-full items-center justify-between rounded-2xl border border-white/[0.08] bg-[#121620]/75 px-4 text-left text-[13.5px] text-[#CBD5E1] transition-colors hover:border-[#F97316]/40 hover:text-white"
+              >
+                <span className="flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-[#FDBA74]" aria-hidden="true" />
+                  <span>Personalize your categories</span>
+                </span>
+                <span className="text-[12px] font-medium text-[#FDBA74]">Set up</span>
+              </button>
+            )}
+
+            {lastDeleted && (
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.1] bg-[#151A26] px-4 py-2.5 text-[13px] text-[#E2E8F0]">
+                <span className="truncate">Removed {lastDeleted.note}</span>
+                <button
+                  type="button"
+                  onClick={handleUndoDelete}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/[0.1] px-3 py-1 text-[12.5px] font-semibold text-[#FDBA74] hover:bg-white/[0.16]"
+                >
+                  <Undo2 className="h-3.5 w-3.5" />
+                  <span>Undo</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Right Column (or Middle Feed on Mobile): Search + Filter Bar + Scrollable Transaction Feed */}
+          <div className="space-y-3.5">
+            {/* Search input — STRICTLY NO microphone icon inside */}
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search notes, categories, or amounts…"
+                aria-label="Search transactions"
+                className="min-h-[44px] w-full rounded-2xl border border-white/[0.08] bg-[#11141C]/90 pl-10 pr-4 text-[14px] text-white placeholder:text-[#64748B] focus:border-[#F97316]/60 focus:outline-none"
+              />
+            </div>
+
+            {/* Interactive Filter Tabs */}
+            <div
+              role="tablist"
+              aria-label="Filter transactions"
+              className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+            >
+              {FILTER_TABS.map((tab) => {
+                const active = activeFilter === tab;
+                const display =
+                  tab === 'Entertainment'
+                    ? 'Fun'
+                    : tab === 'Subscriptions'
+                      ? 'Plans'
+                      : tab;
+                return (
+                  <button
+                    key={tab}
+                    role="tab"
+                    type="button"
+                    aria-selected={active}
+                    onClick={() => setActiveFilter(tab)}
+                    className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-full px-3.5 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316] ${
+                      active
+                        ? 'bg-white text-[#0F172A]'
+                        : 'bg-white/[0.06] text-[#94A3B8] hover:bg-white/[0.11] hover:text-white'
+                    }`}
+                  >
+                    {display}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Scrollable Transaction Feed */}
+            <section aria-label="Recent transactions" className="divide-y divide-white/[0.06] rounded-[24px] border border-white/[0.08] bg-[#10141C]/85 px-2 backdrop-blur-sm">
+              {filteredTransactions.length === 0 ? (
+                <div className="px-4 py-10 text-center">
+                  <p className="text-[15px] font-medium text-[#CBD5E1]">No matching entries</p>
+                  <p className="mt-1 text-[13px] text-[#64748B]">
+                    Tap the orb below and say something like “Spent 180 on Uber”.
+                  </p>
+                </div>
+              ) : (
+                filteredTransactions.map((tx) => {
+                  const meta = getCategoryMeta(tx.category as CategoryId);
+                  const isIncome = tx.type === 'income';
+                  return (
+                    <button
+                      key={tx.id}
+                      type="button"
+                      onClick={() => setManualDraft(tx)}
+                      className="flex min-h-[66px] w-full items-center gap-3 rounded-2xl px-2.5 py-2.5 text-left transition-colors hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316]"
+                    >
+                      <div
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-[20px]"
+                        style={{ backgroundColor: meta.bgTint }}
+                        aria-hidden="true"
+                      >
+                        {meta.emoji}
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[14.5px] font-semibold text-[#F1F5F9]">
+                          {tx.note}
+                        </p>
+                        <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-[#94A3B8]">
+                          <span className="truncate">{meta.label}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="whitespace-nowrap">{formatReadableDate(tx.date)}</span>
+                          {tx.paymentMode && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="whitespace-nowrap">{tx.paymentMode}</span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="shrink-0 text-right">
+                        <p
+                          className={`text-[15px] font-semibold tabular-nums ${
+                            isIncome ? 'text-[#34D399]' : 'text-[#F8FAFC]'
+                          }`}
+                        >
+                          {formatMoney(tx.amount, state.settings.currency, {
+                            compact: true,
+                            signed: isIncome,
+                          })}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </section>
           </div>
         </div>
+      </div>
 
-        {/* Lower thumb zone: 4 fixed category boxes + prominent voice/type bar */}
-        <section
-          aria-label="Add expense"
-          className="relative z-10 px-4 pb-[max(20px,env(safe-area-inset-bottom))] pt-2"
-        >
-          <div className="grid grid-cols-2 gap-3">
-            {CATEGORIES.map((category) => {
-              const Icon = CATEGORY_ICONS[category];
-              return (
-                <button
-                  key={category}
-                  type="button"
-                  onClick={() => {
-                    cancelVoiceReview();
-                    setUnknownQueue([]);
-                    setActiveCategory(category);
-                  }}
-                  className="flex min-h-[82px] flex-col items-center justify-center gap-2 rounded-[22px] bg-[#17181C] px-4 py-3.5 text-[#F1F3F4] transition-colors duration-500 ease-in-out hover:bg-[#21242B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#60A5FA]"
-                >
-                  <Icon
-                    className="h-[22px] w-[22px] stroke-[1.9]"
-                    style={{ color: CATEGORY_COLORS[category] }}
-                    aria-hidden="true"
-                  />
-                  <span className="text-[15px] font-medium whitespace-nowrap">
-                    {category}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+      {/* Unified Bottom Voice Dock */}
+      <VoiceDock
+        orbState={orbState}
+        detectedType={detectedVoiceType}
+        audioLevel={audioLevel}
+        interimText={interimText}
+        livePills={livePills}
+        batchMode={state.settings.batchMode}
+        statusHint={statusHint}
+        onTapStartStop={() => startListening(false)}
+        onHoldStart={() => startListening(true)}
+        onHoldEnd={() => {
+          if (holdModeRef.current) {
+            finalizeListening();
+          }
+        }}
+        onOpenManual={() => setManualDraft({})}
+        onToggleBatch={() => {
+          const next = !state.settings.batchMode;
+          handleUpdateSettings({ batchMode: next });
+          showHint(
+            next
+              ? 'Batch mode ON — say “Done” when finished.'
+              : 'Batch mode OFF.',
+            2600
+          );
+        }}
+      />
 
-          {voiceReviewId !== null && (
-            <div className="animate-gentle-in mt-2.5 flex items-center justify-between px-2 text-[12.5px] text-[#A3AAB3]">
-              <span>Checking what you said · Tap bar to edit</span>
-              <button
-                type="button"
-                onClick={() => {
-                  cancelVoiceReview();
-                  setInputText('');
-                }}
-                className="flex min-h-[32px] items-center gap-1 font-medium text-[#E8EAED] transition-colors duration-500 ease-in-out hover:text-white"
-              >
-                <X className="h-3.5 w-3.5" />
-                Cancel
-              </button>
-            </div>
-          )}
+      {/* Voice Confirmation Card (3s auto-save countdown + shared 5x+ typo guard) */}
+      {pendingVoice && (
+        <VoiceConfirmSheet
+          parsed={pendingVoice}
+          currency={state.settings.currency}
+          typicalAmount={pendingTypoWarning}
+          onConfirm={handleConfirmVoiceEntry}
+          onEditFull={(entry) => {
+            setPendingVoice(null);
+            setManualDraft(entry);
+          }}
+          onCancel={() => {
+            setPendingVoice(null);
+            showHint('Cancelled.', 1800);
+          }}
+        />
+      )}
 
-          <form
-            onSubmit={handleTypedSubmit}
-            className={`relative mt-2.5 flex min-h-[58px] items-center gap-2 overflow-hidden rounded-full border bg-[#16181D] pl-5 pr-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.45)] transition-colors duration-500 ease-in-out focus-within:border-[#60A5FA]/70 ${
-              voiceReviewId !== null || isListening
-                ? 'border-[#60A5FA]/80'
-                : 'border-white/[0.12]'
-            }`}
-          >
-            <input
-              ref={inputRef}
-              type="text"
-              maxLength={240}
-              value={inputText}
-              onFocus={() => {
-                if (voiceReviewId !== null) {
-                  cancelVoiceReview();
-                }
-              }}
-              onChange={(e) => {
-                if (voiceReviewId !== null) {
-                  cancelVoiceReview();
-                }
-                setInputText(e.target.value);
-              }}
-              placeholder={isListening ? 'Listening…' : 'Type or say "milk 20"'}
-              enterKeyHint="send"
-              aria-label="Type or say an expense"
-              className="min-w-0 flex-1 bg-transparent text-[15.5px] text-[#F1F3F4] placeholder:text-[#8E959E] focus:outline-none"
-            />
-            {hasTypedText && !isListening ? (
-              <button
-                type="submit"
-                aria-label="Add expense"
-                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#2563EB] text-white transition-colors duration-500 ease-in-out hover:bg-[#1D4ED8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#93C5FD]"
-              >
-                <ArrowUp className="h-5 w-5 stroke-[2.2]" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleVoicePress}
-                aria-label={isListening ? 'Stop listening' : 'Speak an expense'}
-                aria-pressed={isListening}
-                className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full transition-colors duration-500 ease-in-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#93C5FD] ${
-                  isListening
-                    ? 'bg-[#DC2626] text-white hover:bg-[#B91C1C]'
-                    : 'bg-[#2563EB] text-white hover:bg-[#1D4ED8]'
-                }`}
-              >
-                {isListening ? (
-                  <Square className="h-4 w-4 fill-white" />
-                ) : (
-                  <Mic className="h-5 w-5 stroke-[2]" />
-                )}
-              </button>
-            )}
+      {/* Secondary Manual Entry / Edit Drawer (5 fields + +/- calculator keypad) */}
+      {manualDraft !== null && (
+        <ManualEntryDrawer
+          currency={state.settings.currency}
+          initialEntry={manualDraft}
+          onSave={handleSaveManual}
+          onDelete={handleDeleteEntry}
+          onClose={() => setManualDraft(null)}
+        />
+      )}
 
-            {voiceReviewId !== null && (
-              <span
-                key={voiceReviewId}
-                aria-hidden="true"
-                className="animate-countdown-voice absolute inset-x-0 bottom-0 h-[3px] bg-[#60A5FA]"
-              />
-            )}
-          </form>
-        </section>
+      {/* Optional Pinterest-style First-Time Personalization */}
+      {showOnboarding && (
+        <InterestOnboarding
+          initialSelected={state.settings.selectedInterests}
+          onComplete={(selectedIds, quickItems) => {
+            handleUpdateSettings({
+              hasCompletedOnboarding: true,
+              selectedInterests: selectedIds,
+              customQuickItems: quickItems,
+            });
+            setShowOnboarding(false);
+            showHint('Preferences saved!', 2400);
+          }}
+          onSkip={() => {
+            handleUpdateSettings({ hasCompletedOnboarding: true });
+            setShowOnboarding(false);
+          }}
+        />
+      )}
 
-        {activeCategory && (
-          <ExpenseSheet
-            category={activeCategory}
-            currency={tracker.currency}
-            expenses={tracker.expenses}
-            lastPrices={tracker.lastPrices}
-            itemCounts={tracker.itemCounts}
-            timeCounts={tracker.timeCounts}
-            customItems={tracker.customItems}
-            onSave={handleSaveFromSheet}
-            onClose={() => setActiveCategory(null)}
-          />
-        )}
+      {/* Settings Sheet */}
+      {showSettings && (
+        <SettingsModal
+          settings={state.settings}
+          isDemo={Boolean(state.isDemo)}
+          entryCount={state.transactions.length}
+          onUpdateSettings={handleUpdateSettings}
+          onReopenPersonalize={() => {
+            setShowSettings(false);
+            setShowOnboarding(true);
+          }}
+          onExportBackup={() => {
+            exportBackupJSON(state);
+            showHint('Backup downloaded.', 2400);
+          }}
+          onImportBackup={(raw) => {
+            const restored = parseBackupJSON(raw);
+            if (!restored) {
+              showHint("Couldn't read that backup file.", 3200);
+              return;
+            }
+            setState(restored);
+            setShowSettings(false);
+            showHint(`Restored ${restored.transactions.length} entries.`, 2800);
+          }}
+          onLoadSample={() => {
+            setState((prev) => ({
+              ...prev,
+              isDemo: true,
+              transactions: createSampleTransactions(prev.settings.currency),
+            }));
+            setShowSettings(false);
+            showHint('Sample entries loaded.', 2400);
+          }}
+          onResetAll={() => {
+            const fresh = createDefaultSettings(state.settings.currency);
+            setState({
+              transactions: [],
+              settings: fresh,
+              isDemo: false,
+            });
+            setShowSettings(false);
+            showHint('All data cleared.', 2600);
+          }}
+          onClose={() => setShowSettings(false)}
+        />
+      )}
 
-        {currentUnknown && (
-          <VoiceCategorySheet
-            itemLabel={currentUnknown.itemLabel}
-            amount={currentUnknown.amount}
-            currency={tracker.currency}
-            onSelectCategory={handleUnknownCategorySelect}
-            onClose={() => setUnknownQueue([])}
-          />
-        )}
+      {/* Calm portrait-only message for sideways phones */}
+      <RotateNotice />
 
-        {showHistory && (
-          <HistoryView
-            expenses={tracker.expenses}
-            currency={tracker.currency}
-            isDemo={Boolean(tracker.isDemo)}
-            onClose={() => setShowHistory(false)}
-            onUpdateEntry={handleUpdateEntry}
-            onDeleteEntry={handleDeleteEntry}
-            onNotify={(msg) => showPopup(msg, 'info', 3000)}
-          />
-        )}
-
-        {showInfo && (
-          <InfoSheet
-            isDemo={Boolean(tracker.isDemo)}
-            entryCount={tracker.expenses.length}
-            currency={tracker.currency}
-            onChangeCurrency={handleChangeCurrency}
-            onShare={() => void handleShare()}
-            onBackup={handleBackup}
-            onRestoreFile={handleRestoreFile}
-            onLoadDemo={handleLoadDemo}
-            onClearAll={handleClearAll}
-            onClose={() => setShowInfo(false)}
-          />
-        )}
-      </main>
+      {/* Single clean opening splash */}
+      {showSplash && <OpeningSplash onDone={() => setShowSplash(false)} />}
     </div>
   );
 }
