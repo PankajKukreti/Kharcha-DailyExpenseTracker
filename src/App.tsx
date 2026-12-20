@@ -1,22 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ChevronDown,
-  Download,
-  LayoutGrid,
-  Search,
-  Settings,
-  Sparkles,
-  Undo2,
-} from 'lucide-react';
+import { ChevronDown, ChevronUp, Search, Settings, Undo2 } from 'lucide-react';
 import { CategoryId, getCategoryMeta } from './data/categories';
-import { CURRENCIES, formatMoney, getCurrencySpec } from './lib/currencies';
+import { formatMoney, getCurrencySpec } from './lib/currencies';
 import { triggerHaptic } from './lib/haptics';
 import {
   checkUnusuallyHighAmount,
   formatReadableDate,
+  getRememberedSuggestions,
   ParsedTransaction,
   parseLiveTokens,
   parseVoiceInput,
+  smartSearchMatches,
   toLocalDateISO,
 } from './lib/parser';
 import {
@@ -30,19 +24,20 @@ import {
   AppState,
   computeDashboardStats,
   createDefaultSettings,
-  createSampleTransactions,
   createTransaction,
   exportBackupJSON,
   exportTransactionsCSV,
+  formatMonthLabel,
+  getMonthPrefix,
   isWithinLast7Days,
   loadAppState,
   parseBackupJSON,
   saveAppState,
+  shiftMonthPrefix,
   Transaction,
 } from './lib/store';
 import { useVoiceRecognition } from './lib/useVoiceRecognition';
 import { CategoryBar } from './components/CategoryBar';
-import { ClassicView } from './components/ClassicView';
 import { HeroDashboard } from './components/HeroDashboard';
 import { InterestOnboarding } from './components/InterestOnboarding';
 import { ManualEntryDrawer } from './components/ManualEntryDrawer';
@@ -57,56 +52,79 @@ const FILTER_TABS: readonly string[] = [
   'All',
   'Today',
   'This Week',
+  'Plans',
   'Food',
+  'Health',
+  'Fun',
+  'Shopping',
   'Transport',
   'Groceries',
   'Bills',
-  'Shopping',
-  'Subscriptions',
-  'Health',
-  'Entertainment',
   'Income',
 ] as const;
 
+function hasSpeakShortcutParam(): boolean {
+  try {
+    return new URLSearchParams(window.location.search).get('action') === 'speak';
+  } catch {
+    return false;
+  }
+}
+
 export default function App() {
   const [state, setState] = useState<AppState>(() => loadAppState());
+  const launchedFromShortcutRef = useRef(hasSpeakShortcutParam());
   const [showSplash, setShowSplash] = useState(
-    () => !(loadAppState().settings.autoListenOnOpen && loadAppState().settings.uiStyle === 'voice')
+    () => !loadAppState().settings.autoListenOnOpen && !launchedFromShortcutRef.current
   );
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showExportConfirm, setShowExportConfirm] = useState(false);
+  const [mobileSummaryExpanded, setMobileSummaryExpanded] = useState(false);
   const [manualDraft, setManualDraft] = useState<(Partial<Transaction> & { id?: string }) | null>(
     null
   );
-  const [pendingVoice, setPendingVoice] = useState<ParsedTransaction | null>(null);
+  const [voiceQueue, setVoiceQueue] = useState<ParsedTransaction[]>([]);
+  const [voiceQueueIndex, setVoiceQueueIndex] = useState(0);
+  const [duplicateCandidate, setDuplicateCandidate] = useState<Omit<
+    Transaction,
+    'id' | 'createdAt'
+  > | null>(null);
+
+  const [selectedMonth, setSelectedMonth] = useState<string>(() => getMonthPrefix());
   const [activeFilter, setActiveFilter] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
 
-  // Transient UI states (voice phase comes directly from useVoiceRecognition)
   const [overrideOrbState, setOverrideOrbState] = useState<'idle' | 'processing' | 'success'>('idle');
   const [statusHint, setStatusHint] = useState<string | null>(null);
   const [lastDeleted, setLastDeleted] = useState<Transaction | null>(null);
 
   const stateRef = useRef(state);
-  const pendingVoiceRef = useRef(pendingVoice);
   const manualDraftRef = useRef(manualDraft);
   const hintTimerRef = useRef<number | null>(null);
   const successTimerRef = useRef<number | null>(null);
   const processTimerRef = useRef<number | null>(null);
-  const batchReopenRef = useRef<number | null>(null);
-  const emptyBatchCountRef = useRef(0);
+  const highlightTimerRef = useRef<number | null>(null);
   const holdModeRef = useRef(false);
   const autoListenAttemptedRef = useRef(false);
+  const filterStripRef = useRef<HTMLDivElement | null>(null);
+  const filterDragRef = useRef<{ down: boolean; startX: number; scrollLeft: number; moved: boolean }>({
+    down: false,
+    startX: 0,
+    scrollLeft: 0,
+    moved: false,
+  });
+
+  const currentMonth = getMonthPrefix();
+  const pendingVoice = voiceQueue[voiceQueueIndex] ?? null;
 
   useEffect(() => {
     stateRef.current = state;
     setSoundEnabled(state.settings.soundEnabled);
     saveAppState(state);
   }, [state]);
-
-  useEffect(() => {
-    pendingVoiceRef.current = pendingVoice;
-  }, [pendingVoice]);
 
   useEffect(() => {
     manualDraftRef.current = manualDraft;
@@ -127,13 +145,6 @@ export default function App() {
     }
   }, []);
 
-  const clearBatchReopen = useCallback(() => {
-    if (batchReopenRef.current !== null) {
-      window.clearTimeout(batchReopenRef.current);
-      batchReopenRef.current = null;
-    }
-  }, []);
-
   const flashSuccess = useCallback(
     (msg: string, isIncome = false) => {
       setOverrideOrbState('success');
@@ -150,43 +161,59 @@ export default function App() {
     [showHint]
   );
 
-  // Ref holder so callbacks can cleanly invoke latest startVoice without circular deps
-  const startVoiceRef = useRef<((fromHold?: boolean) => boolean) | null>(null);
+  const highlightNewEntry = useCallback((id: string) => {
+    setActiveFilter('All');
+    setSearchQuery('');
+    setSelectedMonth(getMonthPrefix());
+    setHighlightedId(id);
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+    }
+    highlightTimerRef.current = window.setTimeout(() => {
+      highlightTimerRef.current = null;
+      setHighlightedId(null);
+    }, 2600);
+  }, []);
 
-  const scheduleBatchReopen = useCallback(
-    (delayMs = 1150) => {
-      clearBatchReopen();
-      if (!stateRef.current.settings.batchMode || stateRef.current.settings.uiStyle !== 'voice') {
-        return;
-      }
-      batchReopenRef.current = window.setTimeout(() => {
-        batchReopenRef.current = null;
-        if (
-          stateRef.current.settings.batchMode &&
-          stateRef.current.settings.uiStyle === 'voice' &&
-          !pendingVoiceRef.current &&
-          !manualDraftRef.current
-        ) {
-          startVoiceRef.current?.(false);
-        }
-      }, delayMs);
-    },
-    [clearBatchReopen]
-  );
-
-  const stopBatchMode = useCallback(
-    (cancelVoice: () => void, message = 'Batch mode finished.') => {
-      clearBatchReopen();
-      emptyBatchCountRef.current = 0;
-      cancelVoice();
-      setOverrideOrbState('idle');
+  const commitNewTransaction = useCallback(
+    (payload: Omit<Transaction, 'id' | 'createdAt'>) => {
+      const tx = createTransaction(payload);
       setState((prev) => ({
         ...prev,
-        settings: { ...prev.settings, batchMode: false },
+        isDemo: false,
+        transactions: prev.isDemo ? [tx] : [tx, ...prev.transactions],
       }));
-      showHint(message, 2600);
+      highlightNewEntry(tx.id);
+      flashSuccess(
+        `Saved ${tx.note} · ${formatMoney(tx.amount, stateRef.current.settings.currency, { compact: true })}`,
+        tx.type === 'income'
+      );
     },
-    [clearBatchReopen, showHint]
+    [flashSuccess, highlightNewEntry]
+  );
+
+  const isRecentDuplicate = useCallback((payload: Omit<Transaction, 'id' | 'createdAt'>): boolean => {
+    if (stateRef.current.isDemo) return false;
+    const now = Date.now();
+    const normNote = payload.note.trim().toLowerCase();
+    return stateRef.current.transactions.some(
+      (tx) =>
+        now - tx.createdAt <= 15_000 &&
+        tx.type === payload.type &&
+        tx.amount === payload.amount &&
+        tx.note.trim().toLowerCase() === normNote
+    );
+  }, []);
+
+  const saveOrGuardDuplicate = useCallback(
+    (payload: Omit<Transaction, 'id' | 'createdAt'>) => {
+      if (isRecentDuplicate(payload)) {
+        setDuplicateCandidate(payload);
+        return;
+      }
+      commitNewTransaction(payload);
+    },
+    [commitNewTransaction, isRecentDuplicate]
   );
 
   const processTranscript = useCallback(
@@ -194,9 +221,7 @@ export default function App() {
       const cleaned = rawText.trim();
       if (!cleaned) return;
 
-      emptyBatchCountRef.current = 0;
       setOverrideOrbState('processing');
-
       if (processTimerRef.current !== null) {
         window.clearTimeout(processTimerRef.current);
       }
@@ -204,18 +229,6 @@ export default function App() {
       processTimerRef.current = window.setTimeout(() => {
         processTimerRef.current = null;
         const result = parseVoiceInput(cleaned, stateRef.current.settings.currency);
-
-        if (result.kind === 'command_done') {
-          clearBatchReopen();
-          emptyBatchCountRef.current = 0;
-          setOverrideOrbState('idle');
-          setState((prev) => ({
-            ...prev,
-            settings: { ...prev.settings, batchMode: false },
-          }));
-          showHint('Batch mode finished.', 2400);
-          return;
-        }
 
         if (result.kind === 'command_delete_last') {
           const sorted = [...stateRef.current.transactions].sort(
@@ -239,7 +252,6 @@ export default function App() {
             `Deleted ${target.note} (${formatMoney(target.amount, stateRef.current.settings.currency, { compact: true })}).`,
             3800
           );
-          if (stateRef.current.settings.batchMode) scheduleBatchReopen(1200);
           return;
         }
 
@@ -259,26 +271,33 @@ export default function App() {
               t.id === target.id ? { ...t, amount: result.amount } : t
             ),
           }));
+          highlightNewEntry(target.id);
           flashSuccess(
             `Updated ${target.note} to ${formatMoney(result.amount, stateRef.current.settings.currency, { compact: true })}`,
             target.type === 'income'
           );
-          if (stateRef.current.settings.batchMode) scheduleBatchReopen(1250);
+          return;
+        }
+
+        if (result.kind === 'transactions') {
+          setOverrideOrbState('idle');
+          setVoiceQueue(result.items);
+          setVoiceQueueIndex(0);
           return;
         }
 
         if (result.kind === 'transaction') {
           setOverrideOrbState('idle');
-          setPendingVoice(result.data);
+          setVoiceQueue([result.data]);
+          setVoiceQueueIndex(0);
           return;
         }
 
         setOverrideOrbState('idle');
-        showHint(`Try saying “Tea 20”, “Butter at 20”, or “Salary 5000”.`, 3800);
-        if (stateRef.current.settings.batchMode) scheduleBatchReopen(1600);
+        showHint('Try saying “Tea 20”, “Tea 20 and Uber 180”, or “Salary 5000”.', 3800);
       }, 220);
     },
-    [clearBatchReopen, flashSuccess, scheduleBatchReopen, showHint]
+    [flashSuccess, highlightNewEntry, showHint]
   );
 
   const voice = useVoiceRecognition({
@@ -286,48 +305,25 @@ export default function App() {
     onFinalTranscript: processTranscript,
     onNoSpeech: () => {
       setOverrideOrbState('idle');
-      if (stateRef.current.settings.batchMode) {
-        emptyBatchCountRef.current += 1;
-        if (emptyBatchCountRef.current >= 2) {
-          emptyBatchCountRef.current = 0;
-          clearBatchReopen();
-          setState((prev) => ({
-            ...prev,
-            settings: { ...prev.settings, batchMode: false },
-          }));
-          showHint('Batch paused — no speech heard. Tap orb anytime.', 3600);
-          return;
-        }
-        showHint("Didn't hear that — listening again (say “Done” to stop)…", 2200);
-        scheduleBatchReopen(900);
-        return;
-      }
       showHint("Didn't hear anything — tap the orb or type manually.", 3000);
     },
     onUnavailable: (_reason, message) => {
-      clearBatchReopen();
-      emptyBatchCountRef.current = 0;
       setOverrideOrbState('idle');
-      if (stateRef.current.settings.batchMode) {
-        setState((prev) => ({
-          ...prev,
-          settings: { ...prev.settings, batchMode: false },
-        }));
-      }
-      showHint(message, 3800);
-      // Suggestion #1: Open quick-tap manual entry automatically when voice is unavailable on phones
+      showHint(message, 3600);
       window.setTimeout(() => {
-        if (!manualDraftRef.current && stateRef.current.settings.uiStyle === 'voice') {
+        if (!manualDraftRef.current) {
           setManualDraft({});
         }
       }, 320);
     },
   });
 
+  const startVoiceRef = useRef<((fromHold?: boolean) => boolean) | null>(null);
+
   const startVoice = useCallback(
     (fromHold = false): boolean => {
-      clearBatchReopen();
-      setPendingVoice(null);
+      setVoiceQueue([]);
+      setVoiceQueueIndex(0);
       setManualDraft(null);
       setLastDeleted(null);
       holdModeRef.current = fromHold;
@@ -338,7 +334,7 @@ export default function App() {
       }
       return started;
     },
-    [clearBatchReopen, voice]
+    [voice]
   );
 
   useEffect(() => {
@@ -351,49 +347,69 @@ export default function App() {
       ? 'listening'
       : overrideOrbState;
 
-  // Optional Auto-Listen on Open (Style B only)
+  // Single-shot Auto-listen on open OR home-screen shortcut /?action=speak
   useEffect(() => {
-    if (
-      state.settings.uiStyle === 'voice' &&
-      state.settings.autoListenOnOpen &&
-      !autoListenAttemptedRef.current &&
-      !showSplash
-    ) {
+    const shouldAutoListen = launchedFromShortcutRef.current || state.settings.autoListenOnOpen;
+    if (shouldAutoListen && !autoListenAttemptedRef.current && !showSplash) {
       autoListenAttemptedRef.current = true;
+      if (launchedFromShortcutRef.current) {
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.delete('action');
+          window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+        } catch {
+          // Ignore history error
+        }
+      }
       const t = window.setTimeout(() => {
         startVoiceRef.current?.(false);
-      }, 320);
+      }, 280);
       return () => window.clearTimeout(t);
     }
-  }, [showSplash, state.settings.autoListenOnOpen, state.settings.uiStyle]);
+  }, [showSplash, state.settings.autoListenOnOpen]);
 
   // Escape closes open overlays cleanly
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (pendingVoice) setPendingVoice(null);
-      else if (manualDraft) setManualDraft(null);
+      if (duplicateCandidate) setDuplicateCandidate(null);
+      else if (showExportConfirm) setShowExportConfirm(false);
+      else if (pendingVoice) {
+        setVoiceQueue([]);
+        setVoiceQueueIndex(0);
+      } else if (manualDraft) setManualDraft(null);
       else if (showSettings) setShowSettings(false);
       else if (showOnboarding) setShowOnboarding(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [manualDraft, pendingVoice, showOnboarding, showSettings]);
+  }, [duplicateCandidate, manualDraft, pendingVoice, showExportConfirm, showOnboarding, showSettings]);
 
   // Cleanup timers on unmount
   useEffect(() => {
     return () => {
-      clearBatchReopen();
       if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current);
       if (successTimerRef.current !== null) window.clearTimeout(successTimerRef.current);
       if (processTimerRef.current !== null) window.clearTimeout(processTimerRef.current);
+      if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
     };
-  }, [clearBatchReopen]);
+  }, []);
+
+  const advanceVoiceQueue = useCallback(() => {
+    setVoiceQueue((prev) => {
+      if (voiceQueueIndex + 1 < prev.length) {
+        setVoiceQueueIndex((i) => i + 1);
+        return prev;
+      }
+      setVoiceQueueIndex(0);
+      return [];
+    });
+  }, [voiceQueueIndex]);
 
   const handleConfirmVoiceEntry = useCallback(
     (entry: ParsedTransaction) => {
-      setPendingVoice(null);
-      const tx = createTransaction({
+      advanceVoiceQueue();
+      saveOrGuardDuplicate({
         amount: entry.amount,
         type: entry.type,
         category: entry.category,
@@ -401,20 +417,8 @@ export default function App() {
         note: entry.note,
         date: entry.date,
       });
-      setState((prev) => ({
-        ...prev,
-        isDemo: false,
-        transactions: [tx, ...prev.transactions],
-      }));
-      flashSuccess(
-        `Saved ${tx.note} · ${formatMoney(tx.amount, stateRef.current.settings.currency, { compact: true })}`,
-        tx.type === 'income'
-      );
-      if (stateRef.current.settings.batchMode) {
-        scheduleBatchReopen(1100);
-      }
     },
-    [flashSuccess, scheduleBatchReopen]
+    [advanceVoiceQueue, saveOrGuardDuplicate]
   );
 
   const handleSaveManual = useCallback(
@@ -427,21 +431,13 @@ export default function App() {
             t.id === existingId ? { ...t, ...payload } : t
           ),
         }));
+        highlightNewEntry(existingId);
         flashSuccess('Entry updated', payload.type === 'income');
         return;
       }
-      const tx = createTransaction(payload);
-      setState((prev) => ({
-        ...prev,
-        isDemo: false,
-        transactions: [tx, ...prev.transactions],
-      }));
-      flashSuccess(
-        `Saved ${tx.note} · ${formatMoney(tx.amount, stateRef.current.settings.currency, { compact: true })}`,
-        tx.type === 'income'
-      );
+      saveOrGuardDuplicate(payload);
     },
-    [flashSuccess]
+    [flashSuccess, highlightNewEntry, saveOrGuardDuplicate]
   );
 
   const handleDeleteEntry = useCallback(
@@ -471,44 +467,38 @@ export default function App() {
     showHint('Entry restored.', 2200);
   }, [lastDeleted, showHint]);
 
-  const handleUpdateSettings = useCallback(
-    (patch: Partial<AppSettings>) => {
-      if (patch.uiStyle && patch.uiStyle !== stateRef.current.settings.uiStyle) {
-        clearBatchReopen();
-        voice.cancel();
-        setOverrideOrbState('idle');
-      }
-      setState((prev) => ({
-        ...prev,
-        settings: { ...prev.settings, ...patch },
-      }));
-    },
-    [clearBatchReopen, voice]
-  );
-
-  const handleToggleBatch = useCallback(() => {
-    if (stateRef.current.settings.batchMode) {
-      stopBatchMode(voice.cancel, 'Batch mode OFF.');
-      return;
-    }
-    emptyBatchCountRef.current = 0;
+  const handleUpdateSettings = useCallback((patch: Partial<AppSettings>) => {
     setState((prev) => ({
       ...prev,
-      settings: { ...prev.settings, batchMode: true },
+      settings: { ...prev.settings, ...patch },
     }));
-    // Immediately begin listening so the user is never left wondering if Batch is active!
-    const started = startVoice(false);
-    if (!started) {
-      setState((prev) => ({
-        ...prev,
-        settings: { ...prev.settings, batchMode: false },
-      }));
+  }, []);
+
+  const handleShare = useCallback(async () => {
+    const shareData = {
+      title: 'Kharcha — Daily Expense Tracker',
+      text: 'Simple voice-first daily expense tracker that works privately on your phone.',
+      url: window.location.href,
+    };
+    if (navigator.share) {
+      try {
+        await navigator.share(shareData);
+        return;
+      } catch {
+        // User cancelled or share failed — fall back quietly to clipboard
+      }
     }
-  }, [startVoice, stopBatchMode, voice.cancel]);
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      showHint('Link copied — share with friends!', 2600);
+    } catch {
+      showHint('Copy the page link from your browser to share.', 3000);
+    }
+  }, [showHint]);
 
   const stats = useMemo(
-    () => computeDashboardStats(state.transactions, state.settings.monthlyBudget),
-    [state.transactions, state.settings.monthlyBudget]
+    () => computeDashboardStats(state.transactions, state.settings.monthlyBudget, selectedMonth),
+    [selectedMonth, state.settings.monthlyBudget, state.transactions]
   );
 
   const livePills = useMemo(
@@ -524,15 +514,29 @@ export default function App() {
       : 'expense';
   }, [livePills, voice.interimText]);
 
+  // Smart remembered suggestions under the Search box
+  const searchSuggestions = useMemo(() => {
+    if (!searchFocused || !searchQuery.trim()) return [];
+    return getRememberedSuggestions(
+      searchQuery,
+      state.transactions,
+      state.settings.customQuickItems,
+      5
+    );
+  }, [searchFocused, searchQuery, state.settings.customQuickItems, state.transactions]);
+
   const filteredTransactions = useMemo(() => {
     const todayISO = toLocalDateISO();
-    const q = searchQuery.trim().toLowerCase();
+    const isViewingPastMonth = selectedMonth !== currentMonth;
 
     return [...state.transactions]
       .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)
       .filter((tx) => {
-        if (activeFilter === 'Today' && tx.date !== todayISO) return false;
-        if (activeFilter === 'This Week' && !isWithinLast7Days(tx.date)) return false;
+        if (isViewingPastMonth && !tx.date.startsWith(selectedMonth)) return false;
+        if (!isViewingPastMonth && activeFilter === 'Today' && tx.date !== todayISO) return false;
+        if (!isViewingPastMonth && activeFilter === 'This Week' && !isWithinLast7Days(tx.date)) {
+          return false;
+        }
         if (
           activeFilter !== 'All' &&
           activeFilter !== 'Today' &&
@@ -546,13 +550,12 @@ export default function App() {
                 : tx.category === activeFilter;
           if (!filterMatch) return false;
         }
-        if (q) {
-          const hay = `${tx.note} ${tx.category} ${tx.paymentMode ?? ''} ${tx.amount}`.toLowerCase();
-          if (!hay.includes(q)) return false;
+        if (searchQuery.trim()) {
+          return smartSearchMatches(tx, searchQuery);
         }
         return true;
       });
-  }, [activeFilter, searchQuery, state.transactions]);
+  }, [activeFilter, currentMonth, searchQuery, selectedMonth, state.transactions]);
 
   const pendingTypoWarning = useMemo(() => {
     if (!pendingVoice || pendingVoice.type !== 'expense') return null;
@@ -565,65 +568,26 @@ export default function App() {
     return check.unusual ? check.typical : null;
   }, [pendingVoice, state.transactions]);
 
-  if (state.settings.uiStyle === 'classic') {
-    return (
-      <>
-        <PwaUpdateBanner />
-        <ClassicView
-          transactions={state.transactions}
-          currencyCode={state.settings.currency}
-          isDemo={Boolean(state.isDemo)}
-          onAddTransaction={(partial) => {
-            const tx = createTransaction(partial);
-            setState((prev) => ({
-              ...prev,
-              isDemo: false,
-              transactions: [tx, ...prev.transactions],
-            }));
-            return tx;
-          }}
-          onUpdateTransaction={(id, patch) => {
-            setState((prev) => ({
-              ...prev,
-              transactions: prev.transactions.map((t) =>
-                t.id === id ? { ...t, ...patch } : t
-              ),
-            }));
-          }}
-          onDeleteTransactions={(ids) => {
-            const set = new Set(ids);
-            setState((prev) => ({
-              ...prev,
-              transactions: prev.transactions.filter((t) => !set.has(t.id)),
-            }));
-          }}
-          onExportBackup={() => exportBackupJSON(state)}
-          onImportBackup={(raw) => {
-            const restored = parseBackupJSON(raw);
-            if (restored) setState(restored);
-          }}
-          onLoadSample={() => {
-            setState((prev) => ({
-              ...prev,
-              isDemo: true,
-              transactions: createSampleTransactions(prev.settings.currency),
-            }));
-          }}
-          onClearAll={() => {
-            setState((prev) => ({
-              ...prev,
-              transactions: [],
-              isDemo: false,
-            }));
-          }}
-          onChangeCurrencyCode={(code) => handleUpdateSettings({ currency: code })}
-          onSwitchToVoiceStyle={() => handleUpdateSettings({ uiStyle: 'voice' })}
-        />
-        <RotateNotice />
-        {showSplash && <OpeningSplash onDone={() => setShowSplash(false)} />}
-      </>
-    );
-  }
+  const handleShiftMonth = useCallback(
+    (delta: number) => {
+      setSelectedMonth((prev) => {
+        const next = shiftMonthPrefix(prev, delta);
+        return next > currentMonth ? currentMonth : next;
+      });
+      if (activeFilter === 'Today' || activeFilter === 'This Week') {
+        setActiveFilter('All');
+      }
+    },
+    [activeFilter, currentMonth]
+  );
+
+  const handleFilterWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    const el = filterStripRef.current;
+    if (!el || el.scrollWidth <= el.clientWidth) return;
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      el.scrollLeft += e.deltaY;
+    }
+  };
 
   return (
     <div className="relative min-h-[100dvh] w-full bg-[#080A0E] text-[#F1F5F9]">
@@ -643,122 +607,100 @@ export default function App() {
 
       <PwaUpdateBanner />
 
+      {/* Thin subtle yellow hairline ONLY while viewing sample data */}
+      {state.isDemo && (
+        <div
+          role="status"
+          className="relative z-20 w-full border-b border-[#F59E0B]/25 bg-[#F59E0B]/12 px-4 py-1 text-center text-[11.5px] font-medium text-[#FDE68A]"
+        >
+          Sample data — clears when you add your first expense
+        </div>
+      )}
+
       <div className="relative z-10 mx-auto flex min-h-[100dvh] w-full max-w-5xl flex-col px-4 pb-[176px] pt-[max(14px,env(safe-area-inset-top))] sm:px-6 lg:pb-[160px]">
-        {/* Clean Top Bar: Currency (left) | Classic toggle + CSV + Personalize + Settings (right) */}
-        <header className="mb-4 flex items-center justify-between gap-2.5">
-          <div className="flex min-w-0 items-center gap-2">
-            <div className="relative">
-              <select
-                aria-label="Select currency"
-                value={state.settings.currency}
-                onChange={(e) => {
-                  const nextCode = e.target.value;
-                  handleUpdateSettings({ currency: nextCode });
-                  showHint(`Currency set to ${nextCode}`, 2000);
-                }}
-                className="min-h-[40px] appearance-none rounded-full border border-white/[0.1] bg-[#121620]/90 pl-3.5 pr-8 text-[13.5px] font-semibold text-white transition-colors hover:border-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316]"
-              >
-                {CURRENCIES.map((c) => (
-                  <option key={c.code} value={c.code} className="bg-[#0F131C] text-white">
-                    {c.symbol} {c.code}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown
-                className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]"
-                aria-hidden="true"
-              />
-            </div>
-
-            {state.isDemo && (
-              <span className="hidden text-[12px] text-[#94A3B8] sm:inline">Sample data</span>
-            )}
+        {/* Clean Minimal Top Bar: Kharcha brand (left) | Settings (right) */}
+        <header className="mb-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <img
+              src="/pwa-192x192.png"
+              alt=""
+              className="h-8 w-8 rounded-[10px] border border-[#F59E0B]/30 shadow-[0_4px_14px_rgba(234,88,12,0.3)]"
+            />
+            <h1 className="text-[18px] font-semibold tracking-[-0.02em] text-white">Kharcha</h1>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => handleUpdateSettings({ uiStyle: 'classic' })}
-              aria-label="Switch to Classic Tap style"
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[#3B82F6]/35 bg-[#2563EB]/15 px-3 text-[12.5px] font-semibold text-[#93C5FD] whitespace-nowrap transition-colors hover:bg-[#2563EB]/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#60A5FA]"
-            >
-              <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Classic</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                exportTransactionsCSV(state.transactions, state.settings.currency);
-                showHint('CSV downloaded.', 2200);
-              }}
-              aria-label="Export transactions to CSV"
-              title="Export CSV"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.1] bg-[#121620]/90 text-[#CBD5E1] transition-colors hover:border-white/25 hover:text-white sm:w-auto sm:gap-1.5 sm:px-3"
-            >
-              <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden text-[12.5px] font-medium sm:inline">CSV</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowOnboarding(true)}
-              aria-label="Personalize categories and quick items"
-              title="Personalize"
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.1] bg-[#121620]/90 text-[#FDBA74] transition-colors hover:border-[#F97316]/40 hover:bg-[#F97316]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316]"
-            >
-              <Sparkles className="h-[16px] w-[16px]" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowSettings(true)}
-              aria-label="Open settings"
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.1] bg-[#121620]/90 text-[#CBD5E1] transition-colors hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316]"
-            >
-              <Settings className="h-[17px] w-[17px]" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setShowSettings(true)}
+            aria-label="Open settings"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.1] bg-[#121620]/90 text-[#CBD5E1] transition-colors hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316]"
+          >
+            <Settings className="h-[18px] w-[18px]" />
+          </button>
         </header>
 
         {/* Responsive Content Grid */}
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)] lg:items-start lg:gap-8">
-          <div className="space-y-4 lg:sticky lg:top-6">
-            <HeroDashboard
-              currency={state.settings.currency}
-              remainingBalance={stats.remainingBalance}
-              dailySafeAllowance={stats.dailySafeAllowance}
-              daysLeft={stats.daysLeft}
-              spentToday={stats.spentToday}
-              spentThisMonth={stats.spentThisMonth}
-              monthlyBudget={state.settings.monthlyBudget}
-              incomeThisMonth={stats.incomeThisMonth}
-              onSaveBudget={(nextBudget) => {
-                handleUpdateSettings({ monthlyBudget: nextBudget });
-                showHint('Monthly budget updated.', 2200);
-              }}
-            />
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)] lg:items-start lg:gap-8">
+          <div className="min-w-0 space-y-3 lg:sticky lg:top-6">
+            {/* Mobile compact toggle — shows Spent (never repeats the amount when expanded) */}
+            <button
+              type="button"
+              onClick={() => setMobileSummaryExpanded((v) => !v)}
+              aria-expanded={mobileSummaryExpanded}
+              className={`flex w-full items-center justify-between rounded-2xl border border-white/[0.08] bg-[#121620]/90 px-4 text-left transition-all active:scale-[0.99] lg:hidden ${
+                mobileSummaryExpanded ? 'min-h-[38px]' : 'min-h-[48px]'
+              }`}
+            >
+              {mobileSummaryExpanded ? (
+                <span className="text-[12.5px] font-medium text-[#94A3B8]">Hide details</span>
+              ) : (
+                <div className="flex min-w-0 items-baseline gap-2">
+                  <span className="text-[12px] font-medium text-[#94A3B8]">
+                    {stats.isCurrentMonth ? 'Spent' : formatMonthLabel(selectedMonth)}
+                  </span>
+                  <span className="truncate text-[17px] font-bold tracking-[-0.02em] text-white tabular-nums">
+                    {formatMoney(stats.spentThisMonth, state.settings.currency, { compact: true })}
+                  </span>
+                  {state.settings.monthlyBudget > 0 && (
+                    <span className="truncate text-[12px] text-[#64748B] tabular-nums">
+                      of {formatMoney(state.settings.monthlyBudget, state.settings.currency, { compact: true })}
+                    </span>
+                  )}
+                </div>
+              )}
+              <span className="inline-flex shrink-0 items-center gap-1 text-[12px] font-medium text-[#94A3B8]">
+                {!mobileSummaryExpanded && <span>Details</span>}
+                {mobileSummaryExpanded ? (
+                  <ChevronUp className="h-4 w-4" />
+                ) : (
+                  <ChevronDown className="h-4 w-4" />
+                )}
+              </span>
+            </button>
 
-            <CategoryBar
-              breakdown={stats.breakdown}
-              currency={state.settings.currency}
-              activeCategory={activeFilter}
-              onSelectCategory={setActiveFilter}
-            />
+            {/* Silky compositor-friendly accordion summary (always open on desktop) */}
+            <div className="summary-accordion" data-open={mobileSummaryExpanded}>
+              <div className="summary-accordion-inner space-y-4">
+                <HeroDashboard
+                  currency={state.settings.currency}
+                  monthPrefix={selectedMonth}
+                  isCurrentMonth={stats.isCurrentMonth}
+                  onShiftMonth={handleShiftMonth}
+                  spentToday={stats.spentToday}
+                  spentThisMonth={stats.spentThisMonth}
+                  monthlyBudget={state.settings.monthlyBudget}
+                  remainingBalance={stats.remainingBalance}
+                  incomeThisMonth={stats.incomeThisMonth}
+                />
 
-            {!state.settings.hasCompletedOnboarding && (
-              <button
-                type="button"
-                onClick={() => setShowOnboarding(true)}
-                className="flex min-h-[46px] w-full items-center justify-between rounded-2xl border border-white/[0.08] bg-[#121620]/75 px-4 text-left text-[13.5px] text-[#CBD5E1] transition-colors hover:border-[#F97316]/40 hover:text-white"
-              >
-                <span className="flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-[#FDBA74]" aria-hidden="true" />
-                  <span>Personalize your categories</span>
-                </span>
-                <span className="text-[12px] font-medium text-[#FDBA74]">Set up</span>
-              </button>
-            )}
+                <CategoryBar
+                  breakdown={stats.breakdown}
+                  currency={state.settings.currency}
+                  activeCategory={activeFilter}
+                  onSelectCategory={setActiveFilter}
+                />
+              </div>
+            </div>
 
             {lastDeleted && (
               <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.1] bg-[#151A26] px-4 py-2.5 text-[13px] text-[#E2E8F0]">
@@ -775,26 +717,77 @@ export default function App() {
             )}
           </div>
 
-          <div className="space-y-3.5">
-            <div className="relative">
-              <Search
-                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search notes, categories, or amounts…"
-                aria-label="Search transactions"
-                className="min-h-[44px] w-full rounded-2xl border border-white/[0.08] bg-[#11141C]/90 pl-10 pr-4 text-[14px] text-white placeholder:text-[#64748B] focus:border-[#F97316]/60 focus:outline-none"
-              />
+          {/* Right column: min-w-0 ensures horizontal filter strip scrolls smoothly */}
+          <div className="min-w-0 space-y-3.5">
+            <div>
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onFocus={() => setSearchFocused(true)}
+                  onBlur={() => window.setTimeout(() => setSearchFocused(false), 120)}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search items, categories, or amounts…"
+                  aria-label="Search transactions"
+                  className="min-h-[44px] w-full rounded-2xl border border-white/[0.08] bg-[#11141C]/90 pl-10 pr-4 text-[14px] text-white placeholder:text-[#64748B] focus:border-[#F97316]/60 focus:outline-none"
+                />
+              </div>
+
+              {/* Remembered smart suggestions under Search */}
+              {searchSuggestions.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5 px-1">
+                  {searchSuggestions.map((sug) => (
+                    <button
+                      key={sug}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setSearchQuery(sug);
+                      }}
+                      className="min-h-[30px] rounded-full bg-[#1E293B] px-3 text-[12px] font-medium text-[#FDBA74] ring-1 ring-[#F97316]/25 transition-transform hover:bg-[#334155] active:scale-95"
+                    >
+                      {sug}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div
+              ref={filterStripRef}
               role="tablist"
               aria-label="Filter transactions"
-              className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+              onWheel={handleFilterWheel}
+              onPointerDown={(e) => {
+                const el = filterStripRef.current;
+                if (!el) return;
+                filterDragRef.current = {
+                  down: true,
+                  startX: e.clientX,
+                  scrollLeft: el.scrollLeft,
+                  moved: false,
+                };
+              }}
+              onPointerMove={(e) => {
+                const el = filterStripRef.current;
+                if (!el || !filterDragRef.current.down) return;
+                const dx = e.clientX - filterDragRef.current.startX;
+                if (Math.abs(dx) > 5) {
+                  filterDragRef.current.moved = true;
+                  el.scrollLeft = filterDragRef.current.scrollLeft - dx;
+                }
+              }}
+              onPointerUp={() => {
+                filterDragRef.current.down = false;
+              }}
+              onPointerCancel={() => {
+                filterDragRef.current.down = false;
+              }}
+              className="no-scrollbar flex touch-pan-x overscroll-x-contain items-center gap-1.5 overflow-x-auto pb-0.5 [-webkit-overflow-scrolling:touch]"
             >
               {FILTER_TABS.map((tab) => {
                 const active = activeFilter === tab;
@@ -810,8 +803,11 @@ export default function App() {
                     role="tab"
                     type="button"
                     aria-selected={active}
-                    onClick={() => setActiveFilter(tab)}
-                    className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-full px-3.5 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316] ${
+                    onClick={() => {
+                      if (filterDragRef.current.moved) return;
+                      setActiveFilter(tab);
+                    }}
+                    className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-full px-3.5 text-[13px] font-medium transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316] ${
                       active
                         ? 'bg-white text-[#0F172A]'
                         : 'bg-white/[0.06] text-[#94A3B8] hover:bg-white/[0.11] hover:text-white'
@@ -824,8 +820,9 @@ export default function App() {
             </div>
 
             <section
+              key={`${activeFilter}|${selectedMonth}`}
               aria-label="Recent transactions"
-              className="divide-y divide-white/[0.06] rounded-[24px] border border-white/[0.08] bg-[#10141C]/85 px-2 backdrop-blur-sm"
+              className="animate-filter-slide divide-y divide-white/[0.06] rounded-[24px] border border-white/[0.08] bg-[#10141C]/85 px-2 backdrop-blur-sm"
             >
               {filteredTransactions.length === 0 ? (
                 <div className="px-4 py-10 text-center">
@@ -838,12 +835,15 @@ export default function App() {
                 filteredTransactions.map((tx) => {
                   const meta = getCategoryMeta(tx.category as CategoryId);
                   const isIncome = tx.type === 'income';
+                  const isHighlighted = highlightedId === tx.id;
                   return (
                     <button
                       key={tx.id}
                       type="button"
                       onClick={() => setManualDraft(tx)}
-                      className="flex min-h-[66px] w-full items-center gap-3 rounded-2xl px-2.5 py-2.5 text-left transition-colors hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316]"
+                      className={`flex min-h-[66px] w-full items-center gap-3 rounded-2xl px-2.5 py-2.5 text-left transition-colors hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316] ${
+                        isHighlighted ? 'animate-entry-highlight' : ''
+                      }`}
                     >
                       <div
                         className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-[20px]"
@@ -891,13 +891,12 @@ export default function App() {
         </div>
       </div>
 
-      {/* Unified Bottom Voice Dock */}
+      {/* Unified Calm Bottom Voice Dock */}
       <VoiceDock
         orbState={orbState}
         detectedType={detectedVoiceType}
         interimText={voice.interimText}
         livePills={livePills}
-        batchMode={state.settings.batchMode}
         statusHint={statusHint}
         onTapStartStop={() => {
           if (voice.isActive) {
@@ -916,48 +915,53 @@ export default function App() {
             voice.stop();
           }
         }}
-        onStopBatch={() => stopBatchMode(voice.cancel, 'Batch mode finished.')}
+        onOpenPersonalize={() => setShowOnboarding(true)}
         onOpenManual={() => {
-          clearBatchReopen();
           voice.cancel();
           setManualDraft({});
         }}
-        onToggleBatch={handleToggleBatch}
       />
 
-      {/* Voice Confirmation Card (3s auto-save countdown + shared 5x+ typo guard) */}
+      {/* Voice Confirmation Card (supports multi-item queue, extra-details notice, alias hint & typo guard) */}
       {pendingVoice && (
         <VoiceConfirmSheet
           parsed={pendingVoice}
           currency={state.settings.currency}
           typicalAmount={pendingTypoWarning}
+          queueIndex={voiceQueueIndex}
+          queueTotal={voiceQueue.length}
           onConfirm={handleConfirmVoiceEntry}
           onEditFull={(entry) => {
-            setPendingVoice(null);
+            advanceVoiceQueue();
             setManualDraft(entry);
           }}
           onCancel={() => {
-            setPendingVoice(null);
-            showHint('Cancelled.', 1800);
-            if (stateRef.current.settings.batchMode) scheduleBatchReopen(1000);
+            if (voiceQueue.length > 1) {
+              advanceVoiceQueue();
+              showHint('Skipped entry.', 1600);
+            } else {
+              setVoiceQueue([]);
+              setVoiceQueueIndex(0);
+              showHint('Cancelled.', 1800);
+            }
           }}
         />
       )}
 
-      {/* Manual Entry / Edit Drawer with quick-tap items row & smart prefix suggestions */}
+      {/* Name-first Add Expense / Amount-first Edit Drawer */}
       {manualDraft !== null && (
         <ManualEntryDrawer
           currency={state.settings.currency}
-          initialEntry={manualDraft}
-          recentTransactions={state.transactions}
+          transactions={state.transactions}
           customQuickItems={state.settings.customQuickItems}
+          initialEntry={manualDraft}
           onSave={handleSaveManual}
           onDelete={handleDeleteEntry}
           onClose={() => setManualDraft(null)}
         />
       )}
 
-      {/* Personalization Sheet (backing out keeps the card visible until actually saved!) */}
+      {/* Personalization Sheet */}
       {showOnboarding && (
         <InterestOnboarding
           initialSelected={state.settings.selectedInterests}
@@ -968,39 +972,35 @@ export default function App() {
               customQuickItems: quickItems,
             });
             setShowOnboarding(false);
-            showHint('Preferences saved! Quick items updated.', 2600);
+            showHint('Preferences saved!', 2400);
           }}
-          onSkip={() => {
-            setShowOnboarding(false);
-          }}
+          onSkip={() => setShowOnboarding(false)}
         />
       )}
 
-      {/* Settings Sheet */}
+      {/* Minimal Settings Modal */}
       {showSettings && (
         <SettingsModal
           settings={state.settings}
           isDemo={Boolean(state.isDemo)}
           entryCount={state.transactions.length}
           onUpdateSettings={(patch) => {
-            if (patch.batchMode === true && !stateRef.current.settings.batchMode) {
-              setShowSettings(false);
-              handleToggleBatch();
-              return;
-            }
-            if (patch.batchMode === false && stateRef.current.settings.batchMode) {
-              stopBatchMode(voice.cancel, 'Batch mode OFF.');
-              return;
-            }
             handleUpdateSettings(patch);
+            if (patch.currency) {
+              showHint(`Currency set to ${patch.currency}`, 2000);
+            }
           }}
-          onReopenPersonalize={() => {
+          onExportSheet={() => {
             setShowSettings(false);
-            setShowOnboarding(true);
+            if (state.transactions.length === 0) {
+              showHint('No expenses to download yet.', 2600);
+              return;
+            }
+            setShowExportConfirm(true);
           }}
           onExportBackup={() => {
             exportBackupJSON(state);
-            showHint('Backup downloaded.', 2400);
+            showHint('Backup saved.', 2400);
           }}
           onImportBackup={(raw) => {
             const restored = parseBackupJSON(raw);
@@ -1012,14 +1012,8 @@ export default function App() {
             setShowSettings(false);
             showHint(`Restored ${restored.transactions.length} entries.`, 2800);
           }}
-          onLoadSample={() => {
-            setState((prev) => ({
-              ...prev,
-              isDemo: true,
-              transactions: createSampleTransactions(prev.settings.currency),
-            }));
-            setShowSettings(false);
-            showHint('Sample entries loaded.', 2400);
+          onShare={() => {
+            void handleShare();
           }}
           onResetAll={() => {
             const fresh = createDefaultSettings(state.settings.currency);
@@ -1033,6 +1027,92 @@ export default function App() {
           }}
           onClose={() => setShowSettings(false)}
         />
+      )}
+
+      {/* Friendly Duplicate-entry guard modal */}
+      {duplicateCandidate && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Possible duplicate entry"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 px-5 backdrop-blur-xs animate-fade-in"
+          onClick={() => setDuplicateCandidate(null)}
+        >
+          <div
+            className="w-full max-w-[360px] rounded-[24px] border border-white/[0.1] bg-[#121620] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-[17px] font-semibold text-white">Already added just now</h3>
+            <p className="mt-1.5 text-[13.5px] leading-relaxed text-[#94A3B8]">
+              You saved <strong className="text-white">{duplicateCandidate.note}</strong> (
+              {formatMoney(duplicateCandidate.amount, state.settings.currency, { compact: true })})
+              a moment ago. Add it again?
+            </p>
+            <div className="mt-4 flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setDuplicateCandidate(null)}
+                className="min-h-[44px] flex-1 rounded-xl bg-white/[0.08] text-[14px] font-medium text-[#E2E8F0] hover:bg-white/[0.14]"
+              >
+                Skip
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = duplicateCandidate;
+                  setDuplicateCandidate(null);
+                  commitNewTransaction(next);
+                }}
+                className="min-h-[44px] flex-1 rounded-xl bg-[#EA580C] text-[14px] font-semibold text-white hover:bg-[#C2410C]"
+              >
+                Add again
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Friendly Export confirmation modal */}
+      {showExportConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Download your expenses"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 px-5 backdrop-blur-xs animate-fade-in"
+          onClick={() => setShowExportConfirm(false)}
+        >
+          <div
+            className="w-full max-w-[360px] rounded-[24px] border border-white/[0.1] bg-[#121620] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-[17px] font-semibold text-white">Download your expenses?</h3>
+            <p className="mt-1.5 text-[13.5px] leading-relaxed text-[#94A3B8]">
+              Save all {state.transactions.length}{' '}
+              {state.transactions.length === 1 ? 'entry' : 'entries'} as a spreadsheet that opens in
+              Excel or Google Sheets.
+            </p>
+            <div className="mt-4 flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setShowExportConfirm(false)}
+                className="min-h-[44px] flex-1 rounded-xl bg-white/[0.08] text-[14px] font-medium text-[#E2E8F0] hover:bg-white/[0.14]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowExportConfirm(false);
+                  exportTransactionsCSV(state.transactions, state.settings.currency);
+                  showHint('Spreadsheet downloaded.', 2400);
+                }}
+                className="min-h-[44px] flex-1 rounded-xl bg-[#EA580C] text-[14px] font-semibold text-white hover:bg-[#C2410C]"
+              >
+                Download
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       <RotateNotice />

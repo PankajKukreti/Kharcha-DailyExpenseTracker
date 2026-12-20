@@ -1,5 +1,11 @@
-import { CategoryId, PaymentMode, TransactionType } from '../data/categories';
+import { CategoryId, INTEREST_PRESETS, PaymentMode, TransactionType } from '../data/categories';
+import { getItemSuggestions } from '../data/catalog';
 import { roundForCurrency } from './currencies';
+
+export interface AliasMatchInfo {
+  spoken: string;
+  canonical: string;
+}
 
 export interface ParsedTransaction {
   amount: number;
@@ -9,10 +15,13 @@ export interface ParsedTransaction {
   note: string;
   date: string; // YYYY-MM-DD local date
   rawText: string;
+  aliasMatch?: AliasMatchInfo;
+  hadExtraDetails?: boolean;
 }
 
 export type VoiceParseResult =
   | { kind: 'transaction'; data: ParsedTransaction }
+  | { kind: 'transactions'; items: ParsedTransaction[] }
   | { kind: 'command_update_amount'; amount: number; rawText: string }
   | { kind: 'command_delete_last'; rawText: string }
   | { kind: 'command_done'; rawText: string }
@@ -269,7 +278,7 @@ const CATEGORY_RULES: Array<{ category: CategoryId; pattern: RegExp }> = [
   {
     category: 'Health',
     pattern:
-      /\b(medicine|medicines|medical|pharmacy|doctor|clinic|hospital|dentist|dental|checkup|test|lab|health|gym|fitness|workout|yoga|vitamin|vitamins|protein|supplement|salon|haircut|barber|skincare|therapy|salud|farmacia|medico|dawai)\b/i,
+      /\b(medicine|medicines|medical|pharmacy|doctor|clinic|hospital|dentist|dental|checkup|test|lab|health|gym|fitness|workout|yoga|vitamin|vitamins|protein|supplement|salon|haircut|barber|skincare|grooming|spa|facial|cosmetics|self[\s-]?care|personal[\s-]?care|therapy|salud|farmacia|medico|dawai)\b/i,
   },
   {
     category: 'Shopping',
@@ -279,7 +288,7 @@ const CATEGORY_RULES: Array<{ category: CategoryId; pattern: RegExp }> = [
   {
     category: 'Entertainment',
     pattern:
-      /\b(movie|movies|cinema|theatre|theater|concert|show|event|party|club|bar|pub|game|gaming|steam|playstation|xbox|trip|vacation|holiday|hotel|travel|tour|park|museum|bowling|fun|entertainment|cine|fiesta)\b/i,
+      /\b(movie|movies|cinema|theatre|theater|concert|show|event|party|club|bar|pub|game|gaming|steam|playstation|xbox|trip|trips|vacation|holiday|hotel|hotels|resort|airbnb|travel|tour|getaway|outing|outings|park|museum|bowling|fun|entertainment|cine|fiesta)\b/i,
   },
 ];
 
@@ -376,9 +385,94 @@ function detectDateISO(text: string): string {
 }
 
 const NOISE_WORDS =
-  /\b(rs|inr|usd|eur|gbp|jpy|aed|dollars|dollar|bucks|buck|euros|euro|pounds|pound|rupees|rupee|dirhams|dirham|spent|spend|paid|pay|bought|buy|ordered|order|received|receive|credited|credit|earned|earn|got|just|now|right|today|yesterday|last|night|day|before|on|at|for|from|to|in|my|the|a|an|of|and|with|via|by|using|through|please|can|you|could|would|will|hey|ok|okay|me|i|want|like|tell|about|around|maybe|record|track|add|added|log|logged|enter|save|put|upi|gpay|phonepe|paytm|cash|card|credit|debit|bank|transfer|online|expense|income|rs\.)\b/gi;
+  /\b(rs|inr|usd|eur|gbp|jpy|aed|dollars|dollar|bucks|buck|euros|euro|pounds|pound|rupees|rupee|dirhams|dirham|spent|spend|paid|pay|bought|buy|ordered|order|received|receive|credited|credit|earned|earn|got|just|now|right|today|yesterday|last|night|day|before|on|at|for|from|to|in|my|the|a|an|of|and|with|via|by|using|through|please|can|you|could|would|will|hey|ok|okay|me|i|want|like|tell|about|around|maybe|record|track|add|added|log|logged|enter|save|put|upi|gpay|phonepe|paytm|cash|card|credit|debit|bank|transfer|online|expense|income|cup|cups|piece|pieces|glass|glasses|plate|plates|rs\.)\b/gi;
 
-function buildCleanNote(rawCleaned: string, category: CategoryId, type: TransactionType): string {
+// Phrases that signal extra notes/reminders we don't store separately yet
+const EXTRA_DETAILS_REGEX =
+  /\b(remind|reminder|next time|owe|owed|owes|udhaar|udhar|borrow|borrowed|lend|lent|later|pay back|pay next|need to pay|have to pay|will pay|pending|split with|note that|remember|because|already paid|not paid|still left|due later|tomorrow i)\b/i;
+
+// Familiar aliases -> clean canonical item name (matches old catalog.ts behavior)
+const ITEM_ALIASES: ReadonlyArray<{ spoken: string; canonical: string; category: CategoryId }> = [
+  { spoken: 'chai', canonical: 'Tea', category: 'Food' },
+  { spoken: 'auto', canonical: 'Ride', category: 'Transport' },
+  { spoken: 'taxi', canonical: 'Ride', category: 'Transport' },
+  { spoken: 'cab', canonical: 'Ride', category: 'Transport' },
+  { spoken: 'petrol', canonical: 'Fuel', category: 'Transport' },
+  { spoken: 'diesel', canonical: 'Fuel', category: 'Transport' },
+  { spoken: 'gasoline', canonical: 'Fuel', category: 'Transport' },
+  { spoken: 'wifi', canonical: 'Internet', category: 'Bills' },
+  { spoken: 'wi-fi', canonical: 'Internet', category: 'Bills' },
+  { spoken: 'grocery', canonical: 'Groceries', category: 'Groceries' },
+  { spoken: 'vegetables', canonical: 'Veggies', category: 'Groceries' },
+  { spoken: 'vegetable', canonical: 'Veggies', category: 'Groceries' },
+  { spoken: 'sabzi', canonical: 'Veggies', category: 'Groceries' },
+  { spoken: 'doodh', canonical: 'Milk', category: 'Groceries' },
+  { spoken: 'dawai', canonical: 'Medicine', category: 'Health' },
+  { spoken: 'subscription', canonical: 'Plans', category: 'Subscriptions' },
+  { spoken: 'subscriptions', canonical: 'Plans', category: 'Subscriptions' },
+  { spoken: 'mobile recharge', canonical: 'Recharge', category: 'Subscriptions' },
+  { spoken: 'electronics', canonical: 'Gadgets', category: 'Shopping' },
+  { spoken: 'accessories', canonical: 'Style', category: 'Shopping' },
+  { spoken: 'accessory', canonical: 'Style', category: 'Shopping' },
+];
+
+const KNOWN_ITEM_WORDS: readonly string[] = [
+  'tea', 'coffee', 'latte', 'lunch', 'dinner', 'breakfast', 'brunch', 'snacks', 'snack',
+  'pizza', 'burger', 'biryani', 'dosa', 'momos', 'sandwich', 'biscuit', 'cake', 'ice cream',
+  'juice', 'uber', 'ola', 'rapido', 'ride', 'fuel', 'parking', 'toll', 'metro', 'bus', 'train',
+  'milk', 'bread', 'eggs', 'egg', 'veggies', 'butter', 'cheese', 'paneer', 'curd', 'fruits',
+  'fruit', 'rice', 'flour', 'oil', 'sugar', 'salt', 'soap', 'detergent', 'shampoo', 'groceries',
+  'rent', 'electricity', 'internet', 'water', 'recharge', 'plans', 'netflix', 'spotify',
+  'hotstar', 'prime video', 'youtube premium', 'cloud', 'gym', 'medicine', 'doctor', 'salon',
+  'haircut', 'skincare', 'vitamins', 'clothes', 'shoes', 'gadgets', 'gifts', 'books', 'movie',
+  'movies', 'cinema', 'concert', 'gaming', 'hotel', 'flight', 'flights', 'trip', 'party',
+];
+
+function titleCase(text: string): string {
+  return text
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+}
+
+export function findAliasMatch(text: string): AliasMatchInfo | undefined {
+  const lower = text.trim().toLowerCase();
+  if (!lower) return undefined;
+  for (const entry of ITEM_ALIASES) {
+    const escaped = entry.spoken.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp(`\\b${escaped}\\b`, 'i').test(lower)) {
+      return { spoken: titleCase(entry.spoken), canonical: entry.canonical };
+    }
+  }
+  return undefined;
+}
+
+export function inferCategoryAndAlias(
+  rawName: string,
+  currencyCode: string
+): { category: CategoryId | null; aliasMatch?: AliasMatchInfo } {
+  const cleaned = rawName.trim();
+  if (!cleaned) return { category: null };
+  const aliasMatch = findAliasMatch(cleaned);
+  const aliasRule = aliasMatch
+    ? ITEM_ALIASES.find((a) => a.canonical === aliasMatch.canonical)
+    : undefined;
+  if (aliasRule) {
+    return { category: aliasRule.category, aliasMatch };
+  }
+  const detected = detectCategory(cleaned, 'expense', currencyCode);
+  return { category: detected === 'Other' ? null : detected };
+}
+
+function buildCleanNoteWithMeta(
+  rawOriginal: string,
+  rawCleaned: string,
+  category: CategoryId,
+  type: TransactionType
+): { note: string; aliasMatch?: AliasMatchInfo; hadExtraDetails: boolean } {
+  const hadExtraTrigger = EXTRA_DETAILS_REGEX.test(rawOriginal);
   const withoutDates = rawCleaned
     .replace(/\b\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december)\b/gi, ' ')
     .replace(/\b(?:jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december)\s+\d{1,2}(?:st|nd|rd|th)?\b/gi, ' ')
@@ -390,16 +484,54 @@ function buildCleanNote(rawCleaned: string, category: CategoryId, type: Transact
     .replace(/\s+/g, ' ')
     .trim();
 
-  if (!stripped) {
-    return type === 'income' ? 'Income' : category;
+  const words = stripped ? stripped.split(/\s+/).filter(Boolean) : [];
+  const hadExtraDetails = hadExtraTrigger || words.length > 4 || rawOriginal.trim().split(/\s+/).length > 10;
+
+  // Prefer alias canonical name (e.g. "chai" -> "Tea")
+  const aliasMatch = findAliasMatch(stripped);
+  if (aliasMatch) {
+    return {
+      note: aliasMatch.canonical,
+      aliasMatch,
+      hadExtraDetails,
+    };
   }
 
-  return stripped
-    .split(/\s+/)
-    .slice(0, 5)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(' ')
-    .slice(0, 48);
+  // If sentence had extra reminder words or lots of trailing text, pick the cleanest known item word
+  if (hadExtraDetails) {
+    const lowerStripped = stripped.toLowerCase();
+    const matchedItem = KNOWN_ITEM_WORDS.find((kw) =>
+      new RegExp(`\\b${kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(lowerStripped)
+    );
+    if (matchedItem) {
+      return {
+        note: titleCase(matchedItem),
+        hadExtraDetails: true,
+      };
+    }
+    if (words.length > 0) {
+      return {
+        note: titleCase(words.slice(0, 2).join(' ')).slice(0, 48),
+        hadExtraDetails: true,
+      };
+    }
+  }
+
+  if (!stripped) {
+    return {
+      note: type === 'income' ? 'Income' : category,
+      hadExtraDetails,
+    };
+  }
+
+  return {
+    note: words
+      .slice(0, 4)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(' ')
+      .slice(0, 48),
+    hadExtraDetails,
+  };
 }
 
 // Shared 5x+ typo guard used by BOTH Style A (Classic Tap) and Style B (Voice Orb)
@@ -439,7 +571,45 @@ export function checkUnusuallyHighAmount(
   };
 }
 
-// Instant local regex/keyword parser (< 50ms)
+function parseSingleSegment(
+  segmentText: string,
+  currencyCode: string,
+  inheritedDateISO?: string
+): ParsedTransaction | null {
+  const trimmed = segmentText.trim();
+  if (!trimmed) return null;
+  const { amount, cleaned } = extractAmount(trimmed);
+  if (amount === null || amount <= 0) return null;
+
+  const type = detectType(trimmed);
+  const category = detectCategory(trimmed, type, currencyCode);
+  const paymentMode = detectPaymentMode(trimmed);
+  const ownDate = detectDateISO(trimmed);
+  const hasExplicitDate = /\b(yesterday|last night|kal|ayer|day before yesterday|parso|parson|today|aaj|hoy|jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december)\b/i.test(
+    trimmed
+  );
+  const date = hasExplicitDate ? ownDate : inheritedDateISO ?? ownDate;
+  const { note, aliasMatch, hadExtraDetails } = buildCleanNoteWithMeta(
+    trimmed,
+    cleaned,
+    category,
+    type
+  );
+
+  return {
+    amount: roundForCurrency(amount, currencyCode),
+    type,
+    category,
+    paymentMode,
+    note,
+    date,
+    rawText: trimmed,
+    aliasMatch,
+    hadExtraDetails,
+  };
+}
+
+// Instant local regex/keyword parser (< 50ms) with multi-item splitting
 export function parseVoiceInput(rawText: string, currencyCode: string): VoiceParseResult {
   const text = rawText.trim();
   if (!text) {
@@ -448,7 +618,7 @@ export function parseVoiceInput(rawText: string, currencyCode: string): VoicePar
 
   const lower = text.toLowerCase();
 
-  // Batch mode exit command
+  // Exit command
   if (/^(done|stop|finish|finished|exit|close|that'?s all|bas|khatam)[.!?]*$/i.test(lower.trim())) {
     return { kind: 'command_done', rawText: text };
   }
@@ -473,29 +643,33 @@ export function parseVoiceInput(rawText: string, currencyCode: string): VoicePar
     }
   }
 
-  // Standard expense/income extraction
-  const { amount, cleaned } = extractAmount(text);
-  if (amount === null || amount <= 0) {
+  // Multi-item split ("tea 20 and uber 180", "milk 60, bread 40")
+  // Only split when each part contains its own number or spoken amount (so "lunch and coffee 240" stays 1 entry!)
+  const splitParts = text
+    .split(/\s*(?:,|;|\band\b|\bplus\b|\baur\b)\s*/i)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  if (splitParts.length >= 2 && splitParts.length <= 5 && !EXTRA_DETAILS_REGEX.test(text)) {
+    const globalDate = detectDateISO(text);
+    const parsedParts = splitParts.map((part) => parseSingleSegment(part, currencyCode, globalDate));
+    if (parsedParts.every((p): p is ParsedTransaction => p !== null)) {
+      return {
+        kind: 'transactions',
+        items: parsedParts,
+      };
+    }
+  }
+
+  // Single expense/income extraction
+  const single = parseSingleSegment(text, currencyCode);
+  if (!single) {
     return { kind: 'unrecognized', rawText: text };
   }
 
-  const type = detectType(text);
-  const category = detectCategory(text, type, currencyCode);
-  const paymentMode = detectPaymentMode(text);
-  const date = detectDateISO(text);
-  const note = buildCleanNote(cleaned, category, type);
-
   return {
     kind: 'transaction',
-    data: {
-      amount: roundForCurrency(amount, currencyCode),
-      type,
-      category,
-      paymentMode,
-      note,
-      date,
-      rawText: text,
-    },
+    data: single,
   };
 }
 
@@ -603,4 +777,142 @@ export function evaluateQuickMath(expr: string, currencyCode: string): number | 
   }
   if (!Number.isFinite(total) || total <= 0) return null;
   return roundForCurrency(Math.min(total, 100_000_000), currencyCode);
+}
+
+// Remembered smart suggestions combining real history frequencies, presets, and old catalog.ts
+export function getRememberedSuggestions(
+  rawQuery: string,
+  history: Array<{ note: string; category: CategoryId; type: TransactionType }>,
+  customQuickItems: Record<string, string[]> = {},
+  limit = 5
+): string[] {
+  const query = rawQuery.trim().toLowerCase();
+  if (!query || /\d/.test(query) || query.length > 24) {
+    return [];
+  }
+
+  const freqMap = new Map<string, { label: string; count: number }>();
+  for (const tx of history) {
+    if (tx.type !== 'expense') continue;
+    const label = tx.note.trim();
+    const key = label.toLowerCase();
+    if (!key) continue;
+    const existing = freqMap.get(key);
+    freqMap.set(key, { label: existing?.label ?? label, count: (existing?.count ?? 0) + 1 });
+  }
+
+  const seen = new Set<string>();
+  const scored: Array<{ label: string; score: number }> = [];
+
+  const pushCandidate = (label: string, baseBoost: number) => {
+    const clean = label.trim();
+    const lower = clean.toLowerCase();
+    if (!clean || seen.has(lower) || lower === query) return;
+    const startsWith = lower.startsWith(query);
+    const wordStarts = lower.split(/\s+/).some((w) => w.startsWith(query));
+    if (!startsWith && !wordStarts) return;
+    seen.add(lower);
+    const freq = freqMap.get(lower)?.count ?? 0;
+    scored.push({ label: clean, score: (startsWith ? 100 : 60) + baseBoost + freq * 12 });
+  };
+
+  // 1. User's own history first (remembers custom words!)
+  for (const entry of freqMap.values()) {
+    pushCandidate(entry.label, 20);
+  }
+
+  // 2. Personalized quick items & preset items
+  for (const list of Object.values(customQuickItems)) {
+    for (const item of list) pushCandidate(item, 8);
+  }
+  for (const preset of INTEREST_PRESETS) {
+    for (const item of preset.suggestedItems) pushCandidate(item, 4);
+  }
+
+  // 3. Old finalized catalog.ts suggestions (word-start only: "te" -> "Tea", NOT "Detergent")
+  const emptyCustom = { Household: [], Shopping: [], Utility: [], Extra: [] };
+  const catalogCounts: Record<string, number> = {};
+  for (const [k, v] of freqMap.entries()) {
+    catalogCounts[`Extra::${k}`] = v.count;
+    catalogCounts[`Household::${k}`] = v.count;
+    catalogCounts[`Shopping::${k}`] = v.count;
+    catalogCounts[`Utility::${k}`] = v.count;
+  }
+  for (const s of getItemSuggestions(rawQuery, emptyCustom, catalogCounts, 8)) {
+    pushCandidate(s.item, 0);
+  }
+
+  // 4. Alias hint (e.g. typing "ch" also surfaces "Chai" / "Tea")
+  for (const alias of ITEM_ALIASES) {
+    if (alias.spoken.startsWith(query)) {
+      pushCandidate(alias.canonical, 10);
+    }
+  }
+
+  return scored
+    .sort((a, b) => b.score - a.score || a.label.localeCompare(b.label))
+    .slice(0, limit)
+    .map((s) => s.label);
+}
+
+const RELATED_CATEGORY_TERMS: Record<CategoryId, string[]> = {
+  Subscriptions: ['plan', 'plans', 'subscription', 'subscriptions', 'ott', 'streaming', 'membership', 'recharge', 'cloud'],
+  Food: ['food', 'chai', 'tea', 'coffee', 'dining', 'eat', 'drink', 'meal', 'delivery', 'snacks', 'cafe'],
+  Health: ['health', 'fitness', 'gym', 'workout', 'medical', 'medicine', 'doctor', 'care', 'self care', 'personal care', 'salon', 'haircut', 'skincare', 'grooming'],
+  Entertainment: ['fun', 'movie', 'movies', 'cinema', 'entertainment', 'game', 'gaming', 'travel', 'trip', 'trips', 'vacation', 'holiday', 'hotel', 'flight', 'outing'],
+  Shopping: ['shopping', 'shop', 'clothes', 'style', 'impulse', 'gift', 'gifts', 'order', 'orders', 'gadgets', 'electronics'],
+  Transport: ['transport', 'commute', 'ride', 'rides', 'cab', 'taxi', 'auto', 'fuel', 'petrol', 'uber', 'ola', 'metro'],
+  Groceries: ['groceries', 'grocery', 'home', 'kirana', 'vegetables', 'veggies', 'sabzi', 'milk', 'doodh', 'daily'],
+  Bills: ['bills', 'bill', 'utility', 'utilities', 'rent', 'wifi', 'internet', 'electricity', 'water', 'mobile'],
+  Income: ['income', 'salary', 'earned', 'refund', 'bonus', 'cashback', 'received'],
+  Other: ['other', 'misc'],
+};
+
+// Word-start + alias + related-category search ("te" -> Tea, NOT Internet/Detergent/Water)
+export function smartSearchMatches(
+  tx: { note: string; category: CategoryId; paymentMode?: PaymentMode; amount: number },
+  rawQuery: string
+): boolean {
+  const query = rawQuery.trim().toLowerCase();
+  if (!query) return true;
+
+  // Numeric amount match
+  if (/^\d+(?:\.\d+)?$/.test(query)) {
+    return String(tx.amount).startsWith(query) || String(Math.round(tx.amount)) === query;
+  }
+
+  const noteLower = tx.note.toLowerCase();
+  const noteWords = noteLower.split(/[\s,&/-]+/).filter(Boolean);
+  const modeLower = (tx.paymentMode ?? '').toLowerCase();
+
+  // Direct word-start match on note or payment mode
+  if (noteLower.startsWith(query) || noteWords.some((w) => w.startsWith(query))) {
+    return true;
+  }
+  if (modeLower && (modeLower.startsWith(query) || modeLower.split(/[\s/]+/).some((w) => w.startsWith(query)))) {
+    return true;
+  }
+
+  // Alias match (e.g. searching "chai" matches saved "Tea")
+  const alias = findAliasMatch(query);
+  if (alias && noteLower.includes(alias.canonical.toLowerCase())) {
+    return true;
+  }
+  for (const a of ITEM_ALIASES) {
+    if (a.spoken.startsWith(query) && noteLower.includes(a.canonical.toLowerCase())) {
+      return true;
+    }
+    if (a.canonical.toLowerCase().startsWith(query) && noteLower.includes(a.spoken)) {
+      return true;
+    }
+  }
+
+  // Related-category match (e.g. "fitness" -> Health, "movie" -> Fun, "plan" -> Subscriptions)
+  const terms = RELATED_CATEGORY_TERMS[tx.category] ?? [];
+  if (tx.category.toLowerCase().startsWith(query)) return true;
+  if (terms.some((t) => t.startsWith(query) || query.includes(t))) {
+    return true;
+  }
+
+  return false;
 }

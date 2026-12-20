@@ -1,21 +1,40 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Kharcha: Daily Expense Tracker">
   <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#3B82F6" />
-      <stop offset="100%" stop-color="#1E40AF" />
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FBBF24" />
+      <stop offset="48%" stop-color="#F97316" />
+      <stop offset="100%" stop-color="#C2410C" />
     </linearGradient>
-    <linearGradient id="bolt" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#FDE047" />
+    <radialGradient id="topGlow" cx="24%" cy="18%" r="60%">
+      <stop offset="0%" stop-color="#FEF3C7" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#F97316" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="paper" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#F3EFEA" />
+    </linearGradient>
+    <linearGradient id="bolt" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#FEF9C3" />
+      <stop offset="45%" stop-color="#FDE047" />
       <stop offset="100%" stop-color="#F59E0B" />
     </linearGradient>
+    <filter id="shadow" x="-15%" y="-10%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="16" stdDeviation="16" flood-color="#7C2D12" flood-opacity="0.35" />
+    </filter>
+    <filter id="boltGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#78350F" flood-opacity="0.4" />
+    </filter>
   </defs>
   <rect width="512" height="512" rx="112" fill="url(#bg)" />
-  <path d="M188 134h146c22 0 40 18 40 40v126c0 44-36 80-80 80H168c-22 0-40-18-40-40v-18h146c18 0 32-14 32-32V174c0-22-18-40-40-40h-78z" fill="#F4F1ED" />
-  <rect x="212" y="190" width="96" height="16" rx="8" fill="#8C96A5" />
-  <rect x="196" y="226" width="82" height="16" rx="8" fill="#8C96A5" />
-  <rect x="288" y="226" width="32" height="16" rx="8" fill="#8C96A5" />
-  <rect x="188" y="262" width="128" height="16" rx="8" fill="#8C96A5" />
-  <rect x="180" y="298" width="78" height="16" rx="8" fill="#8C96A5" />
-  <rect x="272" y="298" width="34" height="16" rx="8" fill="#8C96A5" />
-  <path d="M172 114h48l-28 56h36l-68 100 18-68h-34z" fill="url(#bolt)" />
+  <rect width="512" height="512" rx="112" fill="url(#topGlow)" />
+  <g filter="url(#shadow)">
+    <path d="M188 134h146c22 0 40 18 40 40v126c0 44-36 80-80 80H168c-22 0-40-18-40-40v-18h146c18 0 32-14 32-32V174c0-22-18-40-40-40h-78z" fill="url(#paper)" />
+    <rect x="212" y="190" width="96" height="16" rx="8" fill="#CBD5E1" />
+    <rect x="196" y="226" width="82" height="16" rx="8" fill="#CBD5E1" />
+    <rect x="288" y="226" width="32" height="16" rx="8" fill="#FDBA74" />
+    <rect x="188" y="262" width="128" height="16" rx="8" fill="#CBD5E1" />
+    <rect x="180" y="298" width="78" height="16" rx="8" fill="#CBD5E1" />
+    <rect x="272" y="298" width="34" height="16" rx="8" fill="#FDBA74" />
+  </g>
+  <path filter="url(#boltGlow)" d="M172 110h52l-30 58h38l-72 104 20-70h-36z" fill="url(#bolt)" />
 </svg>

@@ -13,15 +13,11 @@ export interface Transaction {
   createdAt: number;
 }
 
-export type UIStyle = 'voice' | 'classic';
-
 export interface AppSettings {
   currency: string;
   monthlyBudget: number;
   autoListenOnOpen: boolean;
-  batchMode: boolean;
   soundEnabled: boolean;
-  uiStyle: UIStyle;
   hasCompletedOnboarding: boolean;
   selectedInterests: string[];
   customQuickItems: Record<string, string[]>;
@@ -40,14 +36,11 @@ function makeId(): string {
 }
 
 export function createDefaultSettings(currency = detectDefaultCurrency()): AppSettings {
-  const defaultBudget = currency === 'INR' ? 40000 : currency === 'JPY' ? 300000 : currency === 'KRW' ? 3000000 : 3000;
   return {
     currency,
-    monthlyBudget: defaultBudget,
+    monthlyBudget: 0,
     autoListenOnOpen: false,
-    batchMode: false,
     soundEnabled: true,
-    uiStyle: 'classic',
     hasCompletedOnboarding: false,
     selectedInterests: [],
     customQuickItems: {},
@@ -284,6 +277,19 @@ export function getMonthPrefix(date: Date = new Date()): string {
   return `${y}-${m}`;
 }
 
+export function shiftMonthPrefix(monthPrefix: string, delta: number): string {
+  const [y, m] = monthPrefix.split('-').map(Number);
+  const dt = new Date(y || new Date().getFullYear(), (m || 1) - 1 + delta, 1);
+  return getMonthPrefix(dt);
+}
+
+export function formatMonthLabel(monthPrefix: string): string {
+  const [y, m] = monthPrefix.split('-').map(Number);
+  if (!y || !m) return monthPrefix;
+  const dt = new Date(y, m - 1, 1);
+  return dt.toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+}
+
 export function getDaysRemainingInMonth(date: Date = new Date()): number {
   const totalDays = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
   return Math.max(1, totalDays - date.getDate() + 1);
@@ -295,9 +301,31 @@ export function isWithinLast7Days(dateISO: string): boolean {
   return dateISO >= weekAgo && dateISO <= today;
 }
 
-export function computeDashboardStats(transactions: Transaction[], monthlyBudget: number) {
+export function getRecentPriceForItem(
+  transactions: Transaction[],
+  itemName: string
+): number | null {
+  const key = itemName.trim().toLowerCase();
+  if (!key) return null;
+  const match = [...transactions]
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .find(
+      (tx) =>
+        tx.type === 'expense' &&
+        tx.amount > 0 &&
+        tx.note.trim().toLowerCase() === key
+    );
+  return match ? match.amount : null;
+}
+
+export function computeDashboardStats(
+  transactions: Transaction[],
+  monthlyBudget: number,
+  monthPrefix: string = getMonthPrefix()
+) {
   const todayISO = toLocalDateISO();
-  const monthPrefix = getMonthPrefix();
+  const currentMonth = getMonthPrefix();
+  const isCurrentMonth = monthPrefix === currentMonth;
 
   let spentToday = 0;
   let spentThisMonth = 0;
@@ -319,10 +347,11 @@ export function computeDashboardStats(transactions: Transaction[], monthlyBudget
     }
   }
 
-  const effectivePool = Math.max(monthlyBudget, incomeThisMonth);
-  const remainingBalance = effectivePool - spentThisMonth;
-  const daysLeft = getDaysRemainingInMonth();
-  const dailySafeAllowance = remainingBalance > 0 ? remainingBalance / daysLeft : 0;
+  const effectivePool = monthlyBudget > 0 ? monthlyBudget : 0;
+  const remainingBalance = effectivePool > 0 ? effectivePool - spentThisMonth : 0;
+  const daysLeft = isCurrentMonth ? getDaysRemainingInMonth() : 0;
+  const dailySafeAllowance =
+    effectivePool > 0 && remainingBalance > 0 && daysLeft > 0 ? remainingBalance / daysLeft : 0;
 
   const breakdown = Object.entries(categoryTotals)
     .map(([category, amount]) => ({
@@ -333,6 +362,8 @@ export function computeDashboardStats(transactions: Transaction[], monthlyBudget
     .sort((a, b) => b.amount - a.amount);
 
   return {
+    monthPrefix,
+    isCurrentMonth,
     spentToday,
     spentThisMonth,
     incomeThisMonth,

@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Pencil, X } from 'lucide-react';
-import { CategoryId, getCategoryMeta, PAYMENT_MODES, PaymentMode } from '../data/categories';
+import {
+  CategoryId,
+  EXPENSE_CATEGORY_ORDER,
+  getCategoryMeta,
+  PAYMENT_MODES,
+  PaymentMode,
+} from '../data/categories';
 import { formatMoney } from '../lib/currencies';
 import { formatReadableDate, ParsedTransaction } from '../lib/parser';
 
@@ -8,6 +14,8 @@ interface VoiceConfirmSheetProps {
   parsed: ParsedTransaction;
   currency: string;
   typicalAmount?: number | null;
+  queueIndex?: number;
+  queueTotal?: number;
   onConfirm: (entry: ParsedTransaction) => void;
   onEditFull: (entry: ParsedTransaction) => void;
   onCancel: () => void;
@@ -19,19 +27,28 @@ export function VoiceConfirmSheet({
   parsed,
   currency,
   typicalAmount,
+  queueIndex = 0,
+  queueTotal = 1,
   onConfirm,
   onEditFull,
   onCancel,
 }: VoiceConfirmSheetProps) {
   const hasTypoWarning = typeof typicalAmount === 'number' && typicalAmount > 0;
+  const hasExtraNotice = Boolean(parsed.hadExtraDetails);
   const [draft, setDraft] = useState<ParsedTransaction>(parsed);
-  const [paused, setPaused] = useState(hasTypoWarning);
+  const [paused, setPaused] = useState(hasTypoWarning || hasExtraNotice || queueTotal > 1);
+  const [keptSpokenAlias, setKeptSpokenAlias] = useState(false);
   const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setDraft(parsed);
-    setPaused(Boolean(typicalAmount && typicalAmount > 0));
-  }, [parsed, typicalAmount]);
+    setKeptSpokenAlias(false);
+    setPaused(
+      Boolean(typicalAmount && typicalAmount > 0) ||
+        Boolean(parsed.hadExtraDetails) ||
+        queueTotal > 1
+    );
+  }, [parsed, queueTotal, typicalAmount]);
 
   useEffect(() => {
     if (paused) {
@@ -74,9 +91,9 @@ export function VoiceConfirmSheet({
     setDraft((prev) => ({ ...prev, paymentMode: next }));
   };
 
-  const quickCategories: CategoryId[] = isIncome
+  const quickCategories: readonly CategoryId[] = isIncome
     ? ['Income', 'Other']
-    : ['Food', 'Transport', 'Groceries', 'Bills', 'Shopping', 'Subscriptions', 'Health', 'Entertainment'];
+    : EXPENSE_CATEGORY_ORDER;
 
   return (
     <div
@@ -93,7 +110,7 @@ export function VoiceConfirmSheet({
         {/* 3-second auto-save countdown bar */}
         <div className="h-1 w-full bg-white/[0.08]">
           <div
-            key={`${parsed.rawText}-${paused ? 'paused' : 'run'}`}
+            key={`${parsed.rawText}-${queueIndex}-${paused ? 'paused' : 'run'}`}
             className={`h-full ${isIncome ? 'bg-[#10B981]' : 'bg-[#F97316]'} ${
               paused ? 'w-full opacity-40' : 'animate-countdown-shrink'
             }`}
@@ -106,13 +123,43 @@ export function VoiceConfirmSheet({
               Unusually high — usually {formatMoney(typicalAmount!, currency, { compact: true })}. Double-check before saving.
             </div>
           )}
+
+          {hasExtraNotice && (
+            <div className="mb-3 rounded-xl border border-white/[0.1] bg-white/[0.05] px-3.5 py-2 text-[12.5px] text-[#CBD5E1]">
+              Saved item &amp; amount only — extra notes &amp; reminders aren&apos;t supported yet.
+            </div>
+          )}
+
+          {draft.aliasMatch && !keptSpokenAlias && (
+            <div className="mb-3 flex items-center justify-between gap-2 rounded-xl bg-[#F97316]/12 px-3.5 py-2 text-[12px] text-[#FDBA74]">
+              <span className="truncate">
+                Matched &ldquo;{draft.aliasMatch.spoken}&rdquo; &rarr; <strong>{draft.aliasMatch.canonical}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setPaused(true);
+                  setKeptSpokenAlias(true);
+                  setDraft((prev) => ({
+                    ...prev,
+                    note: prev.aliasMatch?.spoken ?? prev.note,
+                  }));
+                }}
+                className="shrink-0 font-semibold text-white underline-offset-2 hover:underline"
+              >
+                Keep &ldquo;{draft.aliasMatch.spoken}&rdquo;
+              </button>
+            </div>
+          )}
+
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="text-[12px] font-medium text-[#94A3B8]">
+                {queueTotal > 1 ? `Entry ${queueIndex + 1} of ${queueTotal} · ` : ''}
                 {paused
                   ? hasTypoWarning
-                    ? 'Auto-save paused for safety · tap Save or Edit'
-                    : 'Auto-save paused · tap Save when ready'
+                    ? 'Double-check · tap Save or Edit'
+                    : 'Tap Save when ready'
                   : 'Saving automatically in 3s…'}
               </p>
               <div className="mt-1 flex items-baseline gap-2">
@@ -160,7 +207,8 @@ export function VoiceConfirmSheet({
               type="button"
               onClick={() => {
                 setPaused(true);
-                const nextIdx = (quickCategories.indexOf(draft.category) + 1) % quickCategories.length;
+                const nextIdx =
+                  (quickCategories.indexOf(draft.category) + 1) % quickCategories.length;
                 setDraft((prev) => ({ ...prev, category: quickCategories[nextIdx] }));
               }}
               className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-white/[0.08] px-3.5 text-[13px] font-medium text-[#F1F5F9] hover:bg-white/[0.14]"
@@ -194,7 +242,7 @@ export function VoiceConfirmSheet({
               }`}
             >
               <Check className="h-4.5 w-4.5 stroke-[2.5]" />
-              <span>Save now</span>
+              <span>{queueTotal > 1 && queueIndex + 1 < queueTotal ? 'Save & next' : 'Save now'}</span>
             </button>
 
             <button
@@ -215,7 +263,7 @@ export function VoiceConfirmSheet({
               onClick={onCancel}
               className="flex h-[50px] items-center justify-center rounded-2xl bg-white/[0.06] px-4 text-[14px] font-medium text-[#94A3B8] hover:bg-white/[0.12] hover:text-white"
             >
-              Cancel
+              {queueTotal > 1 ? 'Skip' : 'Cancel'}
             </button>
           </div>
         </div>

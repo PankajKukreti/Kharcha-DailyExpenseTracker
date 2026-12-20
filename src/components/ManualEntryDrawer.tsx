@@ -1,169 +1,346 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Delete, Trash2, X } from 'lucide-react';
-import { CATEGORIES, CategoryId, TransactionType } from '../data/categories';
-import { getItemSuggestions } from '../data/catalog';
-import { getCurrencySpec } from '../lib/currencies';
-import { evaluateQuickMath, shiftLocalDateISO, toLocalDateISO } from '../lib/parser';
-import { Transaction } from '../lib/store';
+import {
+  CategoryId,
+  EXPENSE_CATEGORY_ORDER,
+  getCategoryMeta,
+  TransactionType,
+} from '../data/categories';
+import { getAmountOptions } from '../data/catalog';
+import { formatMoney, getCurrencySpec } from '../lib/currencies';
+import {
+  getRememberedSuggestions,
+  inferCategoryAndAlias,
+  toLocalDateISO,
+} from '../lib/parser';
+import { getRecentPriceForItem, Transaction } from '../lib/store';
 
 interface ManualEntryDrawerProps {
   currency: string;
+  transactions: Transaction[];
+  customQuickItems: Record<string, string[]>;
   initialEntry?: Partial<Transaction> & { id?: string };
-  recentTransactions?: Transaction[];
-  customQuickItems?: Record<string, string[]>;
   onSave: (payload: Omit<Transaction, 'id' | 'createdAt'>, existingId?: string) => void;
   onDelete?: (id: string) => void;
   onClose: () => void;
 }
 
-const KEYPAD_KEYS = ['7', '8', '9', '+', '4', '5', '6', '-', '1', '2', '3', 'C', '.', '0', '00', 'DEL'] as const;
-
-const DEFAULT_QUICK_ITEMS: Record<CategoryId, string[]> = {
-  Food: ['Tea', 'Coffee', 'Lunch', 'Snacks', 'Dinner', 'Breakfast'],
-  Transport: ['Auto', 'Uber', 'Fuel', 'Metro', 'Bus', 'Parking'],
-  Groceries: ['Milk', 'Bread', 'Butter', 'Eggs', 'Veggies', 'Fruits'],
-  Bills: ['Electricity', 'Internet', 'Rent', 'Water', 'Mobile Plan'],
-  Shopping: ['Clothes', 'Shoes', 'Gadgets', 'Gifts'],
-  Health: ['Medicine', 'Doctor', 'Gym', 'Vitamins'],
-  Entertainment: ['Movie', 'Gaming', 'Outing', 'Event'],
-  Subscriptions: ['Netflix', 'Spotify', 'Hotstar', 'Prime Video'],
-  Income: ['Salary', 'Freelance', 'Refund', 'Bonus'],
-  Other: ['Tip', 'Donation', 'Misc'],
-};
+const KEYPAD_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', 'DEL'] as const;
 
 export function ManualEntryDrawer({
   currency,
+  transactions,
+  customQuickItems,
   initialEntry,
-  recentTransactions = [],
-  customQuickItems = {},
   onSave,
   onDelete,
   onClose,
 }: ManualEntryDrawerProps) {
   const spec = getCurrencySpec(currency);
   const isEditing = Boolean(initialEntry?.id);
+  const entryType: TransactionType = isEditing ? initialEntry?.type ?? 'expense' : 'expense';
+  const isIncomeEntry = entryType === 'income';
 
-  const [expr, setExpr] = useState(
-    initialEntry?.amount ? String(initialEntry.amount) : ''
+  const [digits, setDigits] = useState(
+    initialEntry?.amount ? String(Math.round(initialEntry.amount)) : ''
   );
-  const [type, setType] = useState<TransactionType>(initialEntry?.type ?? 'expense');
   const [category, setCategory] = useState<CategoryId>(
-    initialEntry?.category ?? (initialEntry?.type === 'income' ? 'Income' : 'Food')
+    initialEntry?.category ?? (isIncomeEntry ? 'Income' : 'Food')
   );
+  const [categoryManuallyPicked, setCategoryManuallyPicked] = useState(Boolean(initialEntry?.id));
   const [date, setDate] = useState(initialEntry?.date ?? toLocalDateISO());
   const [note, setNote] = useState(initialEntry?.note ?? '');
   const [noteFocused, setNoteFocused] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [aliasDismissed, setAliasDismissed] = useState(false);
 
-  const previewAmount = evaluateQuickMath(expr, currency);
-  const hasMathOp = /[+-]/.test(expr.slice(1));
+  const catStripRef = useRef<HTMLDivElement | null>(null);
+  const dragStateRef = useRef<{ down: boolean; startX: number; scrollLeft: number }>({
+    down: false,
+    startX: 0,
+    scrollLeft: 0,
+  });
 
   const todayISO = toLocalDateISO();
-  const yesterdayISO = shiftLocalDateISO(-1);
 
-  // Build quick-tap row: most-used saved items -> Personalize picks -> smart category defaults
-  const quickItems = useMemo(() => {
-    const counts = new Map<string, { label: string; count: number }>();
-    for (const tx of recentTransactions) {
-      if (tx.category !== category) continue;
-      const clean = tx.note.trim();
-      if (!clean || clean.length > 16 || clean.split(/\s+/).length > 2) continue;
-      const key = clean.toLowerCase();
-      const prev = counts.get(key);
-      counts.set(key, { label: prev?.label ?? clean, count: (prev?.count ?? 0) + 1 });
+  const visibleCategories = useMemo(() => {
+    if (isIncomeEntry) {
+      return [getCategoryMeta('Income')];
     }
-    const frequent = [...counts.values()]
-      .sort((a, b) => b.count - a.count)
-      .map((x) => x.label);
+    return EXPENSE_CATEGORY_ORDER.map((id) => getCategoryMeta(id));
+  }, [isIncomeEntry]);
 
-    const personalized = customQuickItems[category] ?? [];
-    const defaults = DEFAULT_QUICK_ITEMS[category] ?? [];
-
-    const seen = new Set<string>();
-    const merged: string[] = [];
-    for (const item of [...frequent, ...personalized, ...defaults]) {
-      const k = item.trim().toLowerCase();
-      if (!k || seen.has(k)) continue;
-      seen.add(k);
-      merged.push(item.trim());
-      if (merged.length >= 10) break;
-    }
-    return merged;
-  }, [category, customQuickItems, recentTransactions]);
-
-  // Shared cleaned-up prefix suggestions (e.g. "Te" -> "Tea" only)
+  // Remembered smart suggestions combining real user history + presets + old catalog.ts
   const typedSuggestions = useMemo(() => {
-    if (!noteFocused || !note.trim() || type === 'income') return [];
-    const emptyCustom = { Household: [], Shopping: [], Utility: [], Extra: [] };
-    return getItemSuggestions(note, emptyCustom, {}, 4).map((s) => s.item);
-  }, [note, noteFocused, type]);
+    if (!noteFocused || !note.trim() || isIncomeEntry) return [];
+    return getRememberedSuggestions(note, transactions, customQuickItems, 5);
+  }, [customQuickItems, isIncomeEntry, note, noteFocused, transactions]);
+
+  // Live alias detection (e.g. "Chai" -> "Tea")
+  const aliasInfo = useMemo(() => {
+    if (isIncomeEntry || aliasDismissed || !note.trim()) return undefined;
+    const inferred = inferCategoryAndAlias(note, currency);
+    if (
+      inferred.aliasMatch &&
+      inferred.aliasMatch.canonical.toLowerCase() !== note.trim().toLowerCase()
+    ) {
+      return inferred.aliasMatch;
+    }
+    return undefined;
+  }, [aliasDismissed, currency, isIncomeEntry, note]);
+
+  // Last-price 1x / 2x / 3x quick-pick chips for Manual Add ONLY
+  const quickPriceOptions = useMemo(() => {
+    if (isEditing || isIncomeEntry || !note.trim()) return [];
+    const trimmed = note.trim();
+    const lastPrice =
+      getRecentPriceForItem(transactions, trimmed) ??
+      (aliasInfo ? getRecentPriceForItem(transactions, aliasInfo.canonical) : null);
+    if (lastPrice === null) {
+      // Only show starter amounts for recognized items (avoid noise on arbitrary words)
+      const inferred = inferCategoryAndAlias(trimmed, currency);
+      if (!inferred.category) return [];
+    }
+    return getAmountOptions(lastPrice, aliasInfo?.canonical ?? trimmed);
+  }, [aliasInfo, currency, isEditing, isIncomeEntry, note, transactions]);
+
+  const applyNoteAndAutoCategory = (nextNote: string) => {
+    setNote(nextNote);
+    setAliasDismissed(false);
+    if (!isIncomeEntry && !categoryManuallyPicked) {
+      const inferred = inferCategoryAndAlias(nextNote, currency);
+      if (inferred.category) {
+        setCategory(inferred.category);
+      }
+    }
+  };
 
   const handleKeyPress = (key: (typeof KEYPAD_KEYS)[number]) => {
     setErrorMsg(null);
-    if (key === 'C') {
-      setExpr('');
-      return;
-    }
     if (key === 'DEL') {
-      setExpr((prev) => prev.slice(0, -1));
+      setDigits((prev) => prev.slice(0, -1));
       return;
     }
-    if (key === '+' || key === '-') {
-      setExpr((prev) => {
-        if (!prev) return prev;
-        if (prev.endsWith('+') || prev.endsWith('-')) {
-          return prev.slice(0, -1) + key;
-        }
-        return prev + key;
-      });
-      return;
-    }
-    if (key === '.') {
-      const parts = expr.split(/[+-]/);
-      if (parts[parts.length - 1]?.includes('.')) return;
-      setExpr((prev) => (prev ? `${prev}.` : '0.'));
-      return;
-    }
-    setExpr((prev) => (prev.length >= 22 ? prev : prev + key));
+    setDigits((prev) => {
+      if (prev.length >= 9) return prev;
+      if (!prev && (key === '0' || key === '00')) return prev;
+      return (prev + key).slice(0, 9);
+    });
   };
 
   const handleSubmit = () => {
-    const finalAmount = evaluateQuickMath(expr, currency);
-    if (finalAmount === null || finalAmount <= 0) {
+    const finalAmount = Number(digits);
+    if (!Number.isFinite(finalAmount) || finalAmount <= 0) {
       setErrorMsg('Enter an amount greater than zero.');
       return;
     }
-    const cleanNote = note.trim() || (type === 'income' ? 'Income' : category);
+    const cleanNote = note.trim() || (isIncomeEntry ? 'Income' : getCategoryMeta(category).label);
     onSave(
       {
         amount: finalAmount,
-        type,
-        category: type === 'income' ? 'Income' : category,
+        type: entryType,
+        category: isIncomeEntry ? 'Income' : category,
         paymentMode: initialEntry?.paymentMode,
-        date: date || todayISO,
+        date: isEditing ? date || todayISO : todayISO,
         note: cleanNote.slice(0, 60),
       },
       initialEntry?.id
     );
   };
 
+  const handleCatWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    const el = catStripRef.current;
+    if (!el || el.scrollWidth <= el.clientWidth) return;
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      el.scrollLeft += e.deltaY;
+    }
+  };
+
+  const noteSection = (
+    <div>
+      {typedSuggestions.length > 0 && (
+        <div className="mb-1.5 flex flex-wrap gap-1.5">
+          {typedSuggestions.map((sug) => (
+            <button
+              key={sug}
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                applyNoteAndAutoCategory(sug);
+              }}
+              className="min-h-[30px] rounded-full bg-[#1E293B] px-3 text-[12px] font-medium text-[#FDBA74] ring-1 ring-[#F97316]/30 transition-transform hover:bg-[#334155] active:scale-95"
+            >
+              {sug}
+            </button>
+          ))}
+        </div>
+      )}
+      <input
+        type="text"
+        maxLength={60}
+        value={note}
+        onFocus={() => setNoteFocused(true)}
+        onBlur={() => window.setTimeout(() => setNoteFocused(false), 120)}
+        onChange={(e) => applyNoteAndAutoCategory(e.target.value)}
+        placeholder="What did you spend on? (e.g. Tea, Uber)"
+        aria-label="Short note"
+        className="min-h-[46px] w-full rounded-xl border border-white/[0.1] bg-[#090C12] px-4 text-[14.5px] text-white placeholder:text-[#64748B] focus:border-[#F97316] focus:outline-none"
+      />
+      {aliasInfo && (
+        <div className="mt-1.5 flex items-center justify-between gap-2 rounded-xl bg-[#F97316]/10 px-3 py-1.5 text-[12px] text-[#FDBA74]">
+          <span className="truncate">
+            Matched &ldquo;{aliasInfo.spoken}&rdquo; &rarr; <strong>{aliasInfo.canonical}</strong>
+          </span>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => applyNoteAndAutoCategory(aliasInfo.canonical)}
+              className="font-semibold text-white underline-offset-2 hover:underline"
+            >
+              Use {aliasInfo.canonical}
+            </button>
+            <button
+              type="button"
+              onClick={() => setAliasDismissed(true)}
+              className="text-[#CBD5E1] hover:text-white"
+            >
+              Keep
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  const amountAndPadSection = (
+    <div>
+      {/* Last-price 1x / 2x / 3x quick-pick chips for Add Expense only */}
+      {quickPriceOptions.length > 0 && (
+        <div className="mb-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {quickPriceOptions.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => {
+                setErrorMsg(null);
+                setDigits(String(Math.round(opt.value)));
+              }}
+              className={`min-h-[34px] shrink-0 rounded-full px-3 text-[12.5px] font-semibold tabular-nums transition-all active:scale-95 ${
+                opt.isLastPrice
+                  ? 'bg-[#F97316]/20 text-[#FDBA74] ring-1 ring-[#F97316]/45 hover:bg-[#F97316]/30'
+                  : 'bg-white/[0.06] text-[#E2E8F0] hover:bg-white/[0.12]'
+              }`}
+            >
+              {formatMoney(opt.value, currency, { compact: true })}
+              {opt.isLastPrice ? ' · last' : ''}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="rounded-2xl border border-white/[0.08] bg-[#090C12] px-4 py-2.5 text-right">
+        <div className="flex items-center justify-between">
+          <span className="text-[12px] font-medium text-[#64748B]">{spec.code}</span>
+          <span className="text-[28px] font-bold tracking-[-0.02em] text-white tabular-nums">
+            {spec.symbol} {digits || '0'}
+          </span>
+        </div>
+        {errorMsg && <p className="mt-1 text-left text-[12px] text-[#FB7185]">{errorMsg}</p>}
+      </div>
+
+      {/* Clean 3-column number pad */}
+      <div className="mt-2.5 grid grid-cols-3 gap-1.5">
+        {KEYPAD_KEYS.map((key) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => handleKeyPress(key)}
+            aria-label={key === 'DEL' ? 'Backspace' : key}
+            className="flex min-h-[44px] items-center justify-center rounded-xl bg-white/[0.06] text-[18px] font-semibold text-[#F1F5F9] tabular-nums transition-transform hover:bg-white/[0.12] active:scale-95"
+          >
+            {key === 'DEL' ? <Delete className="h-5 w-5 text-[#CBD5E1]" /> : key}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
+  const categorySection = !isIncomeEntry && (
+    <div>
+      <div className="mb-1.5 flex items-center justify-between">
+        <p className="text-[12px] font-medium text-[#94A3B8]">Category</p>
+        {!categoryManuallyPicked && note.trim() && (
+          <p className="text-[11px] text-[#FDBA74]">Auto-picked</p>
+        )}
+      </div>
+      <div
+        ref={catStripRef}
+        onWheel={handleCatWheel}
+        onPointerDown={(e) => {
+          const el = catStripRef.current;
+          if (!el) return;
+          dragStateRef.current = { down: true, startX: e.clientX, scrollLeft: el.scrollLeft };
+        }}
+        onPointerMove={(e) => {
+          const el = catStripRef.current;
+          if (!el || !dragStateRef.current.down) return;
+          const dx = e.clientX - dragStateRef.current.startX;
+          if (Math.abs(dx) > 4) {
+            el.scrollLeft = dragStateRef.current.scrollLeft - dx;
+          }
+        }}
+        onPointerUp={() => {
+          dragStateRef.current.down = false;
+        }}
+        onPointerCancel={() => {
+          dragStateRef.current.down = false;
+        }}
+        className="no-scrollbar -mx-4 flex touch-pan-x overscroll-x-contain gap-1.5 overflow-x-auto px-4 pb-0.5 [-webkit-overflow-scrolling:touch]"
+      >
+        {visibleCategories.map((cat) => {
+          const selected = category === cat.id;
+          return (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => {
+                setCategory(cat.id);
+                setCategoryManuallyPicked(true);
+              }}
+              className={`flex min-h-[54px] min-w-[74px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl border px-2 py-1 transition-all active:scale-95 ${
+                selected
+                  ? 'border-[#F97316]/70 bg-[#F97316]/18 text-white shadow-[0_0_16px_rgba(249,115,22,0.18)]'
+                  : 'border-white/[0.06] bg-white/[0.03] text-[#94A3B8] hover:bg-white/[0.08]'
+              }`}
+            >
+              <span className="text-[18px] leading-none" aria-hidden="true">
+                {cat.emoji}
+              </span>
+              <span className="whitespace-nowrap text-[11px] font-medium">{cat.label}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={isEditing ? 'Edit entry' : 'Add entry manually'}
+      aria-label={isEditing ? 'Edit entry' : 'Add expense'}
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 backdrop-blur-xs animate-fade-in"
       onClick={onClose}
     >
       <div
-        className="animate-sheet-up flex max-h-[90dvh] w-full max-w-[460px] flex-col overflow-hidden rounded-t-[28px] border border-white/[0.1] bg-[#10141C] shadow-[0_-20px_64px_rgba(0,0,0,0.72)]"
+        className="animate-sheet-up flex max-h-[92dvh] w-full max-w-[440px] flex-col overflow-hidden rounded-t-[28px] border border-white/[0.1] bg-[#10141C] shadow-[0_-20px_64px_rgba(0,0,0,0.72)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Pinned Header */}
-        <div className="flex shrink-0 items-center justify-between border-b border-white/[0.06] px-5 pb-2 pt-3">
-          <h2 className="text-[16px] font-semibold text-white">
-            {isEditing ? 'Edit entry' : 'Quick manual entry'}
+        <div className="flex shrink-0 items-center justify-between border-b border-white/[0.06] px-5 pb-2.5 pt-3.5">
+          <h2 className="text-[16.5px] font-semibold text-white">
+            {isEditing ? 'Edit entry' : 'Add expense'}
           </h2>
           <div className="flex items-center gap-1.5">
             {isEditing && onDelete && initialEntry?.id && (
@@ -198,216 +375,48 @@ export function ManualEntryDrawer({
           </div>
         </div>
 
-        {/* Scrollable Body — compact enough to show Date & Short note without scrolling on phones */}
-        <div className="no-scrollbar flex-1 overflow-y-auto px-4 py-2">
-          {/* Type toggle (Expense / Income) */}
-          <div className="grid grid-cols-2 gap-1 rounded-xl bg-black/40 p-1">
-            <button
-              type="button"
-              onClick={() => {
-                setType('expense');
-                if (category === 'Income') setCategory('Food');
-              }}
-              className={`min-h-[34px] rounded-lg text-[13.5px] font-semibold transition-colors ${
-                type === 'expense'
-                  ? 'bg-[#EA580C] text-white shadow-sm'
-                  : 'text-[#94A3B8] hover:text-white'
-              }`}
-            >
-              Expense
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setType('income');
-                setCategory('Income');
-              }}
-              className={`min-h-[34px] rounded-lg text-[13.5px] font-semibold transition-colors ${
-                type === 'income'
-                  ? 'bg-[#059669] text-white shadow-sm'
-                  : 'text-[#94A3B8] hover:text-white'
-              }`}
-            >
-              Income
-            </button>
-          </div>
-
-          {/* Amount display + compact built-in + / - calculator keypad */}
-          <div className="mt-1.5 rounded-xl border border-white/[0.08] bg-[#090C12] px-3.5 py-1.5 text-right">
-            <div className="flex items-center justify-between">
-              <span className="text-[11.5px] font-medium text-[#64748B]">{spec.code}</span>
-              <span className="text-[22px] font-bold tracking-[-0.02em] text-white tabular-nums">
-                {spec.symbol} {expr || '0'}
-              </span>
-            </div>
-            {hasMathOp && previewAmount !== null && (
-              <p className="text-[11.5px] font-medium text-[#34D399] tabular-nums">
-                = {spec.symbol}{previewAmount}
-              </p>
-            )}
-            {errorMsg && <p className="mt-0.5 text-left text-[11.5px] text-[#FB7185]">{errorMsg}</p>}
-          </div>
-
-          <div className="mt-1.5 grid grid-cols-4 gap-1">
-            {KEYPAD_KEYS.map((key) => {
-              const isOp = key === '+' || key === '-';
-              const isClear = key === 'C';
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => handleKeyPress(key)}
-                  className={`flex min-h-[34px] items-center justify-center rounded-lg text-[15px] font-semibold tabular-nums transition-transform active:scale-95 ${
-                    isOp
-                      ? 'bg-[#1E293B] text-[#FDBA74] hover:bg-[#334155]'
-                      : isClear
-                        ? 'bg-white/[0.06] text-[#FB7185] hover:bg-white/[0.12]'
-                        : 'bg-white/[0.06] text-[#F1F5F9] hover:bg-white/[0.12]'
-                  }`}
-                >
-                  {key === 'DEL' ? <Delete className="h-4 w-4" /> : key}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Category — single horizontal scrollable row so full names never truncate */}
-          <div className="mt-2">
-            <p className="mb-1 text-[11.5px] font-medium text-[#94A3B8]">Category</p>
-            <div className="no-scrollbar -mx-4 flex gap-1.5 overflow-x-auto px-4 pb-0.5">
-              {CATEGORIES.map((cat) => {
-                const selected = category === cat.id;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => {
-                      setCategory(cat.id);
-                      if (cat.id === 'Income') setType('income');
-                      else setType('expense');
-                    }}
-                    className={`flex min-h-[48px] min-w-[68px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl border px-2 py-1 transition-colors ${
-                      selected
-                        ? 'border-white/40 bg-white/[0.14] text-white'
-                        : 'border-white/[0.06] bg-white/[0.03] text-[#94A3B8] hover:bg-white/[0.08]'
-                    }`}
-                  >
-                    <span className="text-[16px] leading-none" aria-hidden="true">
-                      {cat.emoji}
-                    </span>
-                    <span className="whitespace-nowrap text-[10.5px] font-medium">
-                      {cat.label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Quick-tap item chips (short 1-2 word frequent -> Personalize picks -> defaults) */}
-          {quickItems.length > 0 && (
-            <div className="mt-1.5">
-              <div className="no-scrollbar -mx-4 flex gap-1.5 overflow-x-auto px-4 pb-0.5">
-                {quickItems.map((label) => {
-                  const active = note.trim().toLowerCase() === label.toLowerCase();
-                  return (
-                    <button
-                      key={label}
-                      type="button"
-                      onClick={() => setNote(label)}
-                      className={`min-h-[30px] shrink-0 whitespace-nowrap rounded-full px-3 text-[12px] font-medium transition-colors ${
-                        active
-                          ? 'bg-[#F97316] text-white'
-                          : 'bg-white/[0.07] text-[#E2E8F0] hover:bg-white/[0.14]'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
+        {/* Body: Name-first for Add Expense, Amount-first for Edit entry */}
+        <div className="no-scrollbar flex-1 space-y-3 overflow-y-auto px-4 py-3">
+          {isEditing ? (
+            <>
+              {amountAndPadSection}
+              {categorySection}
+              <div className="flex items-center gap-2">
+                <label htmlFor="edit-entry-date" className="text-[12px] font-medium text-[#94A3B8]">
+                  Date
+                </label>
+                <input
+                  id="edit-entry-date"
+                  type="date"
+                  value={date}
+                  max={todayISO}
+                  onChange={(e) => setDate(e.target.value || todayISO)}
+                  className="min-h-[38px] flex-1 rounded-xl border border-white/[0.1] bg-[#090C12] px-3 text-[13px] text-[#E2E8F0] focus:border-[#F97316] focus:outline-none"
+                />
               </div>
-            </div>
+              {noteSection}
+            </>
+          ) : (
+            <>
+              {noteSection}
+              {amountAndPadSection}
+              {categorySection}
+            </>
           )}
-
-          {/* Date (1-tap Today / Yesterday pills + date picker) */}
-          <div className="mt-2 flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setDate(todayISO)}
-              className={`min-h-[34px] shrink-0 rounded-full px-3 text-[12.5px] font-medium transition-colors ${
-                date === todayISO
-                  ? 'bg-white text-[#0F172A]'
-                  : 'bg-white/[0.07] text-[#CBD5E1] hover:bg-white/[0.12]'
-              }`}
-            >
-              Today
-            </button>
-            <button
-              type="button"
-              onClick={() => setDate(yesterdayISO)}
-              className={`min-h-[34px] shrink-0 rounded-full px-3 text-[12.5px] font-medium transition-colors ${
-                date === yesterdayISO
-                  ? 'bg-white text-[#0F172A]'
-                  : 'bg-white/[0.07] text-[#CBD5E1] hover:bg-white/[0.12]'
-              }`}
-            >
-              Yesterday
-            </button>
-            <input
-              type="date"
-              value={date}
-              max={todayISO}
-              onChange={(e) => setDate(e.target.value || todayISO)}
-              aria-label="Pick date"
-              className="min-h-[34px] min-w-0 flex-1 rounded-full border border-white/[0.1] bg-[#090C12] px-2.5 text-[12.5px] text-[#E2E8F0] focus:border-[#F97316] focus:outline-none"
-            />
-          </div>
-
-          {/* Short Note (with prefix suggestions when typing) */}
-          <div className="mt-2">
-            {typedSuggestions.length > 0 && (
-              <div className="mb-1 flex flex-wrap gap-1.5">
-                {typedSuggestions.map((sug) => (
-                  <button
-                    key={sug}
-                    type="button"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      setNote(sug);
-                    }}
-                    className="min-h-[28px] rounded-full bg-[#1E293B] px-2.5 text-[11.5px] font-medium text-[#FDBA74] ring-1 ring-[#F97316]/30 hover:bg-[#334155]"
-                  >
-                    {sug}
-                  </button>
-                ))}
-              </div>
-            )}
-            <input
-              type="text"
-              maxLength={60}
-              value={note}
-              onFocus={() => setNoteFocused(true)}
-              onBlur={() => window.setTimeout(() => setNoteFocused(false), 120)}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="Short note (e.g. Tea, Coffee)"
-              aria-label="Short note"
-              className="min-h-[38px] w-full rounded-xl border border-white/[0.1] bg-[#090C12] px-3.5 text-[14px] text-white placeholder:text-[#64748B] focus:border-[#F97316] focus:outline-none"
-            />
-          </div>
         </div>
 
-        {/* Sticky Footer — Save button ALWAYS stays reachable without scrolling */}
-        <div className="shrink-0 border-t border-white/[0.06] bg-[#10141C] px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-2.5">
+        {/* Pinned Footer */}
+        <div className="shrink-0 border-t border-white/[0.06] bg-[#10141C] px-4 pb-[max(14px,env(safe-area-inset-bottom))] pt-2.5">
           <button
             type="button"
             onClick={handleSubmit}
-            className={`min-h-[46px] w-full rounded-2xl text-[15px] font-semibold text-white transition-colors ${
-              type === 'income'
+            className={`min-h-[48px] w-full rounded-2xl text-[15px] font-semibold text-white transition-all active:scale-[0.99] ${
+              isIncomeEntry
                 ? 'bg-[#059669] hover:bg-[#047857]'
                 : 'bg-[#EA580C] hover:bg-[#C2410C]'
             }`}
           >
-            {isEditing ? 'Update entry' : `Save ${type}`}
+            {isEditing ? 'Update entry' : 'Save expense'}
           </button>
         </div>
       </div>

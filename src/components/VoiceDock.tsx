@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { Check, Keyboard, Mic, Repeat, Square } from 'lucide-react';
+import { Check, Keyboard, Mic, Sparkles, Square } from 'lucide-react';
 import { LiveTokenPill } from '../lib/parser';
 
 export type VoiceOrbState = 'idle' | 'starting' | 'listening' | 'processing' | 'success';
@@ -9,14 +9,12 @@ interface VoiceDockProps {
   detectedType: 'expense' | 'income';
   interimText: string;
   livePills: LiveTokenPill[];
-  batchMode: boolean;
   statusHint: string | null;
   onTapStartStop: () => void;
   onHoldStart: () => void;
   onHoldEnd: () => void;
-  onStopBatch: () => void;
+  onOpenPersonalize: () => void;
   onOpenManual: () => void;
-  onToggleBatch: () => void;
 }
 
 const WAVE_DELAYS = ['0ms', '140ms', '280ms', '120ms', '240ms'];
@@ -26,14 +24,12 @@ export function VoiceDock({
   detectedType,
   interimText,
   livePills,
-  batchMode,
   statusHint,
   onTapStartStop,
   onHoldStart,
   onHoldEnd,
-  onStopBatch,
+  onOpenPersonalize,
   onOpenManual,
-  onToggleBatch,
 }: VoiceDockProps) {
   const holdTimerRef = useRef<number | null>(null);
   const isHoldActiveRef = useRef(false);
@@ -46,7 +42,6 @@ export function VoiceDock({
   const isSuccess = orbState === 'success';
   const isIncomeTone = detectedType === 'income';
 
-  // Option 1: Warm Amber -> Deep Orange at rest & expense listening; Emerald Green for income
   const orbGradient = isSuccess
     ? 'linear-gradient(145deg, #059669 0%, #10B981 55%, #047857 100%)'
     : isLive
@@ -108,13 +103,12 @@ export function VoiceDock({
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex flex-col items-center px-4 pb-[max(18px,env(safe-area-inset-bottom))] pt-8">
-      {/* Subtle scrim so feed text softly dissolves under dock */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,#080A0E_48%,rgba(8,10,14,0.88)_74%,rgba(8,10,14,0)_100%)]"
       />
 
-      {/* Live floating pills, animated wave bars & unmistakable Batch Done button */}
+      {/* Live floating pills & animated wave bars */}
       <div className="pointer-events-none relative z-10 mb-3 flex min-h-[36px] w-full max-w-[440px] flex-col items-center gap-2">
         {livePills.length > 0 && (isLive || isProcessing) && (
           <div className="flex flex-wrap items-center justify-center gap-1.5">
@@ -138,8 +132,8 @@ export function VoiceDock({
           </div>
         )}
 
-        {isLive && (
-          <div className="pointer-events-auto flex items-center gap-2.5 rounded-full bg-[#11151E]/95 px-3.5 py-1.5 ring-1 ring-[#F59E0B]/35 backdrop-blur-md">
+        {isLive ? (
+          <div className="flex items-center gap-2.5 rounded-full bg-[#11151E]/95 px-3.5 py-1.5 ring-1 ring-[#F59E0B]/35 backdrop-blur-md">
             <div className="flex h-4 items-center gap-[3px]" aria-hidden="true">
               {WAVE_DELAYS.map((delay, i) => (
                 <span
@@ -151,63 +145,31 @@ export function VoiceDock({
                 />
               ))}
             </div>
-            <span className="max-w-[210px] truncate text-[12.5px] font-medium text-[#F1F5F9]">
+            <span className="max-w-[240px] truncate text-[12.5px] font-medium text-[#F1F5F9]">
               {interimText
                 ? `“${interimText}”`
                 : isStarting
                   ? 'Opening mic…'
-                  : batchMode
-                    ? 'Batch listening…'
-                    : 'Listening… speak now'}
+                  : 'Listening… speak now'}
             </span>
-            {batchMode && (
-              <button
-                type="button"
-                onClick={onStopBatch}
-                className="rounded-full bg-[#EA580C] px-2.5 py-0.5 text-[11.5px] font-semibold text-white hover:bg-[#C2410C]"
-              >
-                Done
-              </button>
-            )}
           </div>
-        )}
-
-        {!isLive && batchMode && (
-          <button
-            type="button"
-            onClick={onStopBatch}
-            className="pointer-events-auto inline-flex items-center gap-2 rounded-full bg-[#1E1B18]/95 px-3.5 py-1.5 text-[12.5px] font-medium text-[#FDBA74] ring-1 ring-[#F59E0B]/40"
-          >
-            <span>Batch mode active</span>
-            <span className="rounded-full bg-[#EA580C] px-2 py-0.5 text-[11px] font-semibold text-white">
-              Done
-            </span>
-          </button>
-        )}
-
-        {!isLive && !batchMode && statusHint && (
+        ) : statusHint ? (
           <p className="animate-fade-in rounded-full bg-[#11141B]/90 px-3.5 py-1 text-[12.5px] font-medium text-[#CBD5E1] ring-1 ring-white/[0.08] backdrop-blur-md">
             {statusHint}
           </p>
-        )}
+        ) : null}
       </div>
 
-      {/* Main Dock Row: Batch toggle (left) | Fluid Amber/Orange Voice Orb (center) | Manual Keyboard (right) */}
+      {/* Balanced Dock: Personalize (left) | Voice Orb (center) | Keyboard (right) */}
       <div className="pointer-events-auto relative z-10 flex w-full max-w-[340px] items-center justify-between">
-        {/* Continuous Batch Mode button (starts listening immediately when toggled ON) */}
         <button
           type="button"
-          onClick={onToggleBatch}
-          aria-label={batchMode ? 'Stop continuous batch mode' : 'Start continuous batch mode'}
-          aria-pressed={batchMode}
-          className={`flex h-12 w-12 items-center justify-center rounded-full border transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
-            batchMode
-              ? 'border-[#FBBF24]/70 bg-[#EA580C]/25 text-[#FDE68A] ring-2 ring-[#F59E0B]/25'
-              : 'border-white/[0.1] bg-[#141821]/90 text-[#94A3B8] hover:border-white/20 hover:text-white'
-          }`}
-          title="Batch mode (starts listening)"
+          onClick={onOpenPersonalize}
+          aria-label="Personalize categories and preferences"
+          className="flex h-12 w-12 items-center justify-center rounded-full border border-white/[0.1] bg-[#141821]/90 text-[#FDBA74] transition-colors duration-200 hover:border-[#F97316]/45 hover:bg-[#F97316]/12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B]"
+          title="Personalize"
         >
-          <Repeat className="h-[19px] w-[19px]" />
+          <Sparkles className="h-[19px] w-[19px]" />
         </button>
 
         {/* Central Morphing Fluid Voice Orb */}
@@ -277,9 +239,7 @@ export function VoiceDock({
             {isStarting
               ? 'Opening mic…'
               : isListening
-                ? batchMode
-                  ? 'Speak · tap Done to stop'
-                  : 'Listening… tap to stop'
+                ? 'Listening… tap to stop'
                 : isProcessing
                   ? 'Understanding…'
                   : isSuccess
@@ -288,11 +248,10 @@ export function VoiceDock({
           </span>
         </div>
 
-        {/* Manual entry drawer trigger */}
         <button
           type="button"
           onClick={onOpenManual}
-          aria-label="Open manual entry form"
+          aria-label="Add expense manually"
           className="flex h-12 w-12 items-center justify-center rounded-full border border-white/[0.1] bg-[#141821]/90 text-[#CBD5E1] transition-colors duration-200 hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B]"
           title="Type manually"
         >

@@ -269,6 +269,66 @@ body,
   animation: voiceWaveBar 0.85s ease-in-out infinite;
 }
 
+/* Warm Amber glow highlight for newly added entries (~2.5s) */
+@keyframes entryHighlightGlow {
+  0% {
+    background-color: rgba(249, 115, 22, 0.22);
+    box-shadow: inset 0 0 0 1.5px rgba(251, 191, 36, 0.85), 0 0 22px rgba(249, 115, 22, 0.28);
+  }
+  45% {
+    background-color: rgba(249, 115, 22, 0.14);
+    box-shadow: inset 0 0 0 1.5px rgba(251, 146, 60, 0.6), 0 0 14px rgba(249, 115, 22, 0.16);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: inset 0 0 0 0px rgba(251, 146, 60, 0), 0 0 0 rgba(249, 115, 22, 0);
+  }
+}
+
+.animate-entry-highlight {
+  animation: entryHighlightGlow 2.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Tactile slide-and-fade list transition on filter/category change */
+@keyframes filterListSlide {
+  from {
+    opacity: 0.45;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-filter-slide {
+  animation: filterListSlide 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Silky compositor-friendly expand/collapse accordion for mobile Details */
+.summary-accordion {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease-out;
+}
+.summary-accordion[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.summary-accordion-inner {
+  overflow: hidden;
+}
+@media (min-width: 1024px) {
+  .summary-accordion {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+  .summary-accordion-inner {
+    overflow: visible;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-orb-morph,
   .animate-orb-morph-fast,
@@ -286,8 +346,13 @@ body,
   .animate-pinterest-float,
   .animate-pinterest-settle,
   .animate-edge-wash,
-  .animate-voice-wave {
+  .animate-voice-wave,
+  .animate-entry-highlight,
+  .animate-filter-slide {
     animation-duration: 1ms;
     animation-iteration-count: 1;
+  }
+  .summary-accordion {
+    transition-duration: 1ms;
   }
 }

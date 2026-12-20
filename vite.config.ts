@@ -18,12 +18,27 @@ export default defineConfig(() => {
           name: 'Kharcha: Daily Expense Tracker',
           short_name: 'Kharcha',
           description: 'Fast global daily expense tracker with voice, typing, smart repeat prices, CSV export, and offline storage.',
-          theme_color: '#000000',
-          background_color: '#000000',
+          theme_color: '#080A0E',
+          background_color: '#080A0E',
           display: 'standalone',
           orientation: 'portrait',
           start_url: '/',
           scope: '/',
+          shortcuts: [
+            {
+              name: 'Speak expense',
+              short_name: 'Speak',
+              description: 'Open Kharcha straight into listening mode',
+              url: '/?action=speak',
+              icons: [
+                {
+                  src: '/pwa-192x192.png',
+                  sizes: '192x192',
+                  type: 'image/png',
+                },
+              ],
+            },
+          ],
           icons: [
             {
               src: '/pwa-192x192.png',
