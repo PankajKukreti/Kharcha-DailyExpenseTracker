@@ -80,7 +80,7 @@ export function ManualEntryDrawer({
   // Live alias detection (e.g. "Chai" -> "Tea")
   const aliasInfo = useMemo(() => {
     if (isIncomeEntry || aliasDismissed || !note.trim()) return undefined;
-    const inferred = inferCategoryAndAlias(note, currency);
+    const inferred = inferCategoryAndAlias(note, currency, transactions);
     if (
       inferred.aliasMatch &&
       inferred.aliasMatch.canonical.toLowerCase() !== note.trim().toLowerCase()
@@ -88,7 +88,7 @@ export function ManualEntryDrawer({
       return inferred.aliasMatch;
     }
     return undefined;
-  }, [aliasDismissed, currency, isIncomeEntry, note]);
+  }, [aliasDismissed, currency, isIncomeEntry, note, transactions]);
 
   // Last-price 1x / 2x / 3x quick-pick chips for Manual Add ONLY
   const quickPriceOptions = useMemo(() => {
@@ -99,7 +99,7 @@ export function ManualEntryDrawer({
       (aliasInfo ? getRecentPriceForItem(transactions, aliasInfo.canonical) : null);
     if (lastPrice === null) {
       // Only show starter amounts for recognized items (avoid noise on arbitrary words)
-      const inferred = inferCategoryAndAlias(trimmed, currency);
+      const inferred = inferCategoryAndAlias(trimmed, currency, transactions);
       if (!inferred.category) return [];
     }
     return getAmountOptions(lastPrice, aliasInfo?.canonical ?? trimmed);
@@ -109,7 +109,7 @@ export function ManualEntryDrawer({
     setNote(nextNote);
     setAliasDismissed(false);
     if (!isIncomeEntry && !categoryManuallyPicked) {
-      const inferred = inferCategoryAndAlias(nextNote, currency);
+      const inferred = inferCategoryAndAlias(nextNote, currency, transactions);
       if (inferred.category) {
         setCategory(inferred.category);
       }

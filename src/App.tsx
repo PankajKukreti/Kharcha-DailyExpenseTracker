@@ -127,6 +127,7 @@ export default function App() {
 
   const [overrideOrbState, setOverrideOrbState] = useState<'idle' | 'processing' | 'success'>('idle');
   const [statusHint, setStatusHint] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<'restoring' | 'clearing' | null>(null);
 
   const stateRef = useRef(state);
   const manualDraftRef = useRef(manualDraft);
@@ -135,6 +136,7 @@ export default function App() {
   const processTimerRef = useRef<number | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
   const undoTimerRef = useRef<number | null>(null);
+  const busyTimerRef = useRef<number | null>(null);
   const personalizeBannerTimerRef = useRef<number | null>(null);
   const holdModeRef = useRef(false);
   const autoListenAttemptedRef = useRef(false);
@@ -300,7 +302,11 @@ export default function App() {
 
       processTimerRef.current = window.setTimeout(() => {
         processTimerRef.current = null;
-        const result = parseVoiceInput(cleaned, stateRef.current.settings.currency);
+        const result = parseVoiceInput(
+          cleaned,
+          stateRef.current.settings.currency,
+          stateRef.current.transactions
+        );
 
         if (result.kind === 'command_delete_last') {
           const sorted = [...stateRef.current.transactions].sort(
@@ -494,11 +500,27 @@ export default function App() {
       if (processTimerRef.current !== null) window.clearTimeout(processTimerRef.current);
       if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
       if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current);
+      if (busyTimerRef.current !== null) window.clearTimeout(busyTimerRef.current);
       if (personalizeBannerTimerRef.current !== null) {
         window.clearTimeout(personalizeBannerTimerRef.current);
       }
     };
   }, []);
+
+  const runWithBusyOverlay = useCallback(
+    (action: 'restoring' | 'clearing', durationMs: number, work: () => void) => {
+      if (busyTimerRef.current !== null) {
+        window.clearTimeout(busyTimerRef.current);
+      }
+      setBusyAction(action);
+      work();
+      busyTimerRef.current = window.setTimeout(() => {
+        busyTimerRef.current = null;
+        setBusyAction(null);
+      }, durationMs);
+    },
+    []
+  );
 
   const advanceVoiceQueue = useCallback(() => {
     setVoiceQueue((prev) => {
@@ -614,13 +636,15 @@ export default function App() {
       setShowSettings(false);
       // If empty or only sample data, replace cleanly without asking
       if (stateRef.current.isDemo || stateRef.current.transactions.length === 0) {
-        setState(restored);
+        runWithBusyOverlay('restoring', 650, () => {
+          setState(restored);
+        });
         showHint(`Restored ${restored.transactions.length} entries.`, 2800);
         return;
       }
       setPendingRestore(restored);
     },
-    [showHint]
+    [runWithBusyOverlay, showHint]
   );
 
   const stats = useMemo(
@@ -733,7 +757,7 @@ export default function App() {
   };
 
   const openQuickChip = (itemName: string) => {
-    const inferred = inferCategoryAndAlias(itemName, state.settings.currency);
+    const inferred = inferCategoryAndAlias(itemName, state.settings.currency, state.transactions);
     setManualDraft({
       note: itemName,
       category: inferred.category ?? 'Other',
@@ -1358,12 +1382,14 @@ export default function App() {
           }}
           onResetAll={() => {
             const fresh = createDefaultSettings(state.settings.currency);
-            setState({
-              transactions: [],
-              settings: { ...fresh, accentTheme: state.settings.accentTheme, hasSeenGuide: true },
-              isDemo: false,
-            });
             setShowSettings(false);
+            runWithBusyOverlay('clearing', 500, () => {
+              setState({
+                transactions: [],
+                settings: { ...fresh, accentTheme: state.settings.accentTheme, hasSeenGuide: true },
+                isDemo: false,
+              });
+            });
             showHint('All data cleared.', 2600);
           }}
           onClose={() => setShowSettings(false)}
@@ -1397,12 +1423,14 @@ export default function App() {
                     state.transactions,
                     pendingRestore.transactions
                   );
-                  setState((prev) => ({
-                    ...prev,
-                    transactions: merged,
-                    isDemo: false,
-                  }));
                   setPendingRestore(null);
+                  runWithBusyOverlay('restoring', 650, () => {
+                    setState((prev) => ({
+                      ...prev,
+                      transactions: merged,
+                      isDemo: false,
+                    }));
+                  });
                   showHint(
                     addedCount > 0
                       ? `Merged — added ${addedCount} new entries.`
@@ -1420,7 +1448,9 @@ export default function App() {
                 onClick={() => {
                   const next = pendingRestore;
                   setPendingRestore(null);
-                  setState(next);
+                  runWithBusyOverlay('restoring', 650, () => {
+                    setState(next);
+                  });
                   showHint(`Replaced with ${next.transactions.length} entries.`, 2800);
                 }}
                 className="min-h-[44px] w-full rounded-xl bg-white/[0.08] text-[14px] font-medium text-[#E2E8F0] hover:bg-white/[0.14]"
@@ -1535,6 +1565,59 @@ export default function App() {
             handleUpdateSettings({ hasSeenGuide: true });
           }}
         />
+      )}
+
+      {/* Calm skeleton loading transition on Restore / Clear all data */}
+      {busyAction && (
+        <div
+          role="status"
+          aria-live="polite"
+          aria-label={busyAction === 'restoring' ? 'Restoring your entries' : 'Clearing data'}
+          className="fixed inset-0 z-[95] flex items-center justify-center bg-[#080A0E]/88 px-6 backdrop-blur-md animate-fade-in"
+        >
+          <div className="w-full max-w-[340px] rounded-[26px] border border-white/[0.1] bg-[#11151E]/95 p-5 shadow-2xl">
+            <div className="flex items-center gap-3">
+              <img
+                src="/pwa-192x192.png"
+                alt=""
+                className="h-9 w-9 shrink-0 rounded-xl border border-white/[0.15]"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="text-[15px] font-semibold text-white">
+                  {busyAction === 'restoring' ? 'Restoring your entries…' : 'Clearing data…'}
+                </p>
+                <p className="text-[12px] text-[#94A3B8]">Just a moment</p>
+              </div>
+            </div>
+
+            <div className="relative mt-4 h-1 w-full overflow-hidden rounded-full bg-white/[0.08]">
+              <div
+                className="animate-shimmer-sweep absolute inset-y-0 w-1/2 rounded-full"
+                style={{
+                  background:
+                    'linear-gradient(90deg, transparent, var(--accent-bright), transparent)',
+                }}
+              />
+            </div>
+
+            <div className="mt-4 space-y-2.5">
+              {[0, 1, 2].map((i) => (
+                <div
+                  key={i}
+                  className="animate-skeleton-pulse flex items-center gap-3 rounded-2xl bg-white/[0.04] px-3 py-2.5"
+                  style={{ animationDelay: `${i * 140}ms` }}
+                >
+                  <div className="h-9 w-9 shrink-0 rounded-xl bg-white/[0.08]" />
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="h-3 w-3/5 rounded-full bg-white/[0.1]" />
+                    <div className="h-2.5 w-2/5 rounded-full bg-white/[0.06]" />
+                  </div>
+                  <div className="h-3.5 w-12 shrink-0 rounded-full bg-white/[0.09]" />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
       )}
 
       <RotateNotice />

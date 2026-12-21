@@ -332,9 +332,14 @@ export function SettingsModal({
             </button>
           </div>
 
-          <p className="text-center text-[11.5px] text-[#64748B]">
-            All expenses stay privately on this device.
-          </p>
+          <div className="space-y-1 text-center">
+            <p className="text-[11.5px] text-[#64748B]">
+              All expenses stay privately on this device.
+            </p>
+            <p className="text-[11px] text-[#475569] tabular-nums">
+              Version {__APP_VERSION__} · Updated {__BUILD_DATE__}
+            </p>
+          </div>
         </div>
       </div>
     </div>

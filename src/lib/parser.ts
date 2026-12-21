@@ -7,6 +7,13 @@ export interface AliasMatchInfo {
   canonical: string;
 }
 
+export interface HistoryHintItem {
+  note: string;
+  category: CategoryId;
+  type: TransactionType;
+  createdAt?: number;
+}
+
 export interface ParsedTransaction {
   amount: number;
   type: TransactionType;
@@ -185,8 +192,31 @@ function parseSpokenWordsNumber(text: string): number | null {
   return total > 0 ? total : null;
 }
 
+function stripDatePhrases(text: string): string {
+  const monthPat =
+    '(jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december)';
+  return text
+    .replace(/\b\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:this\s+month|current\s+month)\b/gi, ' ')
+    .replace(/\bon\s+(?:the\s+)?\d{1,2}(?:st|nd|rd|th)\b/gi, ' ')
+    .replace(/\b\d{1,2}(?:st|nd|rd|th)\b/gi, ' ')
+    .replace(/\b\d{1,2}\s+days?\s+ago\b/gi, ' ')
+    .replace(/\blast\s+(?:sun|sunday|mon|monday|tue|tues|tuesday|wed|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday)\b/gi, ' ')
+    .replace(new RegExp(`\\b\\d{1,2}(?:st|nd|rd|th)?\\s+${monthPat}\\b`, 'gi'), ' ')
+    .replace(new RegExp(`\\b${monthPat}\\s+\\d{1,2}(?:st|nd|rd|th)?\\b`, 'gi'), ' ');
+}
+
+function normalizeSpeechSlips(text: string): string {
+  return text
+    .replace(/\bat\s+the\s+rate\s*(?:of\s*)?/gi, ' ')
+    .replace(/\bred\s+(?=rupees?|rs\.?|inr|₹)/gi, ' ')
+    .replace(/\brate\s+(?=rupees?|rs\.?|inr|₹)/gi, ' ')
+    .replace(/\bequals?\s+to\b|\bequals?\b/gi, ' ')
+    .replace(/\b(a|one)\s+hundred\b/gi, '100')
+    .replace(/\b(a|one)\s+thousand\b/gi, '1000');
+}
+
 function extractAmount(raw: string): { amount: number | null; cleaned: string } {
-  const normalized = raw
+  const normalized = normalizeSpeechSlips(raw)
     .replace(/(\d),(\d{2,3})/g, '$1$2')
     .replace(/(\d),(\d{3})/g, '$1$2');
 
@@ -199,12 +229,8 @@ function extractAmount(raw: string): { amount: number | null; cleaned: string } 
     }
   }
 
-  // Standard digits (ignore lone date numbers like "15 dec" if another number exists)
-  const monthPat =
-    '(jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december)';
-  const withoutDateDigits = normalized
-    .replace(new RegExp(`\\b\\d{1,2}(?:st|nd|rd|th)?\\s+${monthPat}\\b`, 'gi'), ' ')
-    .replace(new RegExp(`\\b${monthPat}\\s+\\d{1,2}(?:st|nd|rd|th)?\\b`, 'gi'), ' ');
+  // Standard digits (never confuse dates like "10th of this month", "2 days ago", "15 dec" with amount!)
+  const withoutDateDigits = stripDatePhrases(normalized);
 
   const digitMatches = Array.from(withoutDateDigits.matchAll(/\d+(?:\.\d{1,3})?/g));
   if (digitMatches.length > 0) {
@@ -219,18 +245,18 @@ function extractAmount(raw: string): { amount: number | null; cleaned: string } 
     if (Number.isFinite(val) && val > 0 && val <= 100_000_000) {
       return {
         amount: val,
-        cleaned: normalized.replace(chosen[0], ' '),
+        cleaned: withoutDateDigits.replace(chosen[0], ' '),
       };
     }
   }
 
   // Fallback to spoken words ("two fifty", "five thousand", "dedh sau")
-  const spoken = parseSpokenWordsNumber(normalized);
+  const spoken = parseSpokenWordsNumber(withoutDateDigits);
   if (spoken !== null && spoken <= 100_000_000) {
-    return { amount: spoken, cleaned: normalized };
+    return { amount: spoken, cleaned: withoutDateDigits };
   }
 
-  return { amount: null, cleaned: normalized };
+  return { amount: null, cleaned: withoutDateDigits };
 }
 
 const INCOME_KEYWORDS =
@@ -249,57 +275,137 @@ function detectType(text: string): TransactionType {
   return 'expense';
 }
 
+// Light singular/plural stemmer so "peanuts" == "peanut", "pastries" == "pastry", "sweets" == "sweet"
+function stemWord(word: string): string {
+  const w = word.trim().toLowerCase();
+  if (w.length > 4 && w.endsWith('ies')) return `${w.slice(0, -3)}y`;
+  if (w.length > 4 && (w.endsWith('ches') || w.endsWith('shes') || w.endsWith('xes') || w.endsWith('ses'))) {
+    return w.slice(0, -2);
+  }
+  if (w.length > 3 && w.endsWith('s') && !w.endsWith('ss')) return w.slice(0, -1);
+  return w;
+}
+
 const CATEGORY_RULES: Array<{ category: CategoryId; pattern: RegExp }> = [
   {
     category: 'Subscriptions',
     pattern:
-      /\b(netflix|hotstar|prime video|amazon prime|spotify|youtube premium|disney|hulu|apple tv|icloud|chatgpt|subscription|subscriptions|ott|membership|plan|plans|recharge|mobile recharge|jio|airtel)\b/i,
+      /\b(netflix|hotstar|prime video|amazon prime|spotify|youtube premium|disney|hulu|apple tv|icloud|chatgpt|subscriptions?|ott|memberships?|plans?|recharges?|mobile recharges?|jio|airtel)\b/i,
   },
   {
     category: 'Food',
     pattern:
-      /\b(food|lunch|dinner|breakfast|brunch|meal|coffee|tea|chai|latte|espresso|cafe|restaurant|dining|pizza|burger|biryani|dosa|momos|sandwich|snack|snacks|biscuit|cookie|chocolate|dessert|cake|pastry|pastries|pastel|puff|samosa|kachori|patties|roll|wrap|noodles|maggi|pasta|fries|shake|smoothie|ice cream|zomato|swiggy|ubereats|doordash|drink|juice|water bottle|comida|almuerzo|cena|desayuno|khana|nashta|bakery|peanut)\b/i,
+      /\b(foods?|lunch|dinner|breakfast|brunch|meals?|coffees?|teas?|chai|lattes?|espresso|cafes?|restaurants?|dining|pizzas?|burgers?|biryani|dosas?|momos?|sandwich(?:es)?|snacks?|biscuits?|cookies?|chocolates?|desserts?|cakes?|pastr(?:y|ies)|pastels?|puffs?|samosas?|kachoris?|patties|rolls?|wraps?|noodles|maggi|pasta|fries|shakes?|smoothies?|ice cream|peanuts?|sweets?|mithai|ladoos?|laddus?|jalebis?|barfis?|halwa|chips|namkeen|bhujia|nuts?|almonds?|cashews?|popcorn|chaat|panipuri|golgappe|parathas?|thalis?|idlis?|vadas?|rotis?|dal|daal|lassi|sodas?|cold drinks?|zomato|swiggy|ubereats|doordash|drinks?|juices?|water bottle|comida|almuerzo|cena|desayuno|khana|nashta|bakery)\b/i,
   },
   {
     category: 'Transport',
     pattern:
-      /\b(uber|lyft|ola|rapido|auto|taxi|cab|ride|fuel|petrol|diesel|gas station|gasoline|parking|toll|metro|subway|train|bus|flight|ticket|airline|commute|car wash|car service|bike|service|repair|tyre|tire|viaje|transporte|gasolina)\b/i,
+      /\b(uber|lyft|ola|rapido|autos?|taxis?|cabs?|rides?|fuel|petrol|diesel|gas station|gasoline|parking|tolls?|metro|subway|trains?|bus(?:es)?|flights?|tickets?|airlines?|commute|car wash|car service|bikes?|service|repairs?|tyres?|tires?|viaje|transporte|gasolina)\b/i,
   },
   {
     category: 'Groceries',
     pattern:
-      /\b(grocery|groceries|supermarket|milk|doodh|bread|eggs|egg|veggies|vegetable|vegetables|sabzi|fruit|fruits|apple|banana|onion|tomato|potato|rice|flour|atta|oil|sugar|salt|spices|kirana|bigbasket|blinkit|instamart|zepto|walmart|costco|whole foods|aldi|trader joe|paneer|butter|cheese|yogurt|curd|soap|detergent|shampoo)\b/i,
+      /\b(grocer(?:y|ies)|supermarket|milk|doodh|bread|eggs?|veggies?|vegetables?|sabzi|fruits?|apples?|bananas?|onions?|tomato(?:es)?|potato(?:es)?|rice|flour|atta|oil|sugar|salt|spices?|kirana|bigbasket|blinkit|instamart|zepto|walmart|costco|whole foods|aldi|trader joe|paneer|butter|cheese|yogurt|curd|soaps?|detergents?|shampoos?)\b/i,
   },
   {
     category: 'Bills',
     pattern:
-      /\b(rent|electricity|power|electric|water bill|water|gas bill|cooking gas|cylinder|wifi|wi-fi|internet|broadband|phone bill|utility|utilities|insurance|tax|taxes|emi|loan|mortgage|maintenance|society|factura|alquiler|luz|agua|bijli|kiraya)\b/i,
+      /\b(rent|electricity|power|electric|water bill|water|gas bill|cooking gas|cylinders?|wifi|wi-fi|internet|broadband|phone bill|utilit(?:y|ies)|insurance|tax(?:es)?|emi|loans?|mortgage|maintenance|society|factura|alquiler|luz|agua|bijli|kiraya)\b/i,
   },
   {
     category: 'Health',
     pattern:
-      /\b(medicine|medicines|medical|pharmacy|doctor|clinic|hospital|dentist|dental|checkup|test|lab|health|gym|fitness|workout|yoga|vitamin|vitamins|protein|supplement|salon|haircut|barber|skincare|grooming|spa|facial|cosmetics|self[\s-]?care|personal[\s-]?care|therapy|salud|farmacia|medico|dawai)\b/i,
+      /\b(medicines?|medical|pharmacy|doctors?|clinics?|hospitals?|dentists?|dental|checkups?|tests?|labs?|health|gym|fitness|workouts?|yoga|vitamins?|protein|supplements?|salons?|haircuts?|barbers?|skincare|grooming|spa|facial|cosmetics|self[\s-]?care|personal[\s-]?care|therapy|salud|farmacia|medico|dawai)\b/i,
   },
   {
     category: 'Shopping',
     pattern:
-      /\b(shopping|shop|clothes|cloth|shirt|t-shirt|jeans|dress|shoes|shoe|sneakers|jacket|watch|bag|wallet|accessories|accessory|style|electronics|gadget|gadgets|phone|laptop|headphones|charger|cable|amazon|flipkart|myntra|zara|nike|ikea|furniture|home goods|gift|gifts|present|flowers|book|books|compra|ropa)\b/i,
+      /\b(shopping|shop|clothes?|shirts?|t-shirts?|jeans|dress(?:es)?|shoes?|sneakers|jackets?|watches?|bags?|wallets?|accessor(?:y|ies)|style|electronics|gadgets?|phones?|laptops?|headphones|chargers?|cables?|amazon|flipkart|myntra|zara|nike|ikea|furniture|home goods|gifts?|presents?|flowers?|books?|compra|ropa)\b/i,
   },
   {
     category: 'Entertainment',
     pattern:
-      /\b(movie|movies|cinema|theatre|theater|concert|show|event|party|club|bar|pub|game|gaming|steam|playstation|xbox|trip|trips|vacation|holiday|hotel|hotels|resort|airbnb|travel|tour|getaway|outing|outings|park|museum|bowling|fun|entertainment|cine|fiesta)\b/i,
+      /\b(movies?|cinema|theatres?|theaters?|concerts?|shows?|events?|part(?:y|ies)|clubs?|bars?|pubs?|games?|gaming|steam|playstation|xbox|trips?|vacations?|holidays?|hotels?|resorts?|airbnb|travel|tours?|getaways?|outings?|parks?|museums?|bowling|fun|entertainment|cine|fiesta)\b/i,
   },
 ];
 
-function detectCategory(text: string, type: TransactionType, currencyCode: string): CategoryId {
+const EXPLICIT_CATEGORY_WORDS: ReadonlyArray<{ pattern: RegExp; category: CategoryId }> = [
+  { pattern: /\b(?:in|into|under|to|as)\s+(?:the\s+)?(subscriptions?|plans?)(?:\s+category)?\b/i, category: 'Subscriptions' },
+  { pattern: /\b(?:in|into|under|to|as)\s+(?:the\s+)?(food|dining|meals?)(?:\s+category)?\b/i, category: 'Food' },
+  { pattern: /\b(?:in|into|under|to|as)\s+(?:the\s+)?(health|fitness|care|medical)(?:\s+category)?\b/i, category: 'Health' },
+  { pattern: /\b(?:in|into|under|to|as)\s+(?:the\s+)?(fun|entertainment|travel|trips?)(?:\s+category)?\b/i, category: 'Entertainment' },
+  { pattern: /\b(?:in|into|under|to|as)\s+(?:the\s+)?(shopping|shop|style)(?:\s+category)?\b/i, category: 'Shopping' },
+  { pattern: /\b(?:in|into|under|to|as)\s+(?:the\s+)?(transport|commute|rides?)(?:\s+category)?\b/i, category: 'Transport' },
+  { pattern: /\b(?:in|into|under|to|as)\s+(?:the\s+)?(grocer(?:y|ies)|home|household)(?:\s+category)?\b/i, category: 'Groceries' },
+  { pattern: /\b(?:in|into|under|to|as)\s+(?:the\s+)?(bills?|utilit(?:y|ies)|rent)(?:\s+category)?\b/i, category: 'Bills' },
+  { pattern: /\b(?:in|into|under|to|as)\s+(?:the\s+)?(income|earnings?)(?:\s+category)?\b/i, category: 'Income' },
+  { pattern: /\b(?:in|into|under|to|as)\s+(?:the\s+)?(other|misc)(?:\s+category)?\b/i, category: 'Other' },
+];
+
+function extractExplicitCategoryOverride(text: string): {
+  category: CategoryId | null;
+  cleanedText: string;
+} {
+  for (const rule of EXPLICIT_CATEGORY_WORDS) {
+    if (rule.pattern.test(text)) {
+      return {
+        category: rule.category,
+        cleanedText: text.replace(rule.pattern, ' ').replace(/\s+/g, ' ').trim(),
+      };
+    }
+  }
+  return { category: null, cleanedText: text };
+}
+
+function lookupHistoryCategory(
+  text: string,
+  history: HistoryHintItem[]
+): CategoryId | null {
+  if (!history.length) return null;
+  const words = text
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 2);
+  const fullNorm = words.join(' ');
+  const fullStem = words.map(stemWord).join(' ');
+  const wordStems = new Set(words.map(stemWord));
+
+  const sorted = [...history].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+  for (const tx of sorted) {
+    if (tx.type !== 'expense' || tx.category === 'Income') continue;
+    const noteWords = tx.note
+      .toLowerCase()
+      .replace(/[^a-z\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 2);
+    if (noteWords.length === 0) continue;
+    const noteNorm = noteWords.join(' ');
+    const noteStem = noteWords.map(stemWord).join(' ');
+    if (noteNorm === fullNorm || noteStem === fullStem) return tx.category;
+    if (noteWords.length === 1 && wordStems.has(stemWord(noteWords[0]))) return tx.category;
+  }
+  return null;
+}
+
+function detectCategory(
+  text: string,
+  type: TransactionType,
+  currencyCode: string,
+  history: HistoryHintItem[] = []
+): CategoryId {
   if (type === 'income') {
     return 'Income';
   }
-  // Currency-aware shortcut: "gas" means Transport fuel in USD/CAD
+  // 1. User's own history always wins!
+  const fromHistory = lookupHistoryCategory(text, history);
+  if (fromHistory) return fromHistory;
+
+  // 2. Currency-aware shortcut: "gas" means Transport fuel in USD/CAD
   if (/\bgas\b/i.test(text) && !/\bcooking gas\b/i.test(text) && (currencyCode === 'USD' || currencyCode === 'CAD')) {
     return 'Transport';
   }
+  // 3. Built-in smart dictionary (with singular/plural patterns)
   for (const rule of CATEGORY_RULES) {
     if (rule.pattern.test(text)) {
       return rule.category;
@@ -354,6 +460,16 @@ const MONTH_INDEX: Record<string, number> = {
   december: 11,
 };
 
+const WEEKDAY_INDEX: Record<string, number> = {
+  sun: 0, sunday: 0,
+  mon: 1, monday: 1,
+  tue: 2, tues: 2, tuesday: 2,
+  wed: 3, wednesday: 3,
+  thu: 4, thur: 4, thurs: 4, thursday: 4,
+  fri: 5, friday: 5,
+  sat: 6, saturday: 6,
+};
+
 function detectDateISO(text: string): string {
   const lower = text.toLowerCase();
   if (/\b(day before yesterday|parso|parson)\b/.test(lower)) {
@@ -364,6 +480,41 @@ function detectDateISO(text: string): string {
   }
   if (/\b(today|just now|now|right now|aaj|hoy)\b/.test(lower)) {
     return toLocalDateISO();
+  }
+
+  // "2 days ago" / "3 days ago"
+  const agoMatch = lower.match(/\b(\d{1,2})\s+days?\s+ago\b/);
+  if (agoMatch) {
+    const days = Number(agoMatch[1]);
+    if (days >= 1 && days <= 30) {
+      return shiftLocalDateISO(-days);
+    }
+  }
+
+  // "last Sunday" / "last Monday"
+  const wdMatch = lower.match(/\blast\s+(sun|sunday|mon|monday|tue|tues|tuesday|wed|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday)\b/);
+  if (wdMatch && wdMatch[1] in WEEKDAY_INDEX) {
+    const targetDay = WEEKDAY_INDEX[wdMatch[1]];
+    const now = new Date();
+    let diff = now.getDay() - targetDay;
+    if (diff <= 0) diff += 7;
+    return shiftLocalDateISO(-diff);
+  }
+
+  // "10th of this month" / "on the 10th" / "on 10th"
+  const monthDayMatch =
+    lower.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(?:this\s+month|current\s+month)\b/) ??
+    lower.match(/\bon\s+(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\b/);
+  if (monthDayMatch) {
+    const d = Number(monthDayMatch[1]);
+    if (d >= 1 && d <= 31) {
+      const now = new Date();
+      const target = new Date(now.getFullYear(), now.getMonth(), d, 12);
+      if (target.getTime() > now.getTime() + 86_400_000) {
+        target.setMonth(now.getMonth() - 1);
+      }
+      return toLocalDateISO(target);
+    }
   }
 
   // Specific date like "15 dec" or "december 15"
@@ -385,7 +536,7 @@ function detectDateISO(text: string): string {
 }
 
 const NOISE_WORDS =
-  /\b(rs|inr|usd|eur|gbp|jpy|aed|dollars|dollar|bucks|buck|euros|euro|pounds|pound|rupees|rupee|dirhams|dirham|spent|spend|paid|pay|bought|buy|ordered|order|received|receive|credited|credit|earned|earn|got|just|now|right|today|yesterday|last|night|day|before|on|at|for|from|to|in|my|the|a|an|of|and|with|via|by|using|through|please|can|you|could|would|will|hey|ok|okay|me|i|want|like|tell|about|around|maybe|record|track|add|added|log|logged|enter|save|put|entry|entries|item|items|thing|things|expense|expenses|income|one|two|three|four|five|another|also|plus|more|first|second|third|upi|gpay|phonepe|paytm|cash|card|credit|debit|bank|transfer|online|cup|cups|piece|pieces|glass|glasses|plate|plates|rs\.)\b/gi;
+  /\b(rs|inr|usd|eur|gbp|jpy|aed|dollars|dollar|bucks|buck|euros|euro|pounds|pound|rupees|rupee|dirhams|dirham|spent|spend|paid|pay|bought|buy|ordered|order|received|receive|credited|credit|earned|earn|got|just|now|right|today|yesterday|last|night|day|days|ago|this|month|current|before|on|at|rate|for|from|to|in|into|under|category|my|the|a|an|of|and|with|via|by|using|through|please|can|you|could|would|will|hey|ok|okay|me|i|want|like|tell|about|around|maybe|record|track|add|added|log|logged|enter|save|put|entry|entries|item|items|thing|things|expense|expenses|income|each|one|two|three|four|five|another|also|plus|more|first|second|third|dot|dash|equals?|upi|gpay|phonepe|paytm|cash|card|credit|debit|bank|transfer|online|cup|cups|piece|pieces|glass|glasses|plate|plates|rs\.)\b/gi;
 
 // Phrases that signal extra notes/reminders we don't store separately yet
 const EXTRA_DETAILS_REGEX =
@@ -394,6 +545,9 @@ const EXTRA_DETAILS_REGEX =
 // Familiar aliases -> clean canonical item name (matches old catalog.ts behavior)
 const ITEM_ALIASES: ReadonlyArray<{ spoken: string; canonical: string; category: CategoryId }> = [
   { spoken: 'chai', canonical: 'Tea', category: 'Food' },
+  { spoken: 'peanuts', canonical: 'Peanut', category: 'Food' },
+  { spoken: 'sweets', canonical: 'Sweet', category: 'Food' },
+  { spoken: 'mithai', canonical: 'Sweet', category: 'Food' },
   { spoken: 'auto', canonical: 'Ride', category: 'Transport' },
   { spoken: 'taxi', canonical: 'Ride', category: 'Transport' },
   { spoken: 'cab', canonical: 'Ride', category: 'Transport' },
@@ -420,15 +574,16 @@ const KNOWN_ITEM_WORDS: readonly string[] = [
   'tea', 'coffee', 'latte', 'lunch', 'dinner', 'breakfast', 'brunch', 'snacks', 'snack',
   'pizza', 'burger', 'biryani', 'dosa', 'momos', 'sandwich', 'biscuit', 'cake', 'pastry',
   'pastel', 'puff', 'samosa', 'kachori', 'patties', 'roll', 'wrap', 'noodles', 'maggi',
-  'pasta', 'fries', 'shake', 'smoothie', 'ice cream', 'juice', 'uber', 'ola', 'rapido',
-  'ride', 'fuel', 'parking', 'toll', 'metro', 'bus', 'train', 'milk', 'bread', 'eggs',
-  'egg', 'veggies', 'butter', 'cheese', 'paneer', 'curd', 'fruits', 'fruit', 'rice',
-  'flour', 'oil', 'sugar', 'salt', 'soap', 'detergent', 'shampoo', 'groceries', 'rent',
-  'electricity', 'internet', 'water', 'recharge', 'plans', 'netflix', 'spotify', 'hotstar',
-  'prime video', 'youtube premium', 'cloud', 'gym', 'medicine', 'doctor', 'salon',
-  'haircut', 'skincare', 'vitamins', 'clothes', 'shoes', 'gadgets', 'gifts', 'books',
-  'movie', 'movies', 'cinema', 'concert', 'gaming', 'hotel', 'flight', 'flights', 'trip',
-  'party',
+  'pasta', 'fries', 'shake', 'smoothie', 'ice cream', 'juice', 'peanut', 'peanuts', 'sweet',
+  'sweets', 'mithai', 'ladoo', 'jalebi', 'chips', 'namkeen', 'chaat', 'popcorn', 'uber',
+  'ola', 'rapido', 'ride', 'fuel', 'parking', 'toll', 'metro', 'bus', 'train', 'milk',
+  'bread', 'eggs', 'egg', 'veggies', 'butter', 'cheese', 'paneer', 'curd', 'fruits',
+  'fruit', 'rice', 'flour', 'oil', 'sugar', 'salt', 'soap', 'detergent', 'shampoo',
+  'groceries', 'rent', 'electricity', 'internet', 'water', 'recharge', 'plans', 'netflix',
+  'spotify', 'hotstar', 'prime video', 'youtube premium', 'cloud', 'gym', 'medicine',
+  'doctor', 'salon', 'haircut', 'skincare', 'vitamins', 'clothes', 'shoes', 'gadgets',
+  'gifts', 'books', 'movie', 'movies', 'cinema', 'concert', 'gaming', 'hotel', 'flight',
+  'flights', 'trip', 'party',
 ];
 
 function titleCase(text: string): string {
@@ -454,18 +609,24 @@ export function findAliasMatch(text: string): AliasMatchInfo | undefined {
 
 export function inferCategoryAndAlias(
   rawName: string,
-  currencyCode: string
+  currencyCode: string,
+  history: HistoryHintItem[] = []
 ): { category: CategoryId | null; aliasMatch?: AliasMatchInfo } {
   const cleaned = rawName.trim();
   if (!cleaned) return { category: null };
+  // User's own history always wins first!
+  const fromHistory = lookupHistoryCategory(cleaned, history);
   const aliasMatch = findAliasMatch(cleaned);
+  if (fromHistory) {
+    return { category: fromHistory, aliasMatch };
+  }
   const aliasRule = aliasMatch
     ? ITEM_ALIASES.find((a) => a.canonical === aliasMatch.canonical)
     : undefined;
   if (aliasRule) {
     return { category: aliasRule.category, aliasMatch };
   }
-  const detected = detectCategory(cleaned, 'expense', currencyCode);
+  const detected = detectCategory(cleaned, 'expense', currencyCode, history);
   return { category: detected === 'Other' ? null : detected };
 }
 
@@ -476,9 +637,8 @@ function buildCleanNoteWithMeta(
   type: TransactionType
 ): { note: string; aliasMatch?: AliasMatchInfo; hadExtraDetails: boolean } {
   const hadExtraTrigger = EXTRA_DETAILS_REGEX.test(rawOriginal);
-  const withoutDates = rawCleaned
-    .replace(/\b\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december)\b/gi, ' ')
-    .replace(/\b(?:jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december)\s+\d{1,2}(?:st|nd|rd|th)?\b/gi, ' ')
+  const withoutDates = stripDatePhrases(rawCleaned)
+    .replace(/\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)\b/gi, ' ')
     .replace(/\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|grand|sau|hazar|hazaar|lakh|dedh|dhai)\b/gi, ' ');
 
   const stripped = withoutDates
@@ -490,9 +650,10 @@ function buildCleanNoteWithMeta(
   const words = stripped ? stripped.split(/\s+/).filter(Boolean) : [];
   const hadExtraDetails = hadExtraTrigger || words.length > 4 || rawOriginal.trim().split(/\s+/).length > 10;
 
-  // Prefer alias canonical name (e.g. "chai" -> "Tea")
+  // Prefer alias canonical name only when the item itself is that alias (e.g. "chai" -> "Tea", "peanuts" -> "Peanut"),
+  // so specific names like "Netflix subscription" or "Uber cab" keep their real brand name intact.
   const aliasMatch = findAliasMatch(stripped);
-  if (aliasMatch) {
+  if (aliasMatch && stripped.toLowerCase() === aliasMatch.spoken.toLowerCase()) {
     return {
       note: aliasMatch.canonical,
       aliasMatch,
@@ -577,23 +738,30 @@ export function checkUnusuallyHighAmount(
 function parseSingleSegment(
   segmentText: string,
   currencyCode: string,
-  inheritedDateISO?: string
+  inheritedDateISO?: string,
+  history: HistoryHintItem[] = []
 ): ParsedTransaction | null {
-  const trimmed = segmentText.trim();
+  const trimmed = normalizeSpeechSlips(segmentText.trim());
   if (!trimmed) return null;
-  const { amount, cleaned } = extractAmount(trimmed);
+
+  // Detect explicit category override like "put coffee in food" -> category Food, note "Coffee"
+  const override = extractExplicitCategoryOverride(trimmed);
+  const workingText = override.cleanedText || trimmed;
+
+  const { amount, cleaned } = extractAmount(workingText);
   if (amount === null || amount <= 0) return null;
 
-  const type = detectType(trimmed);
-  const category = detectCategory(trimmed, type, currencyCode);
-  const paymentMode = detectPaymentMode(trimmed);
+  const type = override.category === 'Income' ? 'income' : detectType(workingText);
+  const category =
+    override.category ?? detectCategory(workingText, type, currencyCode, history);
+  const paymentMode = detectPaymentMode(workingText);
   const ownDate = detectDateISO(trimmed);
-  const hasExplicitDate = /\b(yesterday|last night|kal|ayer|day before yesterday|parso|parson|today|aaj|hoy|jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december)\b/i.test(
+  const hasExplicitDate = /\b(yesterday|last night|kal|ayer|day before yesterday|parso|parson|today|aaj|hoy|days?\s+ago|this\s+month|on\s+(?:the\s+)?\d{1,2}(?:st|nd|rd|th)|last\s+(?:sun|sunday|mon|monday|tue|tues|tuesday|wed|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday)|jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december)\b/i.test(
     trimmed
   );
   const date = hasExplicitDate ? ownDate : inheritedDateISO ?? ownDate;
   const { note, aliasMatch, hadExtraDetails } = buildCleanNoteWithMeta(
-    trimmed,
+    workingText,
     cleaned,
     category,
     type
@@ -606,14 +774,18 @@ function parseSingleSegment(
     paymentMode,
     note,
     date,
-    rawText: trimmed,
+    rawText: segmentText.trim(),
     aliasMatch,
     hadExtraDetails,
   };
 }
 
-// Instant local regex/keyword parser (< 50ms) with multi-item splitting
-export function parseVoiceInput(rawText: string, currencyCode: string): VoiceParseResult {
+// Instant local regex/keyword parser (< 50ms) with history learning, explicit overrides & multi-item splitting
+export function parseVoiceInput(
+  rawText: string,
+  currencyCode: string,
+  history: HistoryHintItem[] = []
+): VoiceParseResult {
   const text = rawText.trim();
   if (!text) {
     return { kind: 'unrecognized', rawText: text };
@@ -646,8 +818,30 @@ export function parseVoiceInput(rawText: string, currencyCode: string): VoicePar
     }
   }
 
+  // Multi-item "each" phrasing: "burger and pastry 20 each" -> TWO ₹20 entries!
+  if (/\beach\b/i.test(text) && !EXTRA_DETAILS_REGEX.test(text)) {
+    const { amount } = extractAmount(text);
+    if (amount !== null && amount > 0) {
+      const globalDate = detectDateISO(text);
+      const withoutAmountEach = text
+        .replace(/\beach\b/gi, ' ')
+        .replace(/\b\d+(?:\.\d{1,3})?\b/g, ' ');
+      const items = withoutAmountEach
+        .split(/\s*(?:,|;|\band\b|\bplus\b|\baur\b)\s*/i)
+        .map((p) => p.trim())
+        .filter(Boolean);
+      if (items.length >= 2 && items.length <= 5) {
+        const parsedEach = items
+          .map((item) => parseSingleSegment(`${item} ${amount}`, currencyCode, globalDate, history))
+          .filter((p): p is ParsedTransaction => p !== null);
+        if (parsedEach.length >= 2) {
+          return { kind: 'transactions', items: parsedEach };
+        }
+      }
+    }
+  }
+
   // Multi-item split 1: explicit separators ("tea 20 and uber 180", "milk 60, bread 40")
-  // Only split when each part contains its own number or spoken amount (so "lunch and coffee 240" stays 1 entry!)
   const splitParts = text
     .split(/\s*(?:,|;|\band\b|\bplus\b|\baur\b)\s*/i)
     .map((p) => p.trim())
@@ -655,7 +849,9 @@ export function parseVoiceInput(rawText: string, currencyCode: string): VoicePar
 
   if (splitParts.length >= 2 && splitParts.length <= 5 && !EXTRA_DETAILS_REGEX.test(text)) {
     const globalDate = detectDateISO(text);
-    const parsedParts = splitParts.map((part) => parseSingleSegment(part, currencyCode, globalDate));
+    const parsedParts = splitParts.map((part) =>
+      parseSingleSegment(part, currencyCode, globalDate, history)
+    );
     if (parsedParts.every((p): p is ParsedTransaction => p !== null)) {
       return {
         kind: 'transactions',
@@ -665,17 +861,12 @@ export function parseVoiceInput(rawText: string, currencyCode: string): VoicePar
   }
 
   // Multi-item split 2: consecutive "<item> <amount>" pairs even when speech drops "and"/commas
-  // e.g. "burger 20 pastel 20" or "add entry for two things one for burger 20 one for pastel 20"
   if (!EXTRA_DETAILS_REGEX.test(text)) {
     const globalDate = detectDateISO(text);
-    const normalizedForPairs = text
+    const normalizedForPairs = normalizeSpeechSlips(text)
       .replace(/(\d),(\d{2,3})/g, '$1$2')
       .replace(/(\d),(\d{3})/g, '$1$2');
-    const monthPat =
-      '(jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december)';
-    const noDates = normalizedForPairs
-      .replace(new RegExp(`\\b\\d{1,2}(?:st|nd|rd|th)?\\s+${monthPat}\\b`, 'gi'), ' ')
-      .replace(new RegExp(`\\b${monthPat}\\s+\\d{1,2}(?:st|nd|rd|th)?\\b`, 'gi'), ' ');
+    const noDates = stripDatePhrases(normalizedForPairs);
     const numMatches = Array.from(noDates.matchAll(/\d+(?:\.\d{1,3})?/g));
 
     if (numMatches.length >= 2 && numMatches.length <= 5) {
@@ -685,7 +876,7 @@ export function parseVoiceInput(rawText: string, currencyCode: string): VoicePar
         const end = (m.index ?? 0) + m[0].length;
         const segment = noDates.slice(cursor, end).trim();
         cursor = end;
-        const parsed = parseSingleSegment(segment, currencyCode, globalDate);
+        const parsed = parseSingleSegment(segment, currencyCode, globalDate, history);
         if (parsed) {
           pairs.push(parsed);
         }
@@ -700,7 +891,7 @@ export function parseVoiceInput(rawText: string, currencyCode: string): VoicePar
   }
 
   // Single expense/income extraction
-  const single = parseSingleSegment(text, currencyCode);
+  const single = parseSingleSegment(text, currencyCode, undefined, history);
   if (!single) {
     return { kind: 'unrecognized', rawText: text };
   }

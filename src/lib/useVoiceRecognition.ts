@@ -73,8 +73,8 @@ export function useVoiceRecognition({
   onFinalTranscript,
   onUnavailable,
   onNoSpeech,
-  initialSilenceMs = 5500,
-  afterSpeechSilenceMs = 1700,
+  initialSilenceMs = 6000,
+  afterSpeechSilenceMs = 3200,
 }: UseVoiceRecognitionOptions) {
   const [phase, setPhase] = useState<VoicePhase>('idle');
   const [interimText, setInterimText] = useState('');
@@ -228,7 +228,6 @@ export function useVoiceRecognition({
 
       try {
         const rec = new Ctor();
-        const mobile = isMobileBrowser();
         // Match Indian English when currency is INR for far better accuracy on tea/chai/auto/rupees
         const lang =
           callbacksRef.current.currencyCode === 'INR'
@@ -236,8 +235,9 @@ export function useVoiceRecognition({
             : navigator.language || 'en-US';
 
         rec.lang = lang;
-        // Mobile Chrome & iOS Safari work dramatically better with single-utterance capture
-        rec.continuous = !mobile && fromHold;
+        // Continuous listening prevents abrupt cutoffs on natural 1-2s pauses;
+        // tapping the orb again stops immediately, and 3.2s silence auto-stops safely.
+        rec.continuous = true;
         rec.interimResults = true;
         rec.maxAlternatives = 1;
 
@@ -274,10 +274,16 @@ export function useVoiceRecognition({
           for (let i = 0; i < event.results.length; i++) {
             const phrase = (event.results[i]?.[0]?.transcript ?? '').trim();
             if (!phrase) continue;
-            // Guard against Android Chrome duplicating consecutive identical segments
-            if (parts.length > 0 && parts[parts.length - 1].toLowerCase() === phrase.toLowerCase()) {
+            const prev = parts.length > 0 ? parts[parts.length - 1] : '';
+            const pLow = phrase.toLowerCase();
+            const prevLow = prev.toLowerCase();
+            // Guard against Android Chrome repeating or cumulatively re-emitting segments
+            if (prevLow && pLow === prevLow) continue;
+            if (prevLow && pLow.startsWith(prevLow)) {
+              parts[parts.length - 1] = phrase;
               continue;
             }
+            if (prevLow && prevLow.endsWith(pLow)) continue;
             parts.push(phrase);
           }
           const combined = parts.join(' ').replace(/\s+/g, ' ').trim();
