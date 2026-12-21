@@ -227,7 +227,7 @@ export function VoiceDock({
               aria-label={
                 isLive
                   ? 'Stop listening and save expense'
-                  : 'Tap or hold to speak an expense or income'
+                  : 'Tap or hold to speak an expense'
               }
               aria-pressed={isLive}
               className="relative z-10 flex h-[76px] w-[76px] select-none items-center justify-center rounded-full text-white touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FDE68A]"

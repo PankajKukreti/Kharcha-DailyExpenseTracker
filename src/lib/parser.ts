@@ -265,13 +265,7 @@ const INCOME_KEYWORDS =
 const EXPENSE_KEYWORDS =
   /\b(spent|spend|paid|pay|bought|buy|ordered|order|charged|expense|bill|cost|tip|tipped|kharcha|diya|liye|gasto|gaste|pague|pagué|compra|compré)\b/i;
 
-function detectType(text: string): TransactionType {
-  if (INCOME_KEYWORDS.test(text) && !/\b(spent|bought|paid for|ordered)\b/i.test(text)) {
-    return 'income';
-  }
-  if (EXPENSE_KEYWORDS.test(text)) {
-    return 'expense';
-  }
+function detectType(_text: string): TransactionType {
   return 'expense';
 }
 
@@ -338,7 +332,6 @@ const EXPLICIT_CATEGORY_WORDS: ReadonlyArray<{ pattern: RegExp; category: Catego
   { pattern: /\b(?:in|into|under|to|as)\s+(?:the\s+)?(transport|commute|rides?)(?:\s+category)?\b/i, category: 'Transport' },
   { pattern: /\b(?:in|into|under|to|as)\s+(?:the\s+)?(grocer(?:y|ies)|home|household)(?:\s+category)?\b/i, category: 'Groceries' },
   { pattern: /\b(?:in|into|under|to|as)\s+(?:the\s+)?(bills?|utilit(?:y|ies)|rent)(?:\s+category)?\b/i, category: 'Bills' },
-  { pattern: /\b(?:in|into|under|to|as)\s+(?:the\s+)?(income|earnings?)(?:\s+category)?\b/i, category: 'Income' },
   { pattern: /\b(?:in|into|under|to|as)\s+(?:the\s+)?(other|misc)(?:\s+category)?\b/i, category: 'Other' },
 ];
 
@@ -536,7 +529,7 @@ function detectDateISO(text: string): string {
 }
 
 const NOISE_WORDS =
-  /\b(rs|inr|usd|eur|gbp|jpy|aed|dollars|dollar|bucks|buck|euros|euro|pounds|pound|rupees|rupee|dirhams|dirham|spent|spend|paid|pay|bought|buy|ordered|order|received|receive|credited|credit|earned|earn|got|just|now|right|today|yesterday|last|night|day|days|ago|this|month|current|before|on|at|rate|for|from|to|in|into|under|category|my|the|a|an|of|and|with|via|by|using|through|please|can|you|could|would|will|hey|ok|okay|me|i|want|like|tell|about|around|maybe|record|track|add|added|log|logged|enter|save|put|entry|entries|item|items|thing|things|expense|expenses|income|each|one|two|three|four|five|another|also|plus|more|first|second|third|dot|dash|equals?|upi|gpay|phonepe|paytm|cash|card|credit|debit|bank|transfer|online|cup|cups|piece|pieces|glass|glasses|plate|plates|rs\.)\b/gi;
+  /\b(rs|inr|usd|eur|gbp|jpy|aed|dollars|dollar|bucks|buck|euros|euro|pounds|pound|rupees|rupee|dirhams|dirham|spent|spend|paid|pay|bought|buy|ordered|order|received|receive|credited|credit|earned|earn|got|just|now|right|today|yesterday|last|night|day|days|ago|this|month|current|before|on|at|rate|for|from|to|in|into|under|category|my|the|a|an|of|and|with|via|by|using|through|please|can|you|could|would|will|hey|ok|okay|me|i|want|like|tell|about|around|maybe|record|track|add|added|log|logged|enter|save|put|entry|entries|item|items|thing|things|expense|expenses|income|each|one|two|three|four|five|another|also|plus|minus|negative|positive|more|first|second|third|dot|dash|equals?|upi|gpay|phonepe|paytm|cash|card|credit|debit|bank|transfer|online|cup|cups|piece|pieces|glass|glasses|plate|plates|rs\.)\b/gi;
 
 // Phrases that signal extra notes/reminders we don't store separately yet
 const EXTRA_DETAILS_REGEX =
@@ -751,7 +744,7 @@ function parseSingleSegment(
   const { amount, cleaned } = extractAmount(workingText);
   if (amount === null || amount <= 0) return null;
 
-  const type = override.category === 'Income' ? 'income' : detectType(workingText);
+  const type: TransactionType = 'expense';
   const category =
     override.category ?? detectCategory(workingText, type, currencyCode, history);
   const paymentMode = detectPaymentMode(workingText);
@@ -914,11 +907,11 @@ export function parseLiveTokens(interimText: string, currencySymbol: string, cur
   }
 
   const type = detectType(text);
-  if (INCOME_KEYWORDS.test(text) || EXPENSE_KEYWORDS.test(text)) {
+  if (EXPENSE_KEYWORDS.test(text)) {
     pills.push({
       id: 'type',
       kind: 'type',
-      label: type === 'income' ? 'Income' : 'Expense',
+      label: 'Expense',
     });
   }
 

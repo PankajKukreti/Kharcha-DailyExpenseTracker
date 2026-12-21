@@ -115,16 +115,6 @@ export function createSampleTransactions(currency: string): Transaction[] {
       date: shiftLocalDateISO(-3),
       createdAt: now - 1000 * 60 * 60 * 72,
     },
-    {
-      id: makeId(),
-      amount: r(5000),
-      type: 'income',
-      category: 'Income',
-      paymentMode: 'Bank',
-      note: 'Freelance design milestone',
-      date: shiftLocalDateISO(-4),
-      createdAt: now - 1000 * 60 * 60 * 96,
-    },
   ];
 }
 
@@ -245,8 +235,17 @@ export function loadAppState(): AppState {
       return createInitialState();
     }
     const fallbackSettings = createDefaultSettings();
+    const rawList = Array.isArray(parsed.transactions) ? parsed.transactions : [];
+    const transactions: Transaction[] = rawList
+      .filter((tx): tx is Transaction => Boolean(tx && Number.isFinite(Number(tx.amount)) && Math.abs(Number(tx.amount)) > 0))
+      .map((tx) => ({
+        ...tx,
+        amount: Math.abs(Number(tx.amount)),
+        type: 'expense' as const,
+        category: tx.category === 'Income' ? 'Other' : tx.category,
+      }));
     return {
-      transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
+      transactions,
       settings: {
         ...fallbackSettings,
         ...(parsed.settings ?? {}),
@@ -272,6 +271,9 @@ export function createTransaction(
 ): Transaction {
   return {
     ...partial,
+    amount: Math.abs(Number(partial.amount) || 0),
+    type: 'expense',
+    category: partial.category === 'Income' ? 'Other' : partial.category,
     id: makeId(),
     createdAt: Date.now(),
   };
@@ -340,16 +342,14 @@ export function computeDashboardStats(
   const categoryTotals: Record<string, number> = {};
 
   for (const tx of transactions) {
+    const absAmount = Math.abs(tx.amount);
     if (tx.date.startsWith(monthPrefix)) {
-      if (tx.type === 'income') {
-        incomeThisMonth += tx.amount;
-      } else {
-        spentThisMonth += tx.amount;
-        categoryTotals[tx.category] = (categoryTotals[tx.category] ?? 0) + tx.amount;
-      }
+      spentThisMonth += absAmount;
+      const cat = tx.category === 'Income' ? 'Other' : tx.category;
+      categoryTotals[cat] = (categoryTotals[cat] ?? 0) + absAmount;
     }
-    if (tx.date === todayISO && tx.type === 'expense') {
-      spentToday += tx.amount;
+    if (tx.date === todayISO) {
+      spentToday += absAmount;
     }
   }
 
@@ -539,18 +539,13 @@ export function parseBackupOrCSV(raw: string, fallbackSettings: AppSettings): Ap
   for (let i = 1; i < lines.length; i++) {
     const cols = parseCSVLine(lines[i]);
     const date = (cols[dateIdx] ?? '').trim();
-    const rawAmount = Number((cols[amountIdx] ?? '').replace(/[^0-9.-]/g, ''));
+    const rawAmount = Math.abs(Number((cols[amountIdx] ?? '').replace(/[^0-9.-]/g, '')));
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(rawAmount) || rawAmount <= 0) {
       continue;
     }
-    const rawType = typeIdx >= 0 ? (cols[typeIdx] ?? '').toLowerCase() : 'expense';
-    const type: TransactionType = rawType === 'income' ? 'income' : 'expense';
     const rawCat = catIdx >= 0 ? (cols[catIdx] ?? '').trim() : 'Other';
-    const category: CategoryId = VALID_CATEGORIES.has(rawCat)
-      ? (rawCat as CategoryId)
-      : type === 'income'
-        ? 'Income'
-        : 'Other';
+    const category: CategoryId =
+      VALID_CATEGORIES.has(rawCat) && rawCat !== 'Income' ? (rawCat as CategoryId) : 'Other';
     const note = (noteIdx >= 0 ? cols[noteIdx] ?? '' : '').trim() || category;
     const rawMode = modeIdx >= 0 ? (cols[modeIdx] ?? '').trim() : '';
     const paymentMode = VALID_MODES.has(rawMode) ? (rawMode as PaymentMode) : undefined;
@@ -558,7 +553,7 @@ export function parseBackupOrCSV(raw: string, fallbackSettings: AppSettings): Ap
     transactions.push({
       id: `${makeId()}_${i}`,
       amount: rawAmount,
-      type,
+      type: 'expense',
       category,
       paymentMode,
       note: note.slice(0, 60),

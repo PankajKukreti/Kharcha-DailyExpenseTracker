@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Check,
-  CheckSquare,
+  CheckCheck,
   ChevronDown,
   ChevronUp,
   Keyboard,
@@ -12,7 +13,7 @@ import {
   Trash2,
   Undo2,
 } from 'lucide-react';
-import { CategoryId, getCategoryMeta } from './data/categories';
+import { CategoryId, getCategoryMeta, INTEREST_PRESETS } from './data/categories';
 import { formatMoney, getCurrencySpec } from './lib/currencies';
 import { triggerHaptic } from './lib/haptics';
 import {
@@ -63,22 +64,21 @@ import { SettingsModal } from './components/SettingsModal';
 import { VoiceConfirmSheet } from './components/VoiceConfirmSheet';
 import { VoiceDock, VoiceOrbState } from './components/VoiceDock';
 
-const FILTER_TABS: readonly string[] = [
-  'All',
-  'Today',
-  'This Week',
-  'Plans',
-  'Food',
-  'Health',
-  'Fun',
-  'Shopping',
-  'Transport',
-  'Groceries',
-  'Bills',
-  'Income',
+const CATEGORY_FILTER_ORDER: ReadonlyArray<{ tab: string; category: CategoryId }> = [
+  { tab: 'Plans', category: 'Subscriptions' },
+  { tab: 'Food', category: 'Food' },
+  { tab: 'Health', category: 'Health' },
+  { tab: 'Fun', category: 'Entertainment' },
+  { tab: 'Shopping', category: 'Shopping' },
+  { tab: 'Transport', category: 'Transport' },
+  { tab: 'Groceries', category: 'Groceries' },
+  { tab: 'Bills', category: 'Bills' },
+  { tab: 'Other', category: 'Other' },
 ] as const;
 
 const UNDO_WINDOW_MS = 5000;
+const PAGE_SIZE = 12;
+const HIGHLIGHT_DURATION_MS = 6000;
 
 function hasSpeakShortcutParam(): boolean {
   try {
@@ -124,6 +124,7 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const [visibleLimit, setVisibleLimit] = useState<number>(PAGE_SIZE);
 
   const [overrideOrbState, setOverrideOrbState] = useState<'idle' | 'processing' | 'success'>('idle');
   const [statusHint, setStatusHint] = useState<string | null>(null);
@@ -137,6 +138,11 @@ export default function App() {
   const highlightTimerRef = useRef<number | null>(null);
   const undoTimerRef = useRef<number | null>(null);
   const busyTimerRef = useRef<number | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressStartRef = useRef<{ x: number; y: number } | null>(null);
+  const longPressFiredRef = useRef(false);
+  const rowNodesRef = useRef<Record<string, HTMLButtonElement | null>>({});
+  const scrollTimerRef = useRef<number | null>(null);
   const personalizeBannerTimerRef = useRef<number | null>(null);
   const holdModeRef = useRef(false);
   const autoListenAttemptedRef = useRef(false);
@@ -197,6 +203,7 @@ export default function App() {
     setActiveFilter('All');
     setSearchQuery('');
     setSelectedMonth(getMonthPrefix());
+    setVisibleLimit(PAGE_SIZE);
     setHighlightedId(id);
     if (highlightTimerRef.current !== null) {
       window.clearTimeout(highlightTimerRef.current);
@@ -204,8 +211,26 @@ export default function App() {
     highlightTimerRef.current = window.setTimeout(() => {
       highlightTimerRef.current = null;
       setHighlightedId(null);
-    }, 2600);
+    }, HIGHLIGHT_DURATION_MS);
+
+    if (scrollTimerRef.current !== null) {
+      window.clearTimeout(scrollTimerRef.current);
+    }
+    scrollTimerRef.current = window.setTimeout(() => {
+      scrollTimerRef.current = null;
+      const node = rowNodesRef.current[id];
+      if (node) {
+        node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    }, 120);
   }, []);
+
+  // Reset pagination back to 12 whenever filter, search, or month changes
+  useEffect(() => {
+    setVisibleLimit(PAGE_SIZE);
+  }, [activeFilter, searchQuery, selectedMonth]);
 
   const queueDeletedEntries = useCallback((entries: Transaction[]) => {
     if (entries.length === 0) return;
@@ -501,6 +526,8 @@ export default function App() {
       if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
       if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current);
       if (busyTimerRef.current !== null) window.clearTimeout(busyTimerRef.current);
+      if (longPressTimerRef.current !== null) window.clearTimeout(longPressTimerRef.current);
+      if (scrollTimerRef.current !== null) window.clearTimeout(scrollTimerRef.current);
       if (personalizeBannerTimerRef.current !== null) {
         window.clearTimeout(personalizeBannerTimerRef.current);
       }
@@ -657,13 +684,36 @@ export default function App() {
     [currencySpec.symbol, state.settings.currency, voice.interimText]
   );
 
-  const detectedVoiceType: 'expense' | 'income' = useMemo(() => {
-    if (!voice.interimText.trim()) return 'expense';
-    return livePills.some((p) => p.kind === 'type' && p.label === 'Income') ||
-      livePills.some((p) => p.kind === 'category' && p.label === 'Income')
-      ? 'income'
-      : 'expense';
-  }, [livePills, voice.interimText]);
+  const detectedVoiceType: 'expense' = 'expense';
+
+  // Smart personalized filter tabs: always All / Today / This Week, plus ONLY categories the user picked or already has entries in
+  const visibleFilterTabs = useMemo(() => {
+    const allowedCategories = new Set<CategoryId>();
+    for (const preset of INTEREST_PRESETS) {
+      if (state.settings.selectedInterests.includes(preset.id)) {
+        allowedCategories.add(preset.category);
+      }
+    }
+    for (const tx of state.transactions) {
+      if (tx.category !== 'Income') {
+        allowedCategories.add(tx.category as CategoryId);
+      }
+    }
+    const tabs: string[] = ['All', 'Today', 'This Week'];
+    for (const item of CATEGORY_FILTER_ORDER) {
+      if (allowedCategories.has(item.category)) {
+        tabs.push(item.tab);
+      }
+    }
+    return tabs;
+  }, [state.settings.selectedInterests, state.transactions]);
+
+  // If user narrows Personalize (e.g. only Subscriptions) and old tab vanishes, snap cleanly back to All
+  useEffect(() => {
+    if (!visibleFilterTabs.includes(activeFilter)) {
+      setActiveFilter('All');
+    }
+  }, [activeFilter, visibleFilterTabs]);
 
   // Flat deduplicated list of user's personalized quick items so Personalize visibly pays off!
   const personalizedChips = useMemo(() => {
@@ -766,7 +816,57 @@ export default function App() {
   };
 
   const toggleSelectRow = (id: string) => {
-    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+    setSelectedIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+      if (next.length === 0) {
+        setSelectMode(false);
+      }
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    const visibleIds = filteredTransactions.map((t) => t.id);
+    if (visibleIds.length === 0) return;
+    const allSelected = visibleIds.every((id) => selectedIds.includes(id));
+    if (allSelected) {
+      setSelectedIds([]);
+      setSelectMode(false);
+    } else {
+      setSelectedIds(visibleIds);
+      setSelectMode(true);
+    }
+  };
+
+  const cancelRowLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    longPressStartRef.current = null;
+  };
+
+  const startRowLongPress = (id: string, clientX: number, clientY: number) => {
+    if (selectMode) return;
+    cancelRowLongPress();
+    longPressFiredRef.current = false;
+    longPressStartRef.current = { x: clientX, y: clientY };
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTimerRef.current = null;
+      longPressStartRef.current = null;
+      longPressFiredRef.current = true;
+      triggerHaptic(18);
+      setSelectMode(true);
+      setSelectedIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+    }, 480);
+  };
+
+  const moveRowLongPress = (clientX: number, clientY: number) => {
+    const start = longPressStartRef.current;
+    if (!start) return;
+    if (Math.hypot(clientX - start.x, clientY - start.y) > 10) {
+      cancelRowLongPress();
+    }
   };
 
   return (
@@ -780,11 +880,9 @@ export default function App() {
         className="animate-edge-wash pointer-events-none fixed inset-0 z-0 transition-all duration-700"
         style={{
           background:
-            (voice.isStarting || voice.isListening) && detectedVoiceType === 'income'
-              ? 'linear-gradient(to top, rgba(16,185,129,0.22) 0%, rgba(15,23,42,0.28) 32%, #080A0E 70%)'
-              : voice.isStarting || voice.isListening
-                ? 'linear-gradient(to top, var(--wash-live) 0%, rgba(15,23,42,0.28) 32%, #080A0E 70%)'
-                : 'linear-gradient(to top, var(--wash-accent) 0%, rgba(15,23,42,0.18) 26%, #080A0E 58%)',
+            voice.isStarting || voice.isListening
+              ? 'linear-gradient(to top, var(--wash-live) 0%, rgba(15,23,42,0.28) 32%, #080A0E 70%)'
+              : 'linear-gradient(to top, var(--wash-accent) 0%, rgba(15,23,42,0.18) 26%, #080A0E 58%)',
         }}
       />
 
@@ -801,26 +899,81 @@ export default function App() {
       )}
 
       <div className="relative z-10 mx-auto flex min-h-[100dvh] w-full max-w-5xl flex-col px-4 pb-[184px] pt-[max(14px,env(safe-area-inset-top))] sm:px-6 lg:pb-[168px]">
-        {/* Clean Minimal Top Bar: Kharcha brand (left) | Settings (right) */}
-        <header className="mb-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <img
-              src="/pwa-192x192.png"
-              alt=""
-              className="h-8 w-8 rounded-[10px] border border-white/[0.18] shadow-md"
-            />
-            <h1 className="text-[18px] font-semibold tracking-[-0.02em] text-white">Kharcha</h1>
-          </div>
+        {/* Clean Minimal Top Bar — swaps into WhatsApp-style contextual action bar while selecting */}
+        {selectMode ? (
+          <header className="animate-fade-in sticky top-[max(8px,env(safe-area-inset-top))] z-30 mb-4 flex min-h-[52px] items-center justify-between gap-2 rounded-2xl border border-white/[0.14] bg-[#161B26]/95 px-2.5 shadow-[0_10px_28px_rgba(0,0,0,0.5)] backdrop-blur-md">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectMode(false);
+                  setSelectedIds([]);
+                }}
+                aria-label="Cancel selection"
+                className="flex h-10 w-10 items-center justify-center rounded-full text-[#E2E8F0] transition-colors hover:bg-white/[0.1] active:scale-95"
+              >
+                <ArrowLeft className="h-5 w-5" />
+              </button>
+              <span className="min-w-[20px] text-[18px] font-semibold text-white tabular-nums">
+                {selectedIds.length}
+              </span>
+            </div>
 
-          <button
-            type="button"
-            onClick={() => setShowSettings(true)}
-            aria-label="Open settings"
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.1] bg-[#121620]/90 text-[#CBD5E1] transition-colors hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
-          >
-            <Settings className="h-[18px] w-[18px]" />
-          </button>
-        </header>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={toggleSelectAll}
+                aria-label={
+                  filteredTransactions.length > 0 &&
+                  filteredTransactions.every((t) => selectedIds.includes(t.id))
+                    ? 'Deselect all'
+                    : 'Select all'
+                }
+                title="Select all"
+                style={
+                  filteredTransactions.length > 0 &&
+                  filteredTransactions.every((t) => selectedIds.includes(t.id))
+                    ? { color: 'var(--accent-text)', backgroundColor: 'var(--accent-soft)' }
+                    : undefined
+                }
+                className="flex h-10 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium text-[#E2E8F0] transition-colors hover:bg-white/[0.1] active:scale-95"
+              >
+                <CheckCheck className="h-[18px] w-[18px]" />
+                <span>All</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={selectedIds.length === 0}
+                onClick={handleDeleteSelected}
+                aria-label={`Delete ${selectedIds.length} selected`}
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-[#DC2626]/18 text-[#FB7185] transition-colors hover:bg-[#DC2626] hover:text-white active:scale-95 disabled:opacity-35"
+              >
+                <Trash2 className="h-[18px] w-[18px]" />
+              </button>
+            </div>
+          </header>
+        ) : (
+          <header className="mb-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <img
+                src="/pwa-192x192.png"
+                alt=""
+                className="h-8 w-8 rounded-[10px] border border-white/[0.18] shadow-md"
+              />
+              <h1 className="text-[18px] font-semibold tracking-[-0.02em] text-white">Kharcha</h1>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowSettings(true)}
+              aria-label="Open settings"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.1] bg-[#121620]/90 text-[#CBD5E1] transition-colors hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+            >
+              <Settings className="h-[18px] w-[18px]" />
+            </button>
+          </header>
+        )}
 
         {/* Responsive Content Grid */}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)] lg:items-start lg:gap-8">
@@ -872,11 +1025,14 @@ export default function App() {
                   monthPrefix={selectedMonth}
                   isCurrentMonth={stats.isCurrentMonth}
                   onShiftMonth={handleShiftMonth}
+                  onJumpToCurrentMonth={() => {
+                    setSelectedMonth(currentMonth);
+                    setActiveFilter('All');
+                  }}
                   spentToday={stats.spentToday}
                   spentThisMonth={stats.spentThisMonth}
                   monthlyBudget={state.settings.monthlyBudget}
                   remainingBalance={stats.remainingBalance}
-                  incomeThisMonth={stats.incomeThisMonth}
                 />
 
                 <CategoryBar
@@ -930,88 +1086,67 @@ export default function App() {
               )}
             </div>
 
-            {/* Filter pills + Select mode toggle */}
-            <div className="flex items-center gap-2">
-              <div
-                ref={filterStripRef}
-                role="tablist"
-                aria-label="Filter transactions"
-                onWheel={handleFilterWheel}
-                onPointerDown={(e) => {
-                  const el = filterStripRef.current;
-                  if (!el) return;
-                  filterDragRef.current = {
-                    down: true,
-                    startX: e.clientX,
-                    scrollLeft: el.scrollLeft,
-                    moved: false,
-                  };
-                }}
-                onPointerMove={(e) => {
-                  const el = filterStripRef.current;
-                  if (!el || !filterDragRef.current.down) return;
-                  const dx = e.clientX - filterDragRef.current.startX;
-                  if (Math.abs(dx) > 5) {
-                    filterDragRef.current.moved = true;
-                    el.scrollLeft = filterDragRef.current.scrollLeft - dx;
-                  }
-                }}
-                onPointerUp={() => {
-                  filterDragRef.current.down = false;
-                }}
-                onPointerCancel={() => {
-                  filterDragRef.current.down = false;
-                }}
-                className="no-scrollbar flex min-w-0 flex-1 touch-pan-x overscroll-x-contain items-center gap-1.5 overflow-x-auto pb-0.5 [-webkit-overflow-scrolling:touch]"
-              >
-                {FILTER_TABS.map((tab) => {
-                  const active = activeFilter === tab;
-                  const display =
-                    tab === 'Entertainment'
-                      ? 'Fun'
-                      : tab === 'Subscriptions'
-                        ? 'Plans'
-                        : tab;
-                  return (
-                    <button
-                      key={tab}
-                      role="tab"
-                      type="button"
-                      aria-selected={active}
-                      onClick={() => {
-                        if (filterDragRef.current.moved) return;
-                        setActiveFilter(tab);
-                      }}
-                      className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-full px-3.5 text-[13px] font-medium transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
-                        active
-                          ? 'bg-white text-[#0F172A]'
-                          : 'bg-white/[0.06] text-[#94A3B8] hover:bg-white/[0.11] hover:text-white'
-                      }`}
-                    >
-                      {display}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {filteredTransactions.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectMode((v) => !v);
-                    setSelectedIds([]);
-                  }}
-                  aria-pressed={selectMode}
-                  className={`inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium transition-colors ${
-                    selectMode
-                      ? 'bg-white text-[#0F172A]'
-                      : 'bg-white/[0.06] text-[#CBD5E1] hover:bg-white/[0.12]'
-                  }`}
-                >
-                  <CheckSquare className="h-3.5 w-3.5" />
-                  <span>{selectMode ? 'Done' : 'Select'}</span>
-                </button>
-              )}
+            {/* Filter pills (full width — no crowded Select pill clipping Plans) */}
+            <div
+              ref={filterStripRef}
+              role="tablist"
+              aria-label="Filter transactions"
+              onWheel={handleFilterWheel}
+              onPointerDown={(e) => {
+                const el = filterStripRef.current;
+                if (!el) return;
+                filterDragRef.current = {
+                  down: true,
+                  startX: e.clientX,
+                  scrollLeft: el.scrollLeft,
+                  moved: false,
+                };
+              }}
+              onPointerMove={(e) => {
+                const el = filterStripRef.current;
+                if (!el || !filterDragRef.current.down) return;
+                const dx = e.clientX - filterDragRef.current.startX;
+                if (Math.abs(dx) > 5) {
+                  filterDragRef.current.moved = true;
+                  el.scrollLeft = filterDragRef.current.scrollLeft - dx;
+                }
+              }}
+              onPointerUp={() => {
+                filterDragRef.current.down = false;
+              }}
+              onPointerCancel={() => {
+                filterDragRef.current.down = false;
+              }}
+              className="no-scrollbar flex w-full min-w-0 touch-pan-x overscroll-x-contain items-center gap-1.5 overflow-x-auto pb-0.5 [-webkit-overflow-scrolling:touch]"
+            >
+              {visibleFilterTabs.map((tab) => {
+                const active = activeFilter === tab;
+                const display =
+                  tab === 'Entertainment'
+                    ? 'Fun'
+                    : tab === 'Subscriptions'
+                      ? 'Plans'
+                      : tab;
+                return (
+                  <button
+                    key={tab}
+                    role="tab"
+                    type="button"
+                    aria-selected={active}
+                    onClick={() => {
+                      if (filterDragRef.current.moved) return;
+                      setActiveFilter(tab);
+                    }}
+                    className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-full px-3.5 text-[13px] font-medium transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
+                      active
+                        ? 'bg-white text-[#0F172A]'
+                        : 'bg-white/[0.06] text-[#94A3B8] hover:bg-white/[0.11] hover:text-white'
+                    }`}
+                  >
+                    {display}
+                  </button>
+                );
+              })}
             </div>
 
             {/* Visible payoff card right after Personalize (or when user has chosen presets) */}
@@ -1099,147 +1234,210 @@ export default function App() {
                 </div>
               ) : filteredTransactions.length === 0 ? (
                 <div className="px-4 py-10 text-center">
-                  <p className="text-[15px] font-medium text-[#CBD5E1]">No matching entries</p>
-                  <p className="mt-1 text-[13px] text-[#64748B]">
-                    Try another word or switch back to <strong className="text-[#E2E8F0]">All</strong>.
+                  <p className="text-[15px] font-medium text-[#CBD5E1]">
+                    {stats.isCurrentMonth
+                      ? 'No matching entries'
+                      : `No entries in ${formatMonthLabel(selectedMonth)}`}
                   </p>
+                  <p className="mt-1 text-[13px] text-[#64748B]">
+                    {stats.isCurrentMonth ? (
+                      <>
+                        Try another word or switch back to <strong className="text-[#E2E8F0]">All</strong>.
+                      </>
+                    ) : (
+                      'Jump straight back to this month to see your latest entries.'
+                    )}
+                  </p>
+                  {!stats.isCurrentMonth && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedMonth(currentMonth);
+                        setActiveFilter('All');
+                      }}
+                      style={{ backgroundColor: 'var(--accent)' }}
+                      className="mt-4 inline-flex min-h-[40px] items-center justify-center rounded-full px-5 text-[13px] font-semibold text-white transition-opacity hover:opacity-90 active:scale-95"
+                    >
+                      Back to this month
+                    </button>
+                  )}
                 </div>
               ) : (
-                filteredTransactions.map((tx) => {
+                filteredTransactions.slice(0, visibleLimit).map((tx, idx, list) => {
                   const meta = getCategoryMeta(tx.category as CategoryId);
                   const isIncome = tx.type === 'income';
                   const isHighlighted = highlightedId === tx.id;
                   const isChecked = selectedIds.includes(tx.id);
+                  const showEarlierDivider =
+                    stats.isCurrentMonth &&
+                    activeFilter === 'All' &&
+                    !searchQuery.trim() &&
+                    idx > 0 &&
+                    isWithinLast7Days(list[idx - 1].date) &&
+                    !isWithinLast7Days(tx.date);
+
                   return (
-                    <button
-                      key={tx.id}
-                      type="button"
-                      onClick={() => {
-                        if (selectMode) {
-                          toggleSelectRow(tx.id);
-                        } else {
-                          setManualDraft(tx);
-                        }
-                      }}
-                      className={`flex min-h-[66px] w-full items-center gap-3 rounded-2xl px-2.5 py-2.5 text-left transition-colors hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
-                        isHighlighted ? 'animate-entry-highlight' : ''
-                      } ${isChecked ? 'bg-white/[0.07]' : ''}`}
-                    >
-                      {selectMode && (
-                        <span
+                    <Fragment key={tx.id}>
+                      {showEarlierDivider && (
+                        <div
                           aria-hidden="true"
-                          style={
-                            isChecked
-                              ? { backgroundColor: 'var(--accent)', borderColor: 'var(--accent)' }
-                              : undefined
-                          }
-                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
-                            isChecked ? 'text-white' : 'border-white/30 bg-transparent'
-                          }`}
+                          className="px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#64748B]"
                         >
-                          {isChecked && <Check className="h-3.5 w-3.5 stroke-[3]" />}
-                        </span>
-                      )}
-
-                      <div
-                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-[20px]"
-                        style={{ backgroundColor: meta.bgTint }}
-                        aria-hidden="true"
-                      >
-                        {meta.emoji}
-                      </div>
-
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-[14.5px] font-semibold text-[#F1F5F9]">
-                          {tx.note}
-                        </p>
-                        <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-[#94A3B8]">
-                          <span className="truncate">{meta.label}</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="whitespace-nowrap">{formatReadableDate(tx.date)}</span>
-                          {tx.paymentMode && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="whitespace-nowrap">{tx.paymentMode}</span>
-                            </>
-                          )}
+                          Earlier
                         </div>
-                      </div>
+                      )}
+                      <button
+                        ref={(el) => {
+                          rowNodesRef.current[tx.id] = el;
+                        }}
+                        type="button"
+                        aria-pressed={selectMode ? isChecked : undefined}
+                        onPointerDown={(e) => {
+                          if (e.button === 0 || e.pointerType !== 'mouse') {
+                            startRowLongPress(tx.id, e.clientX, e.clientY);
+                          }
+                        }}
+                        onPointerMove={(e) => moveRowLongPress(e.clientX, e.clientY)}
+                        onPointerUp={cancelRowLongPress}
+                        onPointerCancel={cancelRowLongPress}
+                        onPointerLeave={cancelRowLongPress}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                        }}
+                        onClick={() => {
+                          if (longPressFiredRef.current) {
+                            longPressFiredRef.current = false;
+                            return;
+                          }
+                          if (selectMode) {
+                            toggleSelectRow(tx.id);
+                          } else {
+                            setManualDraft(tx);
+                          }
+                        }}
+                        style={
+                          isChecked
+                            ? {
+                                backgroundColor: 'var(--accent-soft)',
+                                boxShadow: 'inset 0 0 0 1px var(--accent-ring)',
+                              }
+                            : undefined
+                        }
+                        className={`flex min-h-[66px] w-full select-none items-center gap-3 rounded-2xl px-2.5 py-2.5 text-left transition-colors hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
+                          isHighlighted ? 'animate-entry-highlight' : ''
+                        }`}
+                      >
+                        {selectMode && (
+                          <span
+                            aria-hidden="true"
+                            style={
+                              isChecked
+                                ? { backgroundColor: 'var(--accent)', borderColor: 'var(--accent)' }
+                                : undefined
+                            }
+                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                              isChecked ? 'text-white' : 'border-white/30 bg-transparent'
+                            }`}
+                          >
+                            {isChecked && <Check className="h-3.5 w-3.5 stroke-[3]" />}
+                          </span>
+                        )}
 
-                      <div className="shrink-0 text-right">
-                        <p
-                          className={`text-[15px] font-semibold tabular-nums ${
-                            isIncome ? 'text-[#34D399]' : 'text-[#F8FAFC]'
-                          }`}
+                        <div
+                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-[20px]"
+                          style={{ backgroundColor: meta.bgTint }}
+                          aria-hidden="true"
                         >
-                          {formatMoney(tx.amount, state.settings.currency, {
-                            compact: true,
-                            signed: isIncome,
-                          })}
-                        </p>
-                      </div>
-                    </button>
+                          {meta.emoji}
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <p className="truncate text-[14.5px] font-semibold text-[#F1F5F9]">
+                              {tx.note}
+                            </p>
+                            {isHighlighted && (
+                              <span
+                                style={{
+                                  backgroundColor: 'var(--accent-soft)',
+                                  color: 'var(--accent-text)',
+                                }}
+                                className="shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10.5px] font-semibold"
+                              >
+                                Just added
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-[#94A3B8]">
+                            <span className="shrink-0">{meta.label}</span>
+                            <span aria-hidden="true" className="shrink-0">·</span>
+                            <span className="shrink-0 whitespace-nowrap">{formatReadableDate(tx.date)}</span>
+                            {tx.paymentMode && (
+                              <>
+                                <span aria-hidden="true" className="shrink-0">·</span>
+                                <span className="min-w-0 truncate">
+                                  {tx.paymentMode === 'UPI/Online' ? 'UPI' : tx.paymentMode}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="shrink-0 text-right">
+                          <p className="text-[15px] font-semibold text-[#F8FAFC] tabular-nums">
+                            {formatMoney(Math.abs(tx.amount), state.settings.currency, {
+                              compact: true,
+                            })}
+                          </p>
+                        </div>
+                      </button>
+                    </Fragment>
                   );
                 })
               )}
             </section>
+
+            {/* Clean pagination button — only shown when more than visibleLimit entries exist */}
+            {filteredTransactions.length > visibleLimit && (
+              <div className="flex justify-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => setVisibleLimit((n) => n + PAGE_SIZE)}
+                  className="min-h-[42px] rounded-full border border-white/[0.1] bg-white/[0.06] px-5 text-[13px] font-medium text-[#E2E8F0] transition-colors hover:bg-white/[0.12] active:scale-95"
+                >
+                  Show {Math.min(PAGE_SIZE, filteredTransactions.length - visibleLimit)} more
+                  <span className="ml-1.5 text-[#64748B]">
+                    ({filteredTransactions.length - visibleLimit} left)
+                  </span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>
 
-      {/* Pinned non-flickering stacked Undo toast OR Multi-select delete bar (list never jumps!) */}
-      {(selectMode || deletedStack.length > 0) && (
+      {/* Pinned non-flickering 5-second stacked Undo toast (list never jumps!) */}
+      {deletedStack.length > 0 && (
         <div className="pointer-events-none fixed inset-x-0 bottom-[148px] z-40 flex justify-center px-4">
-          {selectMode ? (
-            <div className="animate-toast-in pointer-events-auto flex w-full max-w-[380px] items-center justify-between gap-2 rounded-2xl border border-white/[0.14] bg-[#161B26]/95 px-4 py-2.5 shadow-2xl backdrop-blur-md">
-              <span className="text-[13px] font-medium text-[#E2E8F0]">
-                {selectedIds.length === 0
-                  ? 'Tap entries to select'
-                  : `${selectedIds.length} selected`}
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectMode(false);
-                    setSelectedIds([]);
-                  }}
-                  className="min-h-[36px] rounded-full bg-white/[0.08] px-3 text-[12.5px] font-medium text-[#CBD5E1] hover:bg-white/[0.14]"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={selectedIds.length === 0}
-                  onClick={handleDeleteSelected}
-                  className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-[#DC2626] px-3.5 text-[12.5px] font-semibold text-white transition-opacity hover:bg-[#B91C1C] disabled:opacity-40"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>Delete{selectedIds.length > 0 ? ` (${selectedIds.length})` : ''}</span>
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div
-              role="status"
-              className="animate-toast-in pointer-events-auto flex w-full max-w-[360px] items-center justify-between gap-3 rounded-2xl border border-white/[0.14] bg-[#161B26]/95 px-4 py-2.5 shadow-2xl backdrop-blur-md"
+          <div
+            role="status"
+            className="animate-toast-in pointer-events-auto flex w-full max-w-[360px] items-center justify-between gap-3 rounded-2xl border border-white/[0.14] bg-[#161B26]/95 px-4 py-2.5 shadow-2xl backdrop-blur-md"
+          >
+            <span className="truncate text-[13px] text-[#E2E8F0]">
+              {deletedStack.length === 1
+                ? `Deleted ${deletedStack[0].note}`
+                : `Deleted ${deletedStack.length} entries`}
+            </span>
+            <button
+              type="button"
+              onClick={handleUndoDelete}
+              style={{ color: 'var(--accent-text)' }}
+              className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-full bg-white/[0.1] px-3 text-[12.5px] font-semibold hover:bg-white/[0.16]"
             >
-              <span className="truncate text-[13px] text-[#E2E8F0]">
-                {deletedStack.length === 1
-                  ? `Deleted ${deletedStack[0].note}`
-                  : `Deleted ${deletedStack.length} entries`}
-              </span>
-              <button
-                type="button"
-                onClick={handleUndoDelete}
-                style={{ color: 'var(--accent-text)' }}
-                className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-full bg-white/[0.1] px-3 text-[12.5px] font-semibold hover:bg-white/[0.16]"
-              >
-                <Undo2 className="h-3.5 w-3.5" />
-                <span>Undo</span>
-              </button>
-            </div>
-          )}
+              <Undo2 className="h-3.5 w-3.5" />
+              <span>Undo</span>
+            </button>
+          </div>
         </div>
       )}
 

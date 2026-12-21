@@ -1,6 +1,5 @@
 import { useRef, useState } from 'react';
 import {
-  CheckCircle2,
   ChevronDown,
   Download,
   FileSpreadsheet,
@@ -275,37 +274,32 @@ export function SettingsModal({
             </button>
           </div>
 
-          {/* App Install Status */}
-          <div className="space-y-2 border-t border-white/[0.07] pt-4">
-            <p className="text-[12px] font-medium text-[#94A3B8]">Phone app</p>
-            {installStatus.isInstalled ? (
-              <div className="flex items-start gap-2.5 rounded-2xl bg-[#10B981]/10 px-4 py-3 text-[12.5px] leading-relaxed text-[#A7F3D0]">
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#34D399]" />
-                <span>
-                  Installed on this device. To uninstall, long-press the Kharcha icon on your home screen.
-                </span>
-              </div>
-            ) : installStatus.canPrompt ? (
-              <button
-                type="button"
-                onClick={onInstallApp}
-                className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl text-[13.5px] font-semibold text-white transition-opacity hover:opacity-90"
-                style={{ backgroundColor: 'var(--accent)' }}
-              >
-                <Download className="h-4 w-4" />
-                <span>Install Kharcha</span>
-              </button>
-            ) : (
-              <div className="flex items-start gap-2.5 rounded-2xl bg-white/[0.04] px-4 py-3 text-[12.5px] leading-relaxed text-[#CBD5E1]">
-                <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-[#94A3B8]" />
-                <span>
-                  {installStatus.isIOS
-                    ? 'Tap Share in Safari → Add to Home Screen.'
-                    : 'Open your browser menu (⋮) → Install app / Add to Home screen. Note: Incognito hides automatic install prompts.'}
-                </span>
-              </div>
-            )}
-          </div>
+          {/* App Install Status — hidden completely once already installed */}
+          {!installStatus.isInstalled && (
+            <div className="space-y-2 border-t border-white/[0.07] pt-4">
+              <p className="text-[12px] font-medium text-[#94A3B8]">Phone app</p>
+              {installStatus.canPrompt ? (
+                <button
+                  type="button"
+                  onClick={onInstallApp}
+                  className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl text-[13.5px] font-semibold text-white transition-opacity hover:opacity-90"
+                  style={{ backgroundColor: 'var(--accent)' }}
+                >
+                  <Download className="h-4 w-4" />
+                  <span>Install Kharcha</span>
+                </button>
+              ) : (
+                <div className="flex items-start gap-2.5 rounded-2xl bg-white/[0.04] px-4 py-3 text-[12.5px] leading-relaxed text-[#CBD5E1]">
+                  <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-[#94A3B8]" />
+                  <span>
+                    {installStatus.isIOS
+                      ? 'Tap Share in Safari → Add to Home Screen.'
+                      : 'Open your browser menu (⋮) → Install app / Add to Home screen. Note: Incognito hides automatic install prompts.'}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Danger Zone */}
           <div className="space-y-2 border-t border-[#DC2626]/25 pt-4">

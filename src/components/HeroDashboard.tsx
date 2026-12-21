@@ -7,11 +7,11 @@ interface HeroDashboardProps {
   monthPrefix: string;
   isCurrentMonth: boolean;
   onShiftMonth: (delta: number) => void;
+  onJumpToCurrentMonth: () => void;
   spentToday: number;
   spentThisMonth: number;
   monthlyBudget: number;
   remainingBalance: number;
-  incomeThisMonth: number;
 }
 
 export function HeroDashboard({
@@ -19,11 +19,11 @@ export function HeroDashboard({
   monthPrefix,
   isCurrentMonth,
   onShiftMonth,
+  onJumpToCurrentMonth,
   spentToday,
   spentThisMonth,
   monthlyBudget,
   remainingBalance,
-  incomeThisMonth,
 }: HeroDashboardProps) {
   const hasBudget = monthlyBudget > 0;
   const spentRatio = hasBudget ? Math.min(1, spentThisMonth / monthlyBudget) : 0;
@@ -63,6 +63,19 @@ export function HeroDashboard({
           </button>
         </div>
       </div>
+
+      {!isCurrentMonth && (
+        <div className="mt-2 flex justify-end">
+          <button
+            type="button"
+            onClick={onJumpToCurrentMonth}
+            style={{ color: 'var(--accent-text)', backgroundColor: 'var(--accent-soft)' }}
+            className="min-h-[28px] rounded-full px-3 text-[11.5px] font-semibold transition-opacity hover:opacity-90 active:scale-95"
+          >
+            Back to this month
+          </button>
+        </div>
+      )}
 
       {/* Primary Hero Figure: Spent */}
       <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
@@ -108,45 +121,38 @@ export function HeroDashboard({
         </div>
       )}
 
-      {/* Clean Secondary Figures */}
-      <div
-        className={`mt-4 grid gap-2 border-t border-white/[0.07] pt-3.5 ${
-          hasBudget || incomeThisMonth > 0 ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-1'
-        }`}
-      >
-        {isCurrentMonth && (
-          <div className="min-w-0">
-            <p className="truncate text-[12px] text-[#94A3B8]">Today</p>
-            <p className="mt-0.5 truncate text-[16px] font-semibold text-[#F1F5F9] tabular-nums">
-              {formatMoney(spentToday, currency, { compact: true })}
-            </p>
-          </div>
-        )}
+      {/* Clean Secondary Figures (100% expense-only) */}
+      {(isCurrentMonth || hasBudget) && (
+        <div
+          className={`mt-4 grid gap-2 border-t border-white/[0.07] pt-3.5 ${
+            isCurrentMonth && hasBudget ? 'grid-cols-2' : 'grid-cols-1'
+          }`}
+        >
+          {isCurrentMonth && (
+            <div className="min-w-0">
+              <p className="truncate text-[12px] text-[#94A3B8]">Today</p>
+              <p className="mt-0.5 truncate text-[16px] font-semibold text-[#F1F5F9] tabular-nums">
+                {formatMoney(spentToday, currency, { compact: true })}
+              </p>
+            </div>
+          )}
 
-        {hasBudget && (
-          <div className="min-w-0">
-            <p className="truncate text-[12px] text-[#94A3B8]">
-              {isOverBudget ? 'Over budget' : 'Budget left'}
-            </p>
-            <p
-              className={`mt-0.5 truncate text-[16px] font-semibold tabular-nums ${
-                isOverBudget ? 'text-[#FB7185]' : 'text-[#FDBA74]'
-              }`}
-            >
-              {formatMoney(Math.abs(remainingBalance), currency, { compact: true })}
-            </p>
-          </div>
-        )}
-
-        {incomeThisMonth > 0 && (
-          <div className="min-w-0">
-            <p className="truncate text-[12px] text-[#94A3B8]">Income</p>
-            <p className="mt-0.5 truncate text-[16px] font-semibold text-[#34D399] tabular-nums">
-              {formatMoney(incomeThisMonth, currency, { compact: true })}
-            </p>
-          </div>
-        )}
-      </div>
+          {hasBudget && (
+            <div className="min-w-0">
+              <p className="truncate text-[12px] text-[#94A3B8]">
+                {isOverBudget ? 'Over budget' : 'Budget left'}
+              </p>
+              <p
+                className={`mt-0.5 truncate text-[16px] font-semibold tabular-nums ${
+                  isOverBudget ? 'text-[#FB7185]' : 'text-[#FDBA74]'
+                }`}
+              >
+                {formatMoney(Math.abs(remainingBalance), currency, { compact: true })}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }

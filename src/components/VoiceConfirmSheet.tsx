@@ -7,7 +7,7 @@ import {
   PAYMENT_MODES,
   PaymentMode,
 } from '../data/categories';
-import { formatMoney } from '../lib/currencies';
+import { formatMoney, getCurrencySpec } from '../lib/currencies';
 import { formatReadableDate, ParsedTransaction } from '../lib/parser';
 
 interface VoiceConfirmSheetProps {
@@ -33,15 +33,24 @@ export function VoiceConfirmSheet({
   onEditFull,
   onCancel,
 }: VoiceConfirmSheetProps) {
+  const spec = getCurrencySpec(currency);
   const hasTypoWarning = typeof typicalAmount === 'number' && typicalAmount > 0;
   const hasExtraNotice = Boolean(parsed.hadExtraDetails);
   const [draft, setDraft] = useState<ParsedTransaction>(parsed);
   const [paused, setPaused] = useState(hasTypoWarning || hasExtraNotice || queueTotal > 1);
   const [keptSpokenAlias, setKeptSpokenAlias] = useState(false);
+  const [editingField, setEditingField] = useState<'amount' | 'note' | null>(null);
+  const [amountInput, setAmountInput] = useState(String(parsed.amount));
+  const [noteInput, setNoteInput] = useState(parsed.note);
   const timerRef = useRef<number | null>(null);
+  const amountInputRef = useRef<HTMLInputElement | null>(null);
+  const noteInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setDraft(parsed);
+    setAmountInput(String(parsed.amount));
+    setNoteInput(parsed.note);
+    setEditingField(null);
     setKeptSpokenAlias(false);
     setPaused(
       Boolean(typicalAmount && typicalAmount > 0) ||
@@ -49,6 +58,22 @@ export function VoiceConfirmSheet({
         queueTotal > 1
     );
   }, [parsed, queueTotal, typicalAmount]);
+
+  useEffect(() => {
+    if (editingField === 'amount') {
+      const el = amountInputRef.current;
+      if (el) {
+        el.focus();
+        el.select();
+      }
+    } else if (editingField === 'note') {
+      const el = noteInputRef.current;
+      if (el) {
+        el.focus();
+        el.select();
+      }
+    }
+  }, [editingField]);
 
   useEffect(() => {
     if (paused) {
@@ -72,16 +97,41 @@ export function VoiceConfirmSheet({
     };
   }, [paused, draft, onConfirm]);
 
-  const meta = getCategoryMeta(draft.category);
-  const isIncome = draft.type === 'income';
+  const meta = getCategoryMeta(draft.category === 'Income' ? 'Other' : draft.category);
 
-  const pauseAndCycleType = () => {
-    setPaused(true);
-    setDraft((prev) => ({
-      ...prev,
-      type: prev.type === 'income' ? 'expense' : 'income',
-      category: prev.type === 'income' ? 'Other' : 'Income',
-    }));
+  const commitInlineAmount = (raw: string): ParsedTransaction => {
+    const cleaned = Number(raw);
+    if (Number.isFinite(cleaned) && cleaned > 0) {
+      const next = { ...draft, amount: cleaned };
+      setDraft(next);
+      setAmountInput(String(cleaned));
+      return next;
+    }
+    setAmountInput(String(draft.amount));
+    return draft;
+  };
+
+  const commitInlineNote = (raw: string): ParsedTransaction => {
+    const cleaned = raw.trim().slice(0, 60);
+    if (cleaned) {
+      const next = { ...draft, note: cleaned };
+      setDraft(next);
+      setNoteInput(cleaned);
+      return next;
+    }
+    setNoteInput(draft.note);
+    return draft;
+  };
+
+  const handleSave = () => {
+    let finalEntry = draft;
+    if (editingField === 'amount') {
+      finalEntry = commitInlineAmount(amountInput);
+    } else if (editingField === 'note') {
+      finalEntry = commitInlineNote(noteInput);
+    }
+    setEditingField(null);
+    onConfirm(finalEntry);
   };
 
   const pauseAndCycleMode = () => {
@@ -91,9 +141,7 @@ export function VoiceConfirmSheet({
     setDraft((prev) => ({ ...prev, paymentMode: next }));
   };
 
-  const quickCategories: readonly CategoryId[] = isIncome
-    ? ['Income', 'Other']
-    : EXPENSE_CATEGORY_ORDER;
+  const quickCategories: readonly CategoryId[] = EXPENSE_CATEGORY_ORDER;
 
   return (
     <div
@@ -111,7 +159,7 @@ export function VoiceConfirmSheet({
         <div className="h-1 w-full bg-white/[0.08]">
           <div
             key={`${parsed.rawText}-${queueIndex}-${paused ? 'paused' : 'run'}`}
-            style={{ backgroundColor: isIncome ? '#10B981' : 'var(--accent-bright)' }}
+            style={{ backgroundColor: 'var(--accent-bright)' }}
             className={`h-full ${paused ? 'w-full opacity-40' : 'animate-countdown-shrink'}`}
           />
         </div>
@@ -142,9 +190,11 @@ export function VoiceConfirmSheet({
                 onClick={() => {
                   setPaused(true);
                   setKeptSpokenAlias(true);
+                  const nextNote = draft.aliasMatch?.spoken ?? draft.note;
+                  setNoteInput(nextNote);
                   setDraft((prev) => ({
                     ...prev,
-                    note: prev.aliasMatch?.spoken ?? prev.note,
+                    note: nextNote,
                   }));
                 }}
                 className="shrink-0 font-semibold text-white underline-offset-2 hover:underline"
@@ -154,36 +204,117 @@ export function VoiceConfirmSheet({
             </div>
           )}
 
-          {!isIncome && draft.category === 'Other' && (
+          {draft.category === 'Other' && (
             <p className="mb-2.5 text-[12px] text-[#94A3B8]">
               Tap <strong className="text-white">✨ Other</strong> below if you&apos;d like to pick a category.
             </p>
           )}
 
           <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="text-[12px] font-medium text-[#94A3B8]">
                 {queueTotal > 1 ? `Entry ${queueIndex + 1} of ${queueTotal} · ` : ''}
                 {paused
                   ? hasTypoWarning
                     ? 'Double-check · tap Save or Edit'
-                    : 'Tap Save when ready'
-                  : 'Saving automatically in 3s…'}
+                    : editingField
+                      ? 'Press Done or Save'
+                      : 'Tap amount or name to edit'
+                  : 'Saving in 3s · tap amount to edit'}
               </p>
-              <div className="mt-1 flex items-baseline gap-2">
-                <span
-                  className={`text-[32px] font-bold leading-none tracking-[-0.03em] tabular-nums ${
-                    isIncome ? 'text-[#34D399]' : 'text-white'
-                  }`}
-                >
-                  {formatMoney(draft.amount, currency, {
-                    compact: true,
-                    signed: isIncome,
-                  })}
-                </span>
-                <span className="truncate text-[15px] font-medium text-[#CBD5E1]">
-                  {draft.note}
-                </span>
+
+              {/* Inline tap-to-edit amount & note */}
+              <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                {editingField === 'amount' ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      handleSave();
+                    }}
+                    className="inline-flex items-center rounded-xl border border-[var(--accent-bright)] bg-[#0B0E15] px-2.5 py-1"
+                  >
+                    <span className="mr-1 text-[20px] font-semibold text-[#94A3B8]">
+                      {spec.symbol}
+                    </span>
+                    <input
+                      ref={amountInputRef}
+                      type="text"
+                      inputMode="decimal"
+                      enterKeyHint="done"
+                      aria-label="Edit amount"
+                      value={amountInput}
+                      onChange={(e) => {
+                        const cleaned = e.target.value.replace(/[^0-9.]/g, '');
+                        setAmountInput(cleaned);
+                        const num = Number(cleaned);
+                        if (Number.isFinite(num) && num > 0) {
+                          setDraft((prev) => ({ ...prev, amount: num }));
+                        }
+                      }}
+                      onBlur={() => {
+                        commitInlineAmount(amountInput);
+                        setEditingField(null);
+                      }}
+                      className="w-[104px] bg-transparent text-[26px] font-bold leading-none text-white tabular-nums focus:outline-none"
+                    />
+                  </form>
+                ) : (
+                  <button
+                    type="button"
+                    aria-label="Tap to edit amount"
+                    onClick={() => {
+                      setPaused(true);
+                      setAmountInput(String(draft.amount));
+                      setEditingField('amount');
+                    }}
+                    className="rounded-lg border-b border-dashed border-white/25 pb-0.5 text-[32px] font-bold leading-none tracking-[-0.03em] text-white tabular-nums transition-colors hover:border-white/60"
+                  >
+                    {formatMoney(Math.abs(draft.amount), currency, {
+                      compact: true,
+                    })}
+                  </button>
+                )}
+
+                {editingField === 'note' ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      commitInlineNote(noteInput);
+                      setEditingField(null);
+                    }}
+                    className="min-w-0 flex-1"
+                  >
+                    <input
+                      ref={noteInputRef}
+                      type="text"
+                      maxLength={60}
+                      enterKeyHint="done"
+                      aria-label="Edit item name"
+                      value={noteInput}
+                      onChange={(e) => {
+                        setNoteInput(e.target.value);
+                      }}
+                      onBlur={() => {
+                        commitInlineNote(noteInput);
+                        setEditingField(null);
+                      }}
+                      className="w-full rounded-xl border border-[var(--accent-bright)] bg-[#0B0E15] px-2.5 py-1.5 text-[15px] font-medium text-white focus:outline-none"
+                    />
+                  </form>
+                ) : (
+                  <button
+                    type="button"
+                    aria-label="Tap to edit item name"
+                    onClick={() => {
+                      setPaused(true);
+                      setNoteInput(draft.note);
+                      setEditingField('note');
+                    }}
+                    className="min-w-0 truncate rounded-lg border-b border-dashed border-white/20 pb-0.5 text-[15px] font-medium text-[#CBD5E1] transition-colors hover:border-white/50 hover:text-white"
+                  >
+                    {draft.note}
+                  </button>
+                )}
               </div>
             </div>
 
@@ -197,20 +328,8 @@ export function VoiceConfirmSheet({
             </button>
           </div>
 
-          {/* Large tap target adjustment controls */}
+          {/* Large tap target adjustment controls (100% expense-only) */}
           <div className="mt-4 flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={pauseAndCycleType}
-              className={`min-h-[40px] rounded-full px-3.5 text-[13px] font-semibold transition-colors ${
-                isIncome
-                  ? 'bg-[#10B981]/20 text-[#6EE7B7] ring-1 ring-[#34D399]/40'
-                  : 'bg-[#F97316]/20 text-[#FDBA74] ring-1 ring-[#FB923C]/40'
-              }`}
-            >
-              {isIncome ? 'Income' : 'Expense'}
-            </button>
-
             <button
               type="button"
               onClick={() => {
@@ -242,8 +361,8 @@ export function VoiceConfirmSheet({
           <div className="mt-5 grid grid-cols-[1fr_auto_auto] gap-2.5">
             <button
               type="button"
-              onClick={() => onConfirm(draft)}
-              style={{ backgroundColor: isIncome ? '#059669' : 'var(--accent)' }}
+              onClick={handleSave}
+              style={{ backgroundColor: 'var(--accent)' }}
               className="flex min-h-[50px] items-center justify-center gap-2 rounded-2xl px-4 text-[15px] font-semibold text-white transition-opacity hover:opacity-90"
             >
               <Check className="h-4.5 w-4.5 stroke-[2.5]" />
@@ -254,7 +373,8 @@ export function VoiceConfirmSheet({
               type="button"
               onClick={() => {
                 setPaused(true);
-                onEditFull(draft);
+                const latest = editingField === 'amount' ? commitInlineAmount(amountInput) : editingField === 'note' ? commitInlineNote(noteInput) : draft;
+                onEditFull(latest);
               }}
               aria-label="Edit details manually"
               className="flex h-[50px] items-center justify-center gap-1.5 rounded-2xl bg-white/[0.08] px-4 text-[14px] font-medium text-[#E2E8F0] hover:bg-white/[0.14]"

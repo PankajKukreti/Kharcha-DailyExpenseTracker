@@ -25,7 +25,7 @@ interface ManualEntryDrawerProps {
   onClose: () => void;
 }
 
-const KEYPAD_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', 'DEL'] as const;
+const KEYPAD_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '00'] as const;
 
 export function ManualEntryDrawer({
   currency,
@@ -52,7 +52,6 @@ export function ManualEntryDrawer({
   const [note, setNote] = useState(initialEntry?.note ?? '');
   const [noteFocused, setNoteFocused] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const [aliasDismissed, setAliasDismissed] = useState(false);
 
   const catStripRef = useRef<HTMLDivElement | null>(null);
@@ -118,8 +117,8 @@ export function ManualEntryDrawer({
 
   const handleKeyPress = (key: (typeof KEYPAD_KEYS)[number]) => {
     setErrorMsg(null);
-    if (key === 'DEL') {
-      setDigits((prev) => prev.slice(0, -1));
+    if (key === 'C') {
+      setDigits('');
       return;
     }
     setDigits((prev) => {
@@ -127,6 +126,11 @@ export function ManualEntryDrawer({
       if (!prev && (key === '0' || key === '00')) return prev;
       return (prev + key).slice(0, 9);
     });
+  };
+
+  const handleBackspace = () => {
+    setErrorMsg(null);
+    setDigits((prev) => prev.slice(0, -1));
   };
 
   const handleSubmit = () => {
@@ -252,27 +256,62 @@ export function ManualEntryDrawer({
         </div>
       )}
 
-      <div className="rounded-2xl border border-white/[0.08] bg-[#090C12] px-4 py-2.5 text-right">
-        <div className="flex items-center justify-between">
-          <span className="text-[12px] font-medium text-[#64748B]">{spec.code}</span>
-          <span className="text-[28px] font-bold tracking-[-0.02em] text-white tabular-nums">
-            {spec.symbol} {digits || '0'}
+      {/* Real tappable amount box + bold Backspace right beside it (above 1 2 3) */}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          handleSubmit();
+        }}
+        className="rounded-2xl border border-white/[0.12] bg-[#090C12] px-3.5 py-2 focus-within:border-[var(--accent-bright)]"
+      >
+        <div className="flex items-center gap-2">
+          <span className="shrink-0 text-[18px] font-semibold text-[#94A3B8]">
+            {spec.symbol}
           </span>
+          <input
+            type="text"
+            inputMode="decimal"
+            enterKeyHint="done"
+            aria-label="Amount"
+            value={digits}
+            placeholder="0"
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => {
+              setErrorMsg(null);
+              const cleaned = e.target.value.replace(/[^0-9.]/g, '').slice(0, 9);
+              setDigits(cleaned);
+            }}
+            className="min-w-0 flex-1 bg-transparent text-right text-[28px] font-bold tracking-[-0.02em] text-white tabular-nums placeholder:text-[#475569] focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={handleBackspace}
+            disabled={!digits}
+            aria-label="Backspace"
+            title="Backspace"
+            className="flex h-10 w-11 shrink-0 items-center justify-center rounded-xl bg-white/[0.12] text-white transition-all hover:bg-white/[0.2] active:scale-95 disabled:opacity-30"
+          >
+            <Delete className="h-5 w-5" />
+          </button>
         </div>
         {errorMsg && <p className="mt-1 text-left text-[12px] text-[#FB7185]">{errorMsg}</p>}
-      </div>
+      </form>
 
-      {/* Clean 3-column number pad */}
+      {/* Clean 3-column number pad (C / 0 / 00 on bottom row) */}
       <div className="mt-2.5 grid grid-cols-3 gap-1.5">
         {KEYPAD_KEYS.map((key) => (
           <button
             key={key}
             type="button"
             onClick={() => handleKeyPress(key)}
-            aria-label={key === 'DEL' ? 'Backspace' : key}
-            className="flex min-h-[44px] items-center justify-center rounded-xl bg-white/[0.06] text-[18px] font-semibold text-[#F1F5F9] tabular-nums transition-transform hover:bg-white/[0.12] active:scale-95"
+            aria-label={key === 'C' ? 'Clear amount' : key}
+            className={`flex min-h-[44px] items-center justify-center rounded-xl text-[18px] font-semibold tabular-nums transition-transform active:scale-95 ${
+              key === 'C'
+                ? 'bg-white/[0.04] text-[#94A3B8] hover:bg-white/[0.1] hover:text-white'
+                : 'bg-white/[0.06] text-[#F1F5F9] hover:bg-white/[0.12]'
+            }`}
           >
-            {key === 'DEL' ? <Delete className="h-5 w-5 text-[#CBD5E1]" /> : key}
+            {key}
           </button>
         ))}
       </div>
@@ -368,22 +407,12 @@ export function ManualEntryDrawer({
             {isEditing && onDelete && initialEntry?.id && (
               <button
                 type="button"
-                onClick={() => {
-                  if (confirmDelete) {
-                    onDelete(initialEntry.id!);
-                  } else {
-                    setConfirmDelete(true);
-                    window.setTimeout(() => setConfirmDelete(false), 3500);
-                  }
-                }}
-                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium transition-colors ${
-                  confirmDelete
-                    ? 'bg-[#DC2626] text-white'
-                    : 'bg-white/[0.06] text-[#FB7185] hover:bg-[#DC2626]/20'
-                }`}
+                onClick={() => onDelete(initialEntry.id!)}
+                aria-label="Delete entry"
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-[#DC2626]/15 px-3 text-[12.5px] font-semibold text-[#FB7185] transition-colors hover:bg-[#DC2626] hover:text-white active:scale-95"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                <span>{confirmDelete ? 'Tap to delete' : 'Delete'}</span>
+                <span>Delete</span>
               </button>
             )}
             <button
