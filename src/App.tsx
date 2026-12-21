@@ -11,6 +11,7 @@ import {
   Settings,
   Trash2,
   Undo2,
+  X,
 } from 'lucide-react';
 import { CategoryId, getCategoryMeta, INTEREST_PRESETS } from './data/categories';
 import { formatMoney, getCurrencySpec } from './lib/currencies';
@@ -120,6 +121,7 @@ export default function App() {
 
   const [selectedMonth, setSelectedMonth] = useState<string>(() => getMonthPrefix());
   const [activeFilter, setActiveFilter] = useState<string>('All');
+  const [selectedPills, setSelectedPills] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
@@ -200,6 +202,7 @@ export default function App() {
 
   const highlightNewEntry = useCallback((id: string) => {
     setActiveFilter('All');
+    setSelectedPills([]);
     setSearchQuery('');
     setSelectedMonth(getMonthPrefix());
     setVisibleLimit(PAGE_SIZE);
@@ -226,10 +229,10 @@ export default function App() {
     }, 120);
   }, []);
 
-  // Reset pagination back to 12 whenever filter, search, or month changes
+  // Reset pagination back to 12 whenever filter, selected pills, search, or month changes
   useEffect(() => {
     setVisibleLimit(PAGE_SIZE);
-  }, [activeFilter, searchQuery, selectedMonth]);
+  }, [activeFilter, searchQuery, selectedMonth, selectedPills]);
 
   const queueDeletedEntries = useCallback((entries: Transaction[]) => {
     if (entries.length === 0) return;
@@ -766,12 +769,16 @@ export default function App() {
                 : tx.category === activeFilter;
           if (!filterMatch) return false;
         }
+        if (selectedPills.length > 0) {
+          const matchesAnyPill = selectedPills.some((pill) => smartSearchMatches(tx, pill));
+          if (!matchesAnyPill) return false;
+        }
         if (searchQuery.trim()) {
           return smartSearchMatches(tx, searchQuery);
         }
         return true;
       });
-  }, [activeFilter, currentMonth, searchQuery, selectedMonth, state.transactions]);
+  }, [activeFilter, currentMonth, searchQuery, selectedMonth, selectedPills, state.transactions]);
 
   const pendingTypoWarning = useMemo(() => {
     if (!pendingVoice || pendingVoice.type !== 'expense') return null;
@@ -804,6 +811,24 @@ export default function App() {
       el.scrollLeft += e.deltaY;
     }
   };
+
+  const handleRemovePill = useCallback((item: string) => {
+    const key = item.trim().toLowerCase();
+    setSelectedPills((prev) => prev.filter((p) => p.trim().toLowerCase() !== key));
+    setState((prev) => {
+      const nextCustom: Record<string, string[]> = {};
+      for (const [cat, items] of Object.entries(prev.settings.customQuickItems)) {
+        nextCustom[cat] = items.filter((entry) => entry.trim().toLowerCase() !== key);
+      }
+      return {
+        ...prev,
+        settings: {
+          ...prev.settings,
+          customQuickItems: nextCustom,
+        },
+      };
+    });
+  }, []);
 
   const openQuickChip = (itemName: string) => {
     const inferred = inferCategoryAndAlias(itemName, state.settings.currency, state.transactions);
@@ -1038,7 +1063,10 @@ export default function App() {
                   breakdown={stats.breakdown}
                   currency={state.settings.currency}
                   activeCategory={activeFilter}
-                  onSelectCategory={setActiveFilter}
+                  onSelectCategory={(cat) => {
+                    setSelectedPills([]);
+                    setActiveFilter(cat);
+                  }}
                 />
               </div>
             </div>
@@ -1119,7 +1147,8 @@ export default function App() {
               className="no-scrollbar flex w-full min-w-0 touch-pan-x overscroll-x-contain items-center gap-1.5 overflow-x-auto pb-0.5 [-webkit-overflow-scrolling:touch]"
             >
               {visibleFilterTabs.map((tab) => {
-                const active = activeFilter === tab && !searchQuery.trim();
+                const active =
+                  activeFilter === tab && !searchQuery.trim() && selectedPills.length === 0;
                 const display =
                   tab === 'Entertainment'
                     ? 'Fun'
@@ -1135,6 +1164,7 @@ export default function App() {
                     onClick={() => {
                       if (filterDragRef.current.moved) return;
                       setSearchQuery('');
+                      setSelectedPills([]);
                       setActiveFilter(tab);
                     }}
                     className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-full px-3.5 text-[13px] font-medium transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
@@ -1148,23 +1178,14 @@ export default function App() {
                 );
               })}
 
-              {/* Personalized item pills live right here below Search — tap to filter, never pops up asking for an amount */}
+              {/* Personalized item pills: tap 1 or many to filter together, or tap × to remove */}
               {personalizedChips.map((item) => {
-                const active = searchQuery.trim().toLowerCase() === item.toLowerCase();
+                const active = selectedPills.some(
+                  (p) => p.trim().toLowerCase() === item.toLowerCase()
+                );
                 return (
-                  <button
+                  <div
                     key={`chip:${item}`}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => {
-                      if (filterDragRef.current.moved) return;
-                      if (active) {
-                        setSearchQuery('');
-                      } else {
-                        setActiveFilter('All');
-                        setSearchQuery(item);
-                      }
-                    }}
                     style={
                       active
                         ? {
@@ -1176,21 +1197,67 @@ export default function App() {
                             color: 'var(--accent-text)',
                           }
                     }
-                    className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-full px-3.5 text-[13px] font-medium transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
-                      active
-                        ? ''
-                        : 'bg-white/[0.04] hover:bg-white/[0.1]'
+                    className={`inline-flex min-h-[36px] shrink-0 items-center whitespace-nowrap rounded-full transition-all ${
+                      active ? '' : 'bg-white/[0.04] hover:bg-white/[0.1]'
                     }`}
                   >
-                    {item}
-                  </button>
+                    <button
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        if (filterDragRef.current.moved) return;
+                        setActiveFilter('All');
+                        setSearchQuery('');
+                        setSelectedPills((prev) =>
+                          prev.some((p) => p.trim().toLowerCase() === item.toLowerCase())
+                            ? prev.filter((p) => p.trim().toLowerCase() !== item.toLowerCase())
+                            : [...prev, item]
+                        );
+                      }}
+                      className="min-h-[36px] rounded-l-full pl-3.5 pr-1 text-[13px] font-medium transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                    >
+                      {item}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${item}`}
+                      title={`Remove ${item}`}
+                      onClick={() => {
+                        if (filterDragRef.current.moved) return;
+                        handleRemovePill(item);
+                      }}
+                      className={`mr-1 flex h-6 w-6 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
+                        active
+                          ? 'text-white/80 hover:bg-white/20 hover:text-white'
+                          : 'text-[#94A3B8] hover:bg-white/[0.14] hover:text-white'
+                      }`}
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 );
               })}
+
+              {selectedPills.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (filterDragRef.current.moved) return;
+                    setSelectedPills([]);
+                  }}
+                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-white/[0.12] bg-white/[0.06] px-3 text-[12.5px] font-medium text-[#CBD5E1] transition-colors hover:bg-white/[0.12] hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  <span>
+                    Clear{selectedPills.length > 1 ? ` (${selectedPills.length})` : ''}
+                  </span>
+                </button>
+              )}
             </div>
 
             {/* Main Transaction List / Warm Empty States */}
             <section
-              key={`${activeFilter}|${selectedMonth}`}
+              key={`${activeFilter}|${selectedMonth}|${selectedPills.join(',')}`}
               aria-label="Recent transactions"
               className="animate-filter-slide divide-y divide-white/[0.06] rounded-[24px] border border-white/[0.08] bg-[#10141C]/85 px-2 backdrop-blur-sm"
             >
@@ -1268,6 +1335,7 @@ export default function App() {
                     stats.isCurrentMonth &&
                     activeFilter === 'All' &&
                     !searchQuery.trim() &&
+                    selectedPills.length === 0 &&
                     idx > 0 &&
                     isWithinLast7Days(list[idx - 1].date) &&
                     !isWithinLast7Days(tx.date);
@@ -1517,6 +1585,14 @@ export default function App() {
               selectedInterests: selectedIds,
               customQuickItems: quickItems,
             });
+            const allowedKeys = new Set(
+              Object.values(quickItems)
+                .flat()
+                .map((x) => x.trim().toLowerCase())
+            );
+            setSelectedPills((prev) =>
+              prev.filter((p) => allowedKeys.has(p.trim().toLowerCase()))
+            );
             setShowOnboarding(false);
             setShowPersonalizeHighlight(true);
             if (personalizeBannerTimerRef.current !== null) {
