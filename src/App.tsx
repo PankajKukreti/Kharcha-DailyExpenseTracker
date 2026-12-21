@@ -9,7 +9,6 @@ import {
   Mic,
   Search,
   Settings,
-  Sparkles,
   Trash2,
   Undo2,
 } from 'lucide-react';
@@ -1120,7 +1119,7 @@ export default function App() {
               className="no-scrollbar flex w-full min-w-0 touch-pan-x overscroll-x-contain items-center gap-1.5 overflow-x-auto pb-0.5 [-webkit-overflow-scrolling:touch]"
             >
               {visibleFilterTabs.map((tab) => {
-                const active = activeFilter === tab;
+                const active = activeFilter === tab && !searchQuery.trim();
                 const display =
                   tab === 'Entertainment'
                     ? 'Fun'
@@ -1135,6 +1134,7 @@ export default function App() {
                     aria-selected={active}
                     onClick={() => {
                       if (filterDragRef.current.moved) return;
+                      setSearchQuery('');
                       setActiveFilter(tab);
                     }}
                     className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-full px-3.5 text-[13px] font-medium transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
@@ -1147,50 +1147,46 @@ export default function App() {
                   </button>
                 );
               })}
-            </div>
 
-            {/* Visible payoff card right after Personalize (or when user has chosen presets) */}
-            {personalizedChips.length > 0 &&
-              (showPersonalizeHighlight || state.transactions.length === 0) && (
-                <div
-                  className="animate-fade-in rounded-[22px] border border-white/[0.1] bg-[#121620]/90 p-3.5"
-                  style={{ boxShadow: showPersonalizeHighlight ? '0 0 0 1px var(--accent-ring)' : undefined }}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <p
-                      className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold"
-                      style={{ color: 'var(--accent-text)' }}
-                    >
-                      <Sparkles className="h-3.5 w-3.5" />
-                      <span>Ready for you</span>
-                    </p>
-                    {state.transactions.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setShowPersonalizeHighlight(false)}
-                        className="text-[11.5px] text-[#94A3B8] hover:text-white"
-                      >
-                        Hide
-                      </button>
-                    )}
-                  </div>
-                  <p className="mt-1 text-[12px] text-[#94A3B8]">
-                    Say or tap any item below — we&apos;ll auto-pick its category for you.
-                  </p>
-                  <div className="mt-2.5 flex flex-wrap gap-1.5">
-                    {personalizedChips.map((item) => (
-                      <button
-                        key={item}
-                        type="button"
-                        onClick={() => openQuickChip(item)}
-                        className="min-h-[34px] rounded-full border border-white/[0.1] bg-white/[0.06] px-3 text-[12.5px] font-medium text-white transition-all hover:bg-white/[0.14] active:scale-95"
-                      >
-                        {item}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
+              {/* Personalized item pills live right here below Search — tap to filter, never pops up asking for an amount */}
+              {personalizedChips.map((item) => {
+                const active = searchQuery.trim().toLowerCase() === item.toLowerCase();
+                return (
+                  <button
+                    key={`chip:${item}`}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      if (filterDragRef.current.moved) return;
+                      if (active) {
+                        setSearchQuery('');
+                      } else {
+                        setActiveFilter('All');
+                        setSearchQuery(item);
+                      }
+                    }}
+                    style={
+                      active
+                        ? {
+                            backgroundColor: 'var(--accent)',
+                            color: '#FFFFFF',
+                          }
+                        : {
+                            boxShadow: 'inset 0 0 0 1px var(--accent-soft)',
+                            color: 'var(--accent-text)',
+                          }
+                    }
+                    className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-full px-3.5 text-[13px] font-medium transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
+                      active
+                        ? ''
+                        : 'bg-white/[0.04] hover:bg-white/[0.1]'
+                    }`}
+                  >
+                    {item}
+                  </button>
+                );
+              })}
+            </div>
 
             {/* Main Transaction List / Warm Empty States */}
             <section
