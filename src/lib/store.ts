@@ -13,12 +13,16 @@ export interface Transaction {
   createdAt: number;
 }
 
+export type AccentTheme = 'amber' | 'blue' | 'emerald';
+
 export interface AppSettings {
   currency: string;
   monthlyBudget: number;
   autoListenOnOpen: boolean;
   soundEnabled: boolean;
   hasCompletedOnboarding: boolean;
+  hasSeenGuide: boolean;
+  accentTheme: AccentTheme;
   selectedInterests: string[];
   customQuickItems: Record<string, string[]>;
 }
@@ -42,6 +46,8 @@ export function createDefaultSettings(currency = detectDefaultCurrency()): AppSe
     autoListenOnOpen: false,
     soundEnabled: true,
     hasCompletedOnboarding: false,
+    hasSeenGuide: false,
+    accentTheme: 'amber',
     selectedInterests: [],
     customQuickItems: {},
   };
@@ -447,4 +453,148 @@ export function parseBackupJSON(raw: string): AppState | null {
   } catch {
     return null;
   }
+}
+
+function parseCSVLine(line: string): string[] {
+  const result: string[] = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === ',' && !inQuotes) {
+      result.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  result.push(cur.trim());
+  return result;
+}
+
+const VALID_CATEGORIES = new Set<string>([
+  'Subscriptions',
+  'Food',
+  'Health',
+  'Entertainment',
+  'Shopping',
+  'Transport',
+  'Groceries',
+  'Bills',
+  'Income',
+  'Other',
+]);
+
+const VALID_MODES = new Set<string>(['Cash', 'Card', 'UPI/Online', 'Bank']);
+
+export function parseBackupOrCSV(raw: string, fallbackSettings: AppSettings): AppState | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  // 1. Accept older JSON backups transparently
+  if (trimmed.startsWith('{')) {
+    const jsonState = parseBackupJSON(trimmed);
+    if (jsonState) {
+      return {
+        ...jsonState,
+        settings: {
+          ...fallbackSettings,
+          ...jsonState.settings,
+        },
+      };
+    }
+  }
+
+  // 2. Parse Excel/Sheets .csv exported by Kharcha
+  const lines = trimmed
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length < 2) return null;
+
+  const header = parseCSVLine(lines[0]).map((h) => h.toLowerCase());
+  const dateIdx = header.findIndex((h) => h.startsWith('date'));
+  const typeIdx = header.findIndex((h) => h.startsWith('type'));
+  const catIdx = header.findIndex((h) => h.startsWith('category'));
+  const noteIdx = header.findIndex((h) => h.startsWith('note') || h.startsWith('item'));
+  const modeIdx = header.findIndex((h) => h.includes('mode') || h.includes('payment'));
+  const amountIdx = header.findIndex((h) => h.startsWith('amount'));
+  if (dateIdx === -1 || amountIdx === -1) return null;
+
+  const amountHeader = header[amountIdx] ?? '';
+  const codeMatch = amountHeader.match(/\(([a-z]{3})\)/i);
+  const currency = codeMatch ? codeMatch[1].toUpperCase() : fallbackSettings.currency;
+
+  const baseTime = Date.now();
+  const transactions: Transaction[] = [];
+
+  for (let i = 1; i < lines.length; i++) {
+    const cols = parseCSVLine(lines[i]);
+    const date = (cols[dateIdx] ?? '').trim();
+    const rawAmount = Number((cols[amountIdx] ?? '').replace(/[^0-9.-]/g, ''));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(rawAmount) || rawAmount <= 0) {
+      continue;
+    }
+    const rawType = typeIdx >= 0 ? (cols[typeIdx] ?? '').toLowerCase() : 'expense';
+    const type: TransactionType = rawType === 'income' ? 'income' : 'expense';
+    const rawCat = catIdx >= 0 ? (cols[catIdx] ?? '').trim() : 'Other';
+    const category: CategoryId = VALID_CATEGORIES.has(rawCat)
+      ? (rawCat as CategoryId)
+      : type === 'income'
+        ? 'Income'
+        : 'Other';
+    const note = (noteIdx >= 0 ? cols[noteIdx] ?? '' : '').trim() || category;
+    const rawMode = modeIdx >= 0 ? (cols[modeIdx] ?? '').trim() : '';
+    const paymentMode = VALID_MODES.has(rawMode) ? (rawMode as PaymentMode) : undefined;
+
+    transactions.push({
+      id: `${makeId()}_${i}`,
+      amount: rawAmount,
+      type,
+      category,
+      paymentMode,
+      note: note.slice(0, 60),
+      date,
+      createdAt: baseTime - i * 10,
+    });
+  }
+
+  if (transactions.length === 0) return null;
+
+  return {
+    transactions,
+    settings: { ...fallbackSettings, currency },
+    isDemo: false,
+  };
+}
+
+export function mergeTransactions(
+  existing: Transaction[],
+  incoming: Transaction[]
+): { merged: Transaction[]; addedCount: number } {
+  const sig = (tx: Transaction) =>
+    `${tx.date}|${tx.type}|${Math.round(tx.amount * 100)}|${tx.note.trim().toLowerCase()}`;
+  const seen = new Set(existing.map(sig));
+  const added: Transaction[] = [];
+  for (const tx of incoming) {
+    const key = sig(tx);
+    if (!seen.has(key)) {
+      seen.add(key);
+      added.push(tx);
+    }
+  }
+  return {
+    merged: [...added, ...existing].sort(
+      (a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt
+    ),
+    addedCount: added.length,
+  };
 }

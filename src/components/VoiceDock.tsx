@@ -47,20 +47,20 @@ export function VoiceDock({
     : isLive
       ? isIncomeTone
         ? 'linear-gradient(145deg, #059669 0%, #10B981 52%, #34D399 100%)'
-        : 'linear-gradient(145deg, #F59E0B 0%, #EA580C 58%, #C2410C 100%)'
+        : 'linear-gradient(145deg, var(--orb-1) 0%, var(--orb-2) 58%, var(--orb-3) 100%)'
       : isProcessing
-        ? 'linear-gradient(145deg, #D97706 0%, #EA580C 50%, #F59E0B 100%)'
-        : 'linear-gradient(145deg, #F59E0B 0%, #D97706 38%, #C2410C 100%)';
+        ? 'linear-gradient(145deg, var(--orb-idle-2) 0%, var(--orb-2) 50%, var(--orb-1) 100%)'
+        : 'linear-gradient(145deg, var(--orb-1) 0%, var(--orb-idle-2) 38%, var(--orb-3) 100%)';
 
   const auraColor = isSuccess
     ? 'rgba(16, 185, 129, 0.36)'
     : isLive
       ? isIncomeTone
         ? 'rgba(16, 185, 129, 0.44)'
-        : 'rgba(249, 115, 22, 0.46)'
+        : 'var(--orb-glow-live)'
       : isProcessing
-        ? 'rgba(245, 158, 11, 0.36)'
-        : 'rgba(234, 88, 12, 0.22)';
+        ? 'var(--orb-glow-live)'
+        : 'var(--orb-glow)';
 
   const clearHoldTimer = () => {
     if (holdTimerRef.current !== null) {
@@ -133,15 +133,21 @@ export function VoiceDock({
         )}
 
         {isLive ? (
-          <div className="flex items-center gap-2.5 rounded-full bg-[#11151E]/95 px-3.5 py-1.5 ring-1 ring-[#F59E0B]/35 backdrop-blur-md">
+          <div
+            className="flex items-center gap-2.5 rounded-full bg-[#11151E]/95 px-3.5 py-1.5 backdrop-blur-md"
+            style={{ boxShadow: '0 0 0 1px var(--accent-ring)' }}
+          >
             <div className="flex h-4 items-center gap-[3px]" aria-hidden="true">
               {WAVE_DELAYS.map((delay, i) => (
                 <span
                   key={i}
-                  style={{ animationDelay: delay }}
+                  style={{
+                    animationDelay: delay,
+                    backgroundColor: isIncomeTone ? '#34D399' : 'var(--wave-bar)',
+                  }}
                   className={`animate-voice-wave w-[3px] rounded-full ${
-                    isIncomeTone ? 'bg-[#34D399]' : 'bg-[#FBBF24]'
-                  } ${i === 2 ? 'h-4' : i === 1 || i === 3 ? 'h-3' : 'h-2'}`}
+                    i === 2 ? 'h-4' : i === 1 || i === 3 ? 'h-3' : 'h-2'
+                  }`}
                 />
               ))}
             </div>
@@ -166,7 +172,8 @@ export function VoiceDock({
           type="button"
           onClick={onOpenPersonalize}
           aria-label="Personalize categories and preferences"
-          className="flex h-12 w-12 items-center justify-center rounded-full border border-white/[0.1] bg-[#141821]/90 text-[#FDBA74] transition-colors duration-200 hover:border-[#F97316]/45 hover:bg-[#F97316]/12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B]"
+          style={{ color: 'var(--accent-text)' }}
+          className="flex h-12 w-12 items-center justify-center rounded-full border border-white/[0.1] bg-[#141821]/90 transition-colors duration-200 hover:border-white/25 hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
           title="Personalize"
         >
           <Sparkles className="h-[19px] w-[19px]" />
@@ -188,12 +195,12 @@ export function VoiceDock({
                 <span
                   aria-hidden="true"
                   className="animate-orb-ring pointer-events-none absolute inset-0 rounded-full border-2"
-                  style={{ borderColor: isIncomeTone ? '#34D399' : '#F59E0B' }}
+                  style={{ borderColor: isIncomeTone ? '#34D399' : 'var(--orb-ring-a)' }}
                 />
                 <span
                   aria-hidden="true"
                   className="animate-orb-ring-delayed pointer-events-none absolute inset-0 rounded-full border"
-                  style={{ borderColor: isIncomeTone ? '#6EE7B7' : '#FB923C' }}
+                  style={{ borderColor: isIncomeTone ? '#6EE7B7' : 'var(--orb-ring-b)' }}
                 />
               </>
             )}

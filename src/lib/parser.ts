@@ -258,7 +258,7 @@ const CATEGORY_RULES: Array<{ category: CategoryId; pattern: RegExp }> = [
   {
     category: 'Food',
     pattern:
-      /\b(food|lunch|dinner|breakfast|brunch|meal|coffee|tea|chai|latte|espresso|cafe|restaurant|dining|pizza|burger|biryani|dosa|momos|sandwich|snack|snacks|biscuit|cookie|chocolate|dessert|cake|ice cream|zomato|swiggy|ubereats|doordash|drink|juice|water bottle|comida|almuerzo|cena|desayuno|khana|nashta|bakery|peanut)\b/i,
+      /\b(food|lunch|dinner|breakfast|brunch|meal|coffee|tea|chai|latte|espresso|cafe|restaurant|dining|pizza|burger|biryani|dosa|momos|sandwich|snack|snacks|biscuit|cookie|chocolate|dessert|cake|pastry|pastries|pastel|puff|samosa|kachori|patties|roll|wrap|noodles|maggi|pasta|fries|shake|smoothie|ice cream|zomato|swiggy|ubereats|doordash|drink|juice|water bottle|comida|almuerzo|cena|desayuno|khana|nashta|bakery|peanut)\b/i,
   },
   {
     category: 'Transport',
@@ -385,7 +385,7 @@ function detectDateISO(text: string): string {
 }
 
 const NOISE_WORDS =
-  /\b(rs|inr|usd|eur|gbp|jpy|aed|dollars|dollar|bucks|buck|euros|euro|pounds|pound|rupees|rupee|dirhams|dirham|spent|spend|paid|pay|bought|buy|ordered|order|received|receive|credited|credit|earned|earn|got|just|now|right|today|yesterday|last|night|day|before|on|at|for|from|to|in|my|the|a|an|of|and|with|via|by|using|through|please|can|you|could|would|will|hey|ok|okay|me|i|want|like|tell|about|around|maybe|record|track|add|added|log|logged|enter|save|put|upi|gpay|phonepe|paytm|cash|card|credit|debit|bank|transfer|online|expense|income|cup|cups|piece|pieces|glass|glasses|plate|plates|rs\.)\b/gi;
+  /\b(rs|inr|usd|eur|gbp|jpy|aed|dollars|dollar|bucks|buck|euros|euro|pounds|pound|rupees|rupee|dirhams|dirham|spent|spend|paid|pay|bought|buy|ordered|order|received|receive|credited|credit|earned|earn|got|just|now|right|today|yesterday|last|night|day|before|on|at|for|from|to|in|my|the|a|an|of|and|with|via|by|using|through|please|can|you|could|would|will|hey|ok|okay|me|i|want|like|tell|about|around|maybe|record|track|add|added|log|logged|enter|save|put|entry|entries|item|items|thing|things|expense|expenses|income|one|two|three|four|five|another|also|plus|more|first|second|third|upi|gpay|phonepe|paytm|cash|card|credit|debit|bank|transfer|online|cup|cups|piece|pieces|glass|glasses|plate|plates|rs\.)\b/gi;
 
 // Phrases that signal extra notes/reminders we don't store separately yet
 const EXTRA_DETAILS_REGEX =
@@ -418,14 +418,17 @@ const ITEM_ALIASES: ReadonlyArray<{ spoken: string; canonical: string; category:
 
 const KNOWN_ITEM_WORDS: readonly string[] = [
   'tea', 'coffee', 'latte', 'lunch', 'dinner', 'breakfast', 'brunch', 'snacks', 'snack',
-  'pizza', 'burger', 'biryani', 'dosa', 'momos', 'sandwich', 'biscuit', 'cake', 'ice cream',
-  'juice', 'uber', 'ola', 'rapido', 'ride', 'fuel', 'parking', 'toll', 'metro', 'bus', 'train',
-  'milk', 'bread', 'eggs', 'egg', 'veggies', 'butter', 'cheese', 'paneer', 'curd', 'fruits',
-  'fruit', 'rice', 'flour', 'oil', 'sugar', 'salt', 'soap', 'detergent', 'shampoo', 'groceries',
-  'rent', 'electricity', 'internet', 'water', 'recharge', 'plans', 'netflix', 'spotify',
-  'hotstar', 'prime video', 'youtube premium', 'cloud', 'gym', 'medicine', 'doctor', 'salon',
-  'haircut', 'skincare', 'vitamins', 'clothes', 'shoes', 'gadgets', 'gifts', 'books', 'movie',
-  'movies', 'cinema', 'concert', 'gaming', 'hotel', 'flight', 'flights', 'trip', 'party',
+  'pizza', 'burger', 'biryani', 'dosa', 'momos', 'sandwich', 'biscuit', 'cake', 'pastry',
+  'pastel', 'puff', 'samosa', 'kachori', 'patties', 'roll', 'wrap', 'noodles', 'maggi',
+  'pasta', 'fries', 'shake', 'smoothie', 'ice cream', 'juice', 'uber', 'ola', 'rapido',
+  'ride', 'fuel', 'parking', 'toll', 'metro', 'bus', 'train', 'milk', 'bread', 'eggs',
+  'egg', 'veggies', 'butter', 'cheese', 'paneer', 'curd', 'fruits', 'fruit', 'rice',
+  'flour', 'oil', 'sugar', 'salt', 'soap', 'detergent', 'shampoo', 'groceries', 'rent',
+  'electricity', 'internet', 'water', 'recharge', 'plans', 'netflix', 'spotify', 'hotstar',
+  'prime video', 'youtube premium', 'cloud', 'gym', 'medicine', 'doctor', 'salon',
+  'haircut', 'skincare', 'vitamins', 'clothes', 'shoes', 'gadgets', 'gifts', 'books',
+  'movie', 'movies', 'cinema', 'concert', 'gaming', 'hotel', 'flight', 'flights', 'trip',
+  'party',
 ];
 
 function titleCase(text: string): string {
@@ -643,7 +646,7 @@ export function parseVoiceInput(rawText: string, currencyCode: string): VoicePar
     }
   }
 
-  // Multi-item split ("tea 20 and uber 180", "milk 60, bread 40")
+  // Multi-item split 1: explicit separators ("tea 20 and uber 180", "milk 60, bread 40")
   // Only split when each part contains its own number or spoken amount (so "lunch and coffee 240" stays 1 entry!)
   const splitParts = text
     .split(/\s*(?:,|;|\band\b|\bplus\b|\baur\b)\s*/i)
@@ -658,6 +661,41 @@ export function parseVoiceInput(rawText: string, currencyCode: string): VoicePar
         kind: 'transactions',
         items: parsedParts,
       };
+    }
+  }
+
+  // Multi-item split 2: consecutive "<item> <amount>" pairs even when speech drops "and"/commas
+  // e.g. "burger 20 pastel 20" or "add entry for two things one for burger 20 one for pastel 20"
+  if (!EXTRA_DETAILS_REGEX.test(text)) {
+    const globalDate = detectDateISO(text);
+    const normalizedForPairs = text
+      .replace(/(\d),(\d{2,3})/g, '$1$2')
+      .replace(/(\d),(\d{3})/g, '$1$2');
+    const monthPat =
+      '(jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december)';
+    const noDates = normalizedForPairs
+      .replace(new RegExp(`\\b\\d{1,2}(?:st|nd|rd|th)?\\s+${monthPat}\\b`, 'gi'), ' ')
+      .replace(new RegExp(`\\b${monthPat}\\s+\\d{1,2}(?:st|nd|rd|th)?\\b`, 'gi'), ' ');
+    const numMatches = Array.from(noDates.matchAll(/\d+(?:\.\d{1,3})?/g));
+
+    if (numMatches.length >= 2 && numMatches.length <= 5) {
+      const pairs: ParsedTransaction[] = [];
+      let cursor = 0;
+      for (const m of numMatches) {
+        const end = (m.index ?? 0) + m[0].length;
+        const segment = noDates.slice(cursor, end).trim();
+        cursor = end;
+        const parsed = parseSingleSegment(segment, currencyCode, globalDate);
+        if (parsed) {
+          pairs.push(parsed);
+        }
+      }
+      if (pairs.length >= 2) {
+        return {
+          kind: 'transactions',
+          items: pairs,
+        };
+      }
     }
   }
 

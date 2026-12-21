@@ -80,6 +80,14 @@ export function HeroDashboard({
         )}
       </div>
 
+      {spentThisMonth === 0 && !hasBudget && (
+        <p className="mt-1.5 text-[12.5px] text-[#64748B]">
+          {isCurrentMonth
+            ? 'No spending logged yet — tap the orb below to start.'
+            : 'No spending logged during this month.'}
+        </p>
+      )}
+
       {/* Slim visual spending meter ONLY when an optional budget is set */}
       {hasBudget && (
         <div
@@ -94,7 +102,7 @@ export function HeroDashboard({
                 ? 'linear-gradient(90deg, #F43F5E, #FB7185)'
                 : spentRatio > 0.78
                   ? 'linear-gradient(90deg, #F97316, #FBBF24)'
-                  : 'linear-gradient(90deg, #F59E0B, #EA580C)',
+                  : 'linear-gradient(90deg, var(--orb-1), var(--orb-2))',
             }}
           />
         </div>

@@ -111,9 +111,8 @@ export function VoiceConfirmSheet({
         <div className="h-1 w-full bg-white/[0.08]">
           <div
             key={`${parsed.rawText}-${queueIndex}-${paused ? 'paused' : 'run'}`}
-            className={`h-full ${isIncome ? 'bg-[#10B981]' : 'bg-[#F97316]'} ${
-              paused ? 'w-full opacity-40' : 'animate-countdown-shrink'
-            }`}
+            style={{ backgroundColor: isIncome ? '#10B981' : 'var(--accent-bright)' }}
+            className={`h-full ${paused ? 'w-full opacity-40' : 'animate-countdown-shrink'}`}
           />
         </div>
 
@@ -131,7 +130,10 @@ export function VoiceConfirmSheet({
           )}
 
           {draft.aliasMatch && !keptSpokenAlias && (
-            <div className="mb-3 flex items-center justify-between gap-2 rounded-xl bg-[#F97316]/12 px-3.5 py-2 text-[12px] text-[#FDBA74]">
+            <div
+              className="mb-3 flex items-center justify-between gap-2 rounded-xl px-3.5 py-2 text-[12px]"
+              style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-text)' }}
+            >
               <span className="truncate">
                 Matched &ldquo;{draft.aliasMatch.spoken}&rdquo; &rarr; <strong>{draft.aliasMatch.canonical}</strong>
               </span>
@@ -150,6 +152,12 @@ export function VoiceConfirmSheet({
                 Keep &ldquo;{draft.aliasMatch.spoken}&rdquo;
               </button>
             </div>
+          )}
+
+          {!isIncome && draft.category === 'Other' && (
+            <p className="mb-2.5 text-[12px] text-[#94A3B8]">
+              Tap <strong className="text-white">✨ Other</strong> below if you&apos;d like to pick a category.
+            </p>
           )}
 
           <div className="flex items-start justify-between gap-3">
@@ -235,11 +243,8 @@ export function VoiceConfirmSheet({
             <button
               type="button"
               onClick={() => onConfirm(draft)}
-              className={`flex min-h-[50px] items-center justify-center gap-2 rounded-2xl px-4 text-[15px] font-semibold text-white transition-colors ${
-                isIncome
-                  ? 'bg-[#059669] hover:bg-[#047857]'
-                  : 'bg-[#EA580C] hover:bg-[#C2410C]'
-              }`}
+              style={{ backgroundColor: isIncome ? '#059669' : 'var(--accent)' }}
+              className="flex min-h-[50px] items-center justify-center gap-2 rounded-2xl px-4 text-[15px] font-semibold text-white transition-opacity hover:opacity-90"
             >
               <Check className="h-4.5 w-4.5 stroke-[2.5]" />
               <span>{queueTotal > 1 && queueIndex + 1 < queueTotal ? 'Save & next' : 'Save now'}</span>

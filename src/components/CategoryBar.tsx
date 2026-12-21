@@ -21,7 +21,13 @@ export function CategoryBar({
   onSelectCategory,
 }: CategoryBarProps) {
   if (breakdown.length === 0) {
-    return null;
+    return (
+      <section aria-label="Monthly category breakdown" className="px-1">
+        <p className="text-[12px] text-[#64748B]">
+          Top spending breakdown appears once you add an expense.
+        </p>
+      </section>
+    );
   }
 
   const top = breakdown.slice(0, 5);

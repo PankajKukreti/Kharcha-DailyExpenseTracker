@@ -169,7 +169,8 @@ export function ManualEntryDrawer({
                 e.preventDefault();
                 applyNoteAndAutoCategory(sug);
               }}
-              className="min-h-[30px] rounded-full bg-[#1E293B] px-3 text-[12px] font-medium text-[#FDBA74] ring-1 ring-[#F97316]/30 transition-transform hover:bg-[#334155] active:scale-95"
+              className="min-h-[30px] rounded-full bg-[#1E293B] px-3 text-[12px] font-medium transition-transform hover:bg-[#334155] active:scale-95"
+              style={{ color: 'var(--accent-text)', boxShadow: '0 0 0 1px var(--accent-soft)' }}
             >
               {sug}
             </button>
@@ -185,10 +186,13 @@ export function ManualEntryDrawer({
         onChange={(e) => applyNoteAndAutoCategory(e.target.value)}
         placeholder="What did you spend on? (e.g. Tea, Uber)"
         aria-label="Short note"
-        className="min-h-[46px] w-full rounded-xl border border-white/[0.1] bg-[#090C12] px-4 text-[14.5px] text-white placeholder:text-[#64748B] focus:border-[#F97316] focus:outline-none"
+        className="min-h-[46px] w-full rounded-xl border border-white/[0.1] bg-[#090C12] px-4 text-[14.5px] text-white placeholder:text-[#64748B] focus:border-[var(--accent-bright)] focus:outline-none"
       />
       {aliasInfo && (
-        <div className="mt-1.5 flex items-center justify-between gap-2 rounded-xl bg-[#F97316]/10 px-3 py-1.5 text-[12px] text-[#FDBA74]">
+        <div
+          className="mt-1.5 flex items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-[12px]"
+          style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-text)' }}
+        >
           <span className="truncate">
             Matched &ldquo;{aliasInfo.spoken}&rdquo; &rarr; <strong>{aliasInfo.canonical}</strong>
           </span>
@@ -226,9 +230,18 @@ export function ManualEntryDrawer({
                 setErrorMsg(null);
                 setDigits(String(Math.round(opt.value)));
               }}
+              style={
+                opt.isLastPrice
+                  ? {
+                      backgroundColor: 'var(--accent-soft)',
+                      color: 'var(--accent-text)',
+                      boxShadow: '0 0 0 1px var(--accent-ring)',
+                    }
+                  : undefined
+              }
               className={`min-h-[34px] shrink-0 rounded-full px-3 text-[12.5px] font-semibold tabular-nums transition-all active:scale-95 ${
                 opt.isLastPrice
-                  ? 'bg-[#F97316]/20 text-[#FDBA74] ring-1 ring-[#F97316]/45 hover:bg-[#F97316]/30'
+                  ? 'hover:opacity-90'
                   : 'bg-white/[0.06] text-[#E2E8F0] hover:bg-white/[0.12]'
               }`}
             >
@@ -308,9 +321,18 @@ export function ManualEntryDrawer({
                 setCategory(cat.id);
                 setCategoryManuallyPicked(true);
               }}
+              style={
+                selected
+                  ? {
+                      borderColor: 'var(--accent-bright)',
+                      backgroundColor: 'var(--accent-soft)',
+                      boxShadow: '0 0 16px var(--accent-soft)',
+                    }
+                  : undefined
+              }
               className={`flex min-h-[54px] min-w-[74px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl border px-2 py-1 transition-all active:scale-95 ${
                 selected
-                  ? 'border-[#F97316]/70 bg-[#F97316]/18 text-white shadow-[0_0_16px_rgba(249,115,22,0.18)]'
+                  ? 'text-white'
                   : 'border-white/[0.06] bg-white/[0.03] text-[#94A3B8] hover:bg-white/[0.08]'
               }`}
             >
@@ -410,11 +432,8 @@ export function ManualEntryDrawer({
           <button
             type="button"
             onClick={handleSubmit}
-            className={`min-h-[48px] w-full rounded-2xl text-[15px] font-semibold text-white transition-all active:scale-[0.99] ${
-              isIncomeEntry
-                ? 'bg-[#059669] hover:bg-[#047857]'
-                : 'bg-[#EA580C] hover:bg-[#C2410C]'
-            }`}
+            style={{ backgroundColor: isIncomeEntry ? '#059669' : 'var(--accent)' }}
+            className="min-h-[48px] w-full rounded-2xl text-[15px] font-semibold text-white transition-all hover:opacity-90 active:scale-[0.99]"
           >
             {isEditing ? 'Update entry' : 'Save expense'}
           </button>
