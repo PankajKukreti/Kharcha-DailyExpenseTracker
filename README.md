@@ -1,69 +1,78 @@
-# Kharcha: My Expense Tracker
+# ApnaParivar: Family Tree Maker
 
-## 👉 [**OPEN THE LIVE APP: https://kharchatracker.pages.dev/**](https://kharchatracker.pages.dev/)
+> ## **LIVE WORKING LINK (Click Here)**
+> # **[https://pankajkukreti.github.io/ApnaParivar-Family-Tree-Maker/](https://pankajkukreti.github.io/ApnaParivar-Family-Tree-Maker/)**
 
-**100% Free · No Login Required · Works Offline · Works on Phone & Laptop**
-
-Simple voice-first daily expense tracker. Speak or tap an expense (*"Tea 20"*), see your monthly total and budget left, and export anytime to a sheet. Zero ads, zero tracking, zero paid AI APIs.
-
----
-
-## Latest Version: **v11.2**
-
-### What's New in **v11.2** (Minimal Reminders & Calm Comparison)
-- **Future & monthly reminders:** Say or enter a future date (*"Rent 15,000 on 1 Jan 2027"*) or a monthly payment (*"Netflix 649 every month"*). Kharcha saves it as a quiet reminder instead of adding it to today's spend.
-- **One-tap confirmation when due:** When a reminder is due, one clean card asks if you want to add it with **`OK, add ₹X`**, **`Change`** (with an optional **`Save as new usual amount`** checkbox for monthly items), **`Tomorrow`**, or **`Skip`**.
-- **Quiet Reminders manager in Settings:** View, edit, pause/resume, delete, or tap **Calendar** to add a free Google Calendar alert for any reminder.
-- **Safe across phone & laptop:** Reminders sync live when signed in and use a deterministic entry ID so confirming on both devices never double-adds.
-- **Subtle month comparison:** One muted line under your monthly total shows how this month compares to last month (e.g., *₹1,200 less than last month*) only when both months have spending.
-
-### Previous Versions
-- **v11.1:** Better Google Sign-in on installed phone apps (`Try full-page sign-in`, `Copy link for browser`), 1-step visual Mic Help with `Tap here ↑` arrow and auto-listen on allow, `Check for update` link, `meta.fromCache` delete sync fix, `paymentMode` live sync, limit raised 300 → 500, iOS Safari download fix.
-- **v11.0:** Optional free Google Sign-in with live phone ↔ laptop sync (Merge or Use cloud only), local voice-to-voice replies & Q&A (*"What is my monthly spend?"*), Search bar with built-in voice mic & dropdown suggestions, past-month summary redesign (`Back to this month`), direct Feedback send, 5s Undo for both Delete and Edit, smooth theme morph, Privacy & FAQ modal.
-- **v10.x:** 100% expense-only cleanup (removed income toggle/signs), smart emojis, comma-grouped currency inputs, unified Add/Edit sheet with big date card, ErrorBoundary auto-retry + 404 screen.
-- **v9:** Offline-first PWA install, Gboard-style voice button, quick 1x/2x/3x repeat amounts, CSV sheet export & backup/restore, multi-language support (English, Hindi, Punjabi).
+**Current Version:** `v10.2 · 22 Dec 2026`  
+**Made by:** Pankaj Kukreti ([GitHub Profile](https://github.com/PankajKukreti/))  
+**Cost:** **100% Free** (no ads, no paid APIs, no tracking)
 
 ---
 
-## Common Problems & Simple Solutions
+### GitHub Repo Description *(paste into GitHub → About → Description)*
+> **Free interactive family tree maker for phone and laptop. Build big families easily, search with s/o or h/o hints, back up privately in Google Sheets, share password-locked view-only links, import from Excel, and download watermarked A4 PDFs.**
 
-| Problem | Simple Fix |
-| --- | --- |
-| **Mic is off / flashing** | Tap the icon in the address bar (**`Tap here ↑`**) → **Mic** → **Allow**. It starts listening automatically in Chrome. |
-| **No sound when Kharcha replies** | Turn up phone media volume and tap **Turn on** in the Mic Help bar (or toggle **Voice replies** in Settings). |
-| **Sign-in flashes inside installed phone app** | Tap **`Try full-page sign-in`** inside Settings, or tap **`Copy link for browser`** and sign in inside Chrome/Safari. |
-| **Sign-in fails inside WhatsApp / Instagram** | In-app browsers block Google sign-in. Tap **`Copy link for browser`** and open `https://kharchatracker.pages.dev/` in Chrome or Safari. |
-| **Phone still shows an old version** | Open **Settings** → scroll to the bottom → tap **`Check for update`** (your saved expenses stay safe). |
-| **Want to move data without login** | Open **Settings** → **Save as sheet** (`.csv`) or backup, then **Restore backup** on your other device. |
+### GitHub Repo Website *(paste into GitHub → About → Website)*
+> **[https://pankajkukreti.github.io/ApnaParivar-Family-Tree-Maker/](https://pankajkukreti.github.io/ApnaParivar-Family-Tree-Maker/)**
 
 ---
 
-## Honest Limitations (Browser Rules)
+## What ApnaParivar Does (Simple Summary)
 
-- **Cannot open phone Settings directly:** Chrome and Safari block websites from opening Settings pages for security.
-- **Voice input needs Chrome or Safari:** Some smaller browsers and in-app browsers do not support speech recognition.
-- **Installed web app pop-ups:** Android/iOS home-screen apps sometimes restrict Google sign-in pop-ups (use **`Try full-page sign-in`** or open in Chrome).
-- **Offline voice recognition:** Adding expenses manually works offline anytime; browser voice recognition needs internet on most phones.
-- **Free cloud sync cap:** Optional sync loads up to **500** latest expenses per account to stay fast and 100% free (all older items remain exportable to CSV/backup).
-
----
-
-## Privacy & Free Forever
-
-- **No login required:** Use Kharcha privately on your device right away — everything stays in your browser's local storage.
-- **Optional Google Sign-in:** Only needed if you want automatic phone ↔ laptop sync. Each account's data is strictly private and isolated by Firebase security rules.
-- **Zero billing & zero paid APIs:** Hosted free on Cloudflare Pages with Firebase free tier. No ads, no trackers, no chatbots, and no private keys in the code.
-- **Delete anytime:** **Clear all data** wipes your device; **Delete cloud copy** wipes your Google-synced copy.
+- **Easy on Laptop & Phone:** Full-screen interactive tree on laptop (`>= 768px`) and a clean vertical scrolling family list on phone (`< 768px`). Same features on both.
+- **Always Readable Text (`100%` Baseline Zoom):** Big or small trees open automatically at a comfortable, easy-to-read text size showing 3–4+ boxes clearly — shown as **`100%`** on your screen. Click **`100%`** anytime to zoom out to the whole tree.
+- **Smart Search (No Surprises):** Searching highlights the person and zooms straight to them without opening their profile drawer. Profiles open only when you click the card. Duplicate names show short hints like **`s/o`** / **`d/o`** / **`h/o`** / **`w/o`**.
+- **Two Card Views:** Switch anytime between **With photos** and **Names only** (great for large 60+ person families).
+- **Private Google Sheets Backup & Auto-Find:** Sign in with your own Google account and ApnaParivar checks your Google Drive for saved family trees right away, offering a 1-tap option to load your tree or stay on the demo. Login tokens stay in memory only.
+- **Password-Locked View-Only Share Links:** Create a private `?family=` link locked with your password before saving online. Viewers can search, view, and send comments, and need a separate download password if enabled.
+- **Protected A4 PDF Download:** Preview shows low-resolution protected pages (no right-click or save-image bypass). Clicking **Download PDF** creates a sharp A4 landscape PDF with watermark, QR code, and optional password lock.
+- **Excel / CSV Import:** Upload an entire family at once with duplicate-name protection (`No.` column supported and separate `"Not Known"` placeholders).
+- **Simple Male / Female Symbols (`♂` / `♀`):** Cards show clean, subtle `♂` and `♀` line symbols (not cartoon emojis) beside known names so families are easy to scan at any age. **Standard note:** Right now, ApnaParivar only includes **Male** and **Female** options by default; if you want extra options, feel free to copy this project and customize it for your needs.
+- **English & Hindi:** Switch language anytime inside the **`☰` Menu**.
+- **Safe Offline App (PWA):** Works offline and shows a clean **Check for update** option next to the version number in the **`☰` Menu**.
 
 ---
 
-## Run Locally (Optional)
+## Privacy & Safety
 
+- **No secret keys in code:** Zero Gemini/LLM calls, zero paid backends, zero private credentials.
+- **Demo data only in this repo:** The built-in 24-person example family uses fictional names and generated portraits. Real family data stays only on your device or inside your own private Google Sheet.
+- **Do NOT upload these to GitHub:**
+  - `firebase-applet-config.json`
+  - `public/assets/aistudio/`
+  - `node_modules/`
+  - `.env`
+
+---
+
+## How to Run Locally or Update GitHub
+
+### Run on your computer
 ```bash
 npm install
 npm run dev
-npm run lint
+```
+
+### Build production files
+```bash
 npm run build
 ```
 
-Built with React, TypeScript, Vite, Tailwind CSS, `vite-plugin-pwa`, and optional Firebase Spark sync.
+### Publishing on GitHub Pages
+1. Open this repo: **[https://github.com/PankajKukreti/ApnaParivar-Family-Tree-Maker](https://github.com/PankajKukreti/ApnaParivar-Family-Tree-Maker)**
+2. Keep **Settings → Pages → Source** set to **GitHub Actions**.
+3. For Google Sign-In on the live site, add your `VITE_FIREBASE_*` keys under **Settings → Secrets and variables → Actions**, and add **`pankajkukreti.github.io`** under **Firebase Console → Authentication → Settings → Authorized domains**.
+4. After each push, wait ~1–2 minutes and open:
+   **[https://pankajkukreti.github.io/ApnaParivar-Family-Tree-Maker/](https://pankajkukreti.github.io/ApnaParivar-Family-Tree-Maker/)**
+5. Confirm the bottom of the **`☰` Menu** shows **`v10.2 · 22 Dec 2026`**.
+
+---
+
+## Guide for Humans & AI Tools
+
+| File | What it is for |
+| --- | --- |
+| **`README.md`** | Quick overview, the one live link, and setup steps |
+| **`RULES.md`** | All product & coding rules to follow before changing code |
+| **`PROJECT_HANDOFF.md`** | File map and short update history |
+| **`DESIGN.md`** | Colors, spacing, fonts, and desktop/mobile layout rules |
