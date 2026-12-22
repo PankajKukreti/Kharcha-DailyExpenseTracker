@@ -1,9 +1,11 @@
 import { initializeApp } from 'firebase/app';
 import {
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   User,
 } from 'firebase/auth';
@@ -102,9 +104,54 @@ export type { User };
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-export async function signInWithGoogle(): Promise<User> {
-  const cred = await signInWithPopup(auth, googleProvider);
-  return cred.user;
+export function getReadableAuthError(error: unknown): string {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '')
+      : '';
+  switch (code) {
+    case 'auth/unauthorized-domain':
+      return 'Domain not allowed in Firebase. Add kharchatracker.pages.dev in Authorized domains.';
+    case 'auth/popup-blocked':
+      return 'Popup blocked on this device — switching to Google Sign-in page…';
+    case 'auth/popup-closed-by-user':
+      return 'Sign-in closed. On mobile, allow pop-ups or open in Chrome browser.';
+    case 'auth/cancelled-popup-request':
+      return 'Sign-in window closed — tap Sign in again.';
+    case 'auth/network-request-failed':
+      return 'No internet connection. Try again when online.';
+    case 'auth/web-storage-unsupported':
+      return 'Browser storage is blocked. Enable cookies/storage and try again.';
+    default:
+      return code
+        ? `Sign-in failed (${code.replace('auth/', '')}). Try opening in Chrome.`
+        : 'Sign-in cancelled or blocked. Try opening in Chrome.';
+  }
+}
+
+export async function signInWithGoogle(): Promise<User | null> {
+  try {
+    const cred = await signInWithPopup(auth, googleProvider);
+    return cred.user;
+  } catch (error) {
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code?: unknown }).code || '')
+        : '';
+    if (
+      code === 'auth/popup-blocked' ||
+      code === 'auth/operation-not-supported-in-this-environment'
+    ) {
+      await signInWithRedirect(auth, googleProvider);
+      return null;
+    }
+    throw error;
+  }
+}
+
+export async function completeRedirectSignIn(): Promise<User | null> {
+  const res = await getRedirectResult(auth);
+  return res?.user ?? null;
 }
 
 export async function signOutFromGoogle(): Promise<void> {

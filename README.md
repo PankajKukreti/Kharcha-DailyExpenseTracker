@@ -6,7 +6,7 @@ Fast, global, offline-ready daily expense tracker built for 2–3 tap and voice 
 `Kharcha — Fast offline-first daily expense tracker with Gboard-style voice input, live suggestions, auto-expanding phrase box, 1x/2x/3x quick amounts, Undo, monthly charts, and sheet export. Zero paid APIs.`
 
 ## Live URL Status
-- **Live URL (Cloudflare Workers free tier, no billing):** `https://kharcha-dailyexpensetracker.hi-0ac.workers.dev`
+- **Live URL (Cloudflare Pages free tier, no billing):** `https://kharchatracker.pages.dev/`
 - GitHub repo: `PankajKukreti/Kharcha-DailyExpenseTracker` (auto-deploys on push to `main`).
 - Future clean link option (deferred until testing completes): `kharcha.beatthemehta.in`.
 
@@ -24,8 +24,8 @@ Fast, global, offline-ready daily expense tracker built for 2–3 tap and voice 
 ## Non-Coder Upload & Free Deployment Steps
 1. Export or download your updated files from AI Studio (skipping `node_modules`, `dist`, `dev-dist`, `.aistudio`, and `public/assets/aistudio/`).
 2. **Privacy cleanup:** Exclude/delete `public/assets/aistudio/` before pushing so uploaded screenshots never go public on GitHub.
-3. Push to **`PankajKukreti/Kharcha-DailyExpenseTracker`** (`main` branch). Cloudflare Workers auto-builds (`bun run build`) and deploys (`npx wrangler deploy --assets=dist --name=kharcha-dailyexpensetracker --compatibility-date=2025-01-01`).
-4. **Refresh on Pixel 8:** Open `https://kharcha-dailyexpensetracker.hi-0ac.workers.dev` in Chrome → accept the update banner (or reopen the installed app).
+3. Push to **`PankajKukreti/Kharcha-DailyExpenseTracker`** (`main` branch). Cloudflare Pages auto-builds (`npm run build`) and deploys `dist`.
+4. **Refresh on Pixel 8:** Open `https://kharchatracker.pages.dev/` in Chrome → accept the update banner (or reopen the installed app).
 
 ## Local Development
 ```bash

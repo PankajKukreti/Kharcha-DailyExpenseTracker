@@ -53,9 +53,11 @@ import {
 import {
   auth,
   batchUploadExpensesToCloud,
+  completeRedirectSignIn,
   deleteAllCloudUserData,
   deleteExpenseInCloud,
   fetchCloudSnapshot,
+  getReadableAuthError,
   onAuthStateChanged,
   saveUserProfileToCloud,
   signInWithGoogle,
@@ -243,6 +245,15 @@ export default function App() {
   // Startup Firestore connectivity check & Auth state listener (optional Google Sign-in)
   useEffect(() => {
     void testConnection();
+    void completeRedirectSignIn()
+      .then((redirectUser) => {
+        if (redirectUser) {
+          showHint('Signed in — syncing your expenses!', 2400);
+        }
+      })
+      .catch((err) => {
+        showHint(getReadableAuthError(err), 4200);
+      });
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
       setAuthReady(true);
@@ -908,10 +919,11 @@ export default function App() {
   }, []);
 
   const handleShare = useCallback(async () => {
+    const shareUrl = 'https://kharchatracker.pages.dev/';
     const shareData = {
       title: 'Kharcha — Daily Expense Tracker',
       text: 'Simple voice-first daily expense tracker that works privately on your phone.',
-      url: window.location.href,
+      url: shareUrl,
     };
     if (navigator.share) {
       try {
@@ -922,7 +934,7 @@ export default function App() {
       }
     }
     try {
-      await navigator.clipboard.writeText(window.location.href);
+      await navigator.clipboard.writeText(shareUrl);
       showHint('Link copied — share with friends!', 2600);
     } catch {
       showHint('Copy the page link from your browser to share.', 3000);
@@ -2102,10 +2114,14 @@ export default function App() {
           onSignIn={async () => {
             setAuthBusy(true);
             try {
-              await signInWithGoogle();
-              showHint('Signed in — syncing your expenses!', 2400);
-            } catch {
-              showHint('Sign-in cancelled or blocked.', 2600);
+              const signedInUser = await signInWithGoogle();
+              if (signedInUser) {
+                showHint('Signed in — syncing your expenses!', 2400);
+              } else {
+                showHint('Opening Google Sign-in…', 2600);
+              }
+            } catch (err) {
+              showHint(getReadableAuthError(err), 4500);
             } finally {
               setAuthBusy(false);
             }
