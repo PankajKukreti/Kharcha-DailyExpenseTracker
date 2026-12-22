@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
-import { Globe, Mic, Search, SlidersHorizontal, X } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { ChevronDown, Globe, Mic, SlidersHorizontal, X } from 'lucide-react';
 import { AppLanguage, LANGUAGE_OPTIONS } from '../lib/i18n';
 
 interface QuickGuideOverlayProps {
@@ -16,21 +16,7 @@ export function QuickGuideOverlay({
   onDone,
 }: QuickGuideOverlayProps) {
   const [step, setStep] = useState(0);
-  const [langQuery, setLangQuery] = useState('');
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
-
-  const filteredLanguages = useMemo(() => {
-    const q = langQuery.trim().toLowerCase();
-    if (!q) return LANGUAGE_OPTIONS;
-    return LANGUAGE_OPTIONS.filter(
-      (opt) =>
-        opt.label.toLowerCase().includes(q) ||
-        opt.id.toLowerCase().includes(q) ||
-        (opt.id === 'hi' && 'hindi'.includes(q)) ||
-        (opt.id === 'pa' && 'punjabi'.includes(q)) ||
-        (opt.id === 'en' && 'english'.includes(q))
-    );
-  }, [langQuery]);
 
   const isLast = step === TOTAL_STEPS - 1;
 
@@ -101,50 +87,26 @@ export function QuickGuideOverlay({
             </p>
 
             <div className="relative mt-4">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" />
-              <input
-                type="text"
-                value={langQuery}
-                onChange={(e) => setLangQuery(e.target.value)}
-                placeholder="Search language…"
-                aria-label="Search language"
-                className="min-h-[42px] w-full rounded-xl border border-white/[0.14] bg-[#0B0E15] pl-9 pr-3 text-[13.5px] text-white placeholder:text-[#64748B] focus:border-[var(--accent-bright)] focus:outline-none"
+              <label htmlFor="guide-language" className="sr-only">
+                Language
+              </label>
+              <select
+                id="guide-language"
+                value={language}
+                onChange={(e) => onSelectLanguage(e.target.value as AppLanguage)}
+                className="min-h-[48px] w-full appearance-none rounded-2xl border border-white/[0.16] bg-[#0B0E15] pl-4 pr-10 text-[15px] font-semibold text-white focus:border-[var(--accent-bright)] focus:outline-none"
+              >
+                {LANGUAGE_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id} className="bg-[#0F131C] text-white">
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                className="pointer-events-none absolute right-3.5 top-1/2 h-4.5 w-4.5 -translate-y-1/2 text-[#94A3B8]"
+                aria-hidden="true"
               />
             </div>
-
-            <div className="mt-3 grid grid-cols-3 gap-2">
-              {filteredLanguages.map((opt) => {
-                const active = language === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => onSelectLanguage(opt.id)}
-                    style={
-                      active
-                        ? {
-                            backgroundColor: 'var(--accent)',
-                            color: '#FFFFFF',
-                          }
-                        : undefined
-                    }
-                    className={`min-h-[44px] rounded-full text-[13.5px] font-semibold transition-all duration-300 ease-in-out active:scale-95 ${
-                      active
-                        ? ''
-                        : 'bg-white/[0.06] text-[#CBD5E1] hover:bg-white/[0.12] hover:text-white'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-            {filteredLanguages.length === 0 && (
-              <p className="mt-2 text-center text-[12px] text-[#64748B]">
-                No matching language found.
-              </p>
-            )}
           </div>
         )}
 

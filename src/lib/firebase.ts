@@ -1,0 +1,381 @@
+import { initializeApp } from 'firebase/app';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  User,
+} from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocFromServer,
+  getDocs,
+  getFirestore,
+  limit,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import firebaseConfig from '../../firebase-applet-config.json';
+import { CategoryId, PaymentMode } from '../data/categories';
+import { AppSettings, Transaction } from './store';
+
+const app = initializeApp(firebaseConfig);
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const auth = getAuth(app);
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+let connectionTested = false;
+export async function testConnection(): Promise<void> {
+  if (connectionTested) return;
+  connectionTested = true;
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
+    }
+  }
+}
+
+export { onAuthStateChanged };
+export type { User };
+
+const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+export async function signInWithGoogle(): Promise<User> {
+  const cred = await signInWithPopup(auth, googleProvider);
+  return cred.user;
+}
+
+export async function signOutFromGoogle(): Promise<void> {
+  await signOut(auth);
+}
+
+const VALID_CATEGORIES = new Set<string>([
+  'Subscriptions',
+  'Food',
+  'Health',
+  'Entertainment',
+  'Shopping',
+  'Transport',
+  'Groceries',
+  'Bills',
+  'Other',
+]);
+
+const VALID_PAYMENT_MODES = new Set<string>(['Cash', 'Card', 'UPI/Online', 'Bank']);
+
+function sanitizeDocId(id: string): string {
+  const cleaned = id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+  return cleaned || `tx_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function buildExpensePayload(uid: string, tx: Transaction): Record<string, unknown> {
+  const category = VALID_CATEGORIES.has(tx.category) ? tx.category : 'Other';
+  const note = (tx.note || category).trim().slice(0, 80) || 'Expense';
+  const amount = Math.min(100_000_000, Math.max(0.01, Math.abs(Number(tx.amount) || 0)));
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(tx.date)
+    ? tx.date
+    : new Date().toISOString().slice(0, 10);
+  const createdAt =
+    typeof tx.createdAt === 'number' && Number.isFinite(tx.createdAt) && tx.createdAt > 0
+      ? Math.round(tx.createdAt)
+      : Date.now();
+
+  const payload: Record<string, unknown> = {
+    ownerId: uid,
+    amount,
+    type: 'expense',
+    category,
+    note,
+    date,
+    createdAt,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (tx.paymentMode && VALID_PAYMENT_MODES.has(tx.paymentMode)) {
+    payload.paymentMode = tx.paymentMode;
+  }
+  return payload;
+}
+
+export function buildUserProfilePayload(
+  user: User,
+  settings: AppSettings
+): Record<string, unknown> {
+  const currency = /^[A-Z]{3}$/.test(settings.currency) ? settings.currency : 'INR';
+  const language =
+    settings.language === 'hi' || settings.language === 'pa' ? settings.language : 'en';
+  const accentTheme =
+    settings.accentTheme === 'blue' || settings.accentTheme === 'emerald'
+      ? settings.accentTheme
+      : 'amber';
+  const interests = (settings.selectedInterests ?? [])
+    .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+    .slice(0, 15)
+    .map((x) => x.trim().slice(0, 40));
+
+  const payload: Record<string, unknown> = {
+    uid: user.uid,
+    currency,
+    language,
+    monthlyBudget: Math.min(100_000_000, Math.max(0, Number(settings.monthlyBudget) || 0)),
+    autoListenOnOpen: Boolean(settings.autoListenOnOpen),
+    soundEnabled: Boolean(settings.soundEnabled),
+    voiceRepliesEnabled: Boolean(settings.voiceRepliesEnabled ?? true),
+    hasCompletedOnboarding: Boolean(settings.hasCompletedOnboarding),
+    hasSeenGuide: Boolean(settings.hasSeenGuide),
+    accentTheme,
+    selectedInterests: interests,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (user.displayName) payload.displayName = user.displayName.slice(0, 120);
+  if (user.email) payload.email = user.email.slice(0, 160);
+  if (user.photoURL) payload.photoURL = user.photoURL.slice(0, 500);
+  return payload;
+}
+
+export async function saveUserProfileToCloud(user: User, settings: AppSettings): Promise<void> {
+  const path = `users/${user.uid}`;
+  try {
+    await setDoc(doc(db, 'users', user.uid), buildUserProfilePayload(user, settings), {
+      merge: true,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function upsertExpenseInCloud(uid: string, tx: Transaction): Promise<void> {
+  const id = sanitizeDocId(tx.id);
+  const path = `users/${uid}/expenses/${id}`;
+  try {
+    await setDoc(doc(db, 'users', uid, 'expenses', id), buildExpensePayload(uid, tx));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteExpenseInCloud(uid: string, id: string): Promise<void> {
+  const safeId = sanitizeDocId(id);
+  const path = `users/${uid}/expenses/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'expenses', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function fetchCloudSnapshot(
+  uid: string
+): Promise<{ settings: Partial<AppSettings> | null; transactions: Transaction[] }> {
+  const profilePath = `users/${uid}`;
+  const expPath = `users/${uid}/expenses`;
+  let settings: Partial<AppSettings> | null = null;
+  const transactions: Transaction[] = [];
+
+  try {
+    const profileSnap = await getDoc(doc(db, 'users', uid));
+    if (profileSnap.exists()) {
+      const d = profileSnap.data();
+      settings = {
+        currency: typeof d.currency === 'string' ? d.currency : undefined,
+        language:
+          d.language === 'en' || d.language === 'hi' || d.language === 'pa'
+            ? d.language
+            : undefined,
+        monthlyBudget: typeof d.monthlyBudget === 'number' ? d.monthlyBudget : undefined,
+        autoListenOnOpen:
+          typeof d.autoListenOnOpen === 'boolean' ? d.autoListenOnOpen : undefined,
+        soundEnabled: typeof d.soundEnabled === 'boolean' ? d.soundEnabled : undefined,
+        voiceRepliesEnabled:
+          typeof d.voiceRepliesEnabled === 'boolean' ? d.voiceRepliesEnabled : undefined,
+        hasCompletedOnboarding:
+          typeof d.hasCompletedOnboarding === 'boolean' ? d.hasCompletedOnboarding : undefined,
+        hasSeenGuide: typeof d.hasSeenGuide === 'boolean' ? d.hasSeenGuide : undefined,
+        accentTheme:
+          d.accentTheme === 'amber' || d.accentTheme === 'blue' || d.accentTheme === 'emerald'
+            ? d.accentTheme
+            : undefined,
+        selectedInterests: Array.isArray(d.selectedInterests)
+          ? d.selectedInterests.filter((x): x is string => typeof x === 'string')
+          : undefined,
+      };
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, profilePath);
+  }
+
+  try {
+    const q = query(
+      collection(db, 'users', uid, 'expenses'),
+      where('ownerId', '==', uid),
+      limit(300)
+    );
+    const snap = await getDocs(q);
+    snap.forEach((docSnap) => {
+      const d = docSnap.data();
+      if (typeof d.amount === 'number' && d.amount > 0 && typeof d.date === 'string') {
+        transactions.push({
+          id: docSnap.id,
+          amount: Math.abs(d.amount),
+          type: 'expense',
+          category: (VALID_CATEGORIES.has(d.category) ? d.category : 'Other') as CategoryId,
+          paymentMode: VALID_PAYMENT_MODES.has(d.paymentMode)
+            ? (d.paymentMode as PaymentMode)
+            : undefined,
+          note: typeof d.note === 'string' ? d.note : 'Expense',
+          date: d.date,
+          createdAt: typeof d.createdAt === 'number' ? d.createdAt : Date.now(),
+        });
+      }
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, expPath);
+  }
+
+  return { settings, transactions };
+}
+
+export async function batchUploadExpensesToCloud(
+  uid: string,
+  list: Transaction[]
+): Promise<void> {
+  const path = `users/${uid}/expenses`;
+  try {
+    const chunkSize = 400;
+    for (let i = 0; i < list.length; i += chunkSize) {
+      const batch = writeBatch(db);
+      const chunk = list.slice(i, i + chunkSize);
+      chunk.forEach((tx) => {
+        const id = sanitizeDocId(tx.id);
+        batch.set(doc(db, 'users', uid, 'expenses', id), buildExpensePayload(uid, tx));
+      });
+      await batch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteAllCloudUserData(uid: string): Promise<void> {
+  const expPath = `users/${uid}/expenses`;
+  try {
+    const q = query(
+      collection(db, 'users', uid, 'expenses'),
+      where('ownerId', '==', uid),
+      limit(450)
+    );
+    const snap = await getDocs(q);
+    if (!snap.empty) {
+      const batch = writeBatch(db);
+      snap.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+    }
+    await deleteDoc(doc(db, 'users', uid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, expPath);
+  }
+}
+
+export function subscribeToCloudExpenses(
+  uid: string,
+  onData: (txs: Transaction[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const path = `users/${uid}/expenses`;
+  const q = query(
+    collection(db, 'users', uid, 'expenses'),
+    where('ownerId', '==', uid),
+    limit(300)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: Transaction[] = [];
+      snap.forEach((docSnap) => {
+        const d = docSnap.data();
+        if (typeof d.amount === 'number' && d.amount > 0 && typeof d.date === 'string') {
+          items.push({
+            id: docSnap.id,
+            amount: Math.abs(d.amount),
+            type: 'expense',
+            category: (VALID_CATEGORIES.has(d.category) ? d.category : 'Other') as CategoryId,
+            paymentMode: VALID_PAYMENT_MODES.has(d.paymentMode)
+              ? (d.paymentMode as PaymentMode)
+              : undefined,
+            note: typeof d.note === 'string' ? d.note : 'Expense',
+            date: d.date,
+            createdAt: typeof d.createdAt === 'number' ? d.createdAt : Date.now(),
+          });
+        }
+      });
+      onData(items);
+    },
+    (error) => {
+      if (onError) onError(error);
+      else handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}

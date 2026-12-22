@@ -1,0 +1,202 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidCategory(cat) {
+      return cat in [
+        'Subscriptions',
+        'Food',
+        'Health',
+        'Entertainment',
+        'Shopping',
+        'Transport',
+        'Groceries',
+        'Bills',
+        'Other'
+      ];
+    }
+
+    function isValidPaymentMode(mode) {
+      return mode is string && mode.size() <= 32 && mode in ['Cash', 'Card', 'UPI/Online', 'Bank'];
+    }
+
+    function isValidInterests(list) {
+      return list is list
+        && list.size() <= 15
+        && (list.size() == 0 || (list[0] is string && list[0].size() <= 40));
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'currency',
+          'language',
+          'monthlyBudget',
+          'autoListenOnOpen',
+          'soundEnabled',
+          'voiceRepliesEnabled',
+          'hasCompletedOnboarding',
+          'hasSeenGuide',
+          'accentTheme',
+          'selectedInterests',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'email',
+          'photoURL',
+          'currency',
+          'language',
+          'monthlyBudget',
+          'autoListenOnOpen',
+          'soundEnabled',
+          'voiceRepliesEnabled',
+          'hasCompletedOnboarding',
+          'hasSeenGuide',
+          'accentTheme',
+          'selectedInterests',
+          'updatedAt'
+        ])
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 160))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.currency is string && data.currency.size() == 3 && data.currency.matches('^[A-Z]{3}$')
+        && data.language is string && data.language in ['en', 'hi', 'pa']
+        && data.monthlyBudget is number && data.monthlyBudget >= 0 && data.monthlyBudget <= 100000000
+        && data.autoListenOnOpen is bool
+        && data.soundEnabled is bool
+        && data.voiceRepliesEnabled is bool
+        && data.hasCompletedOnboarding is bool
+        && data.hasSeenGuide is bool
+        && data.accentTheme is string && data.accentTheme in ['amber', 'blue', 'emerald']
+        && isValidInterests(data.selectedInterests)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidExpense(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'amount',
+          'type',
+          'category',
+          'note',
+          'date',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'amount',
+          'type',
+          'category',
+          'paymentMode',
+          'note',
+          'date',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.amount is number && data.amount > 0 && data.amount <= 100000000
+        && data.type == 'expense'
+        && data.category is string && isValidCategory(data.category)
+        && (!('paymentMode' in data) || isValidPaymentMode(data.paymentMode))
+        && data.note is string && data.note.size() > 0 && data.note.size() <= 80
+        && data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.createdAt is number && data.createdAt > 0
+        && data.updatedAt == request.time;
+    }
+
+    // Private owner-only user profile & settings (no list allowed)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerified() && isValidId(userId) && isOwner(userId) && isValidUserProfile(incoming(), userId);
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'email',
+          'photoURL',
+          'currency',
+          'language',
+          'monthlyBudget',
+          'autoListenOnOpen',
+          'soundEnabled',
+          'voiceRepliesEnabled',
+          'hasCompletedOnboarding',
+          'hasSeenGuide',
+          'accentTheme',
+          'selectedInterests',
+          'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(userId) && isOwner(userId);
+
+      // Private expense entries subcollection scoped strictly to owner
+      match /expenses/{expenseId} {
+        allow get: if isValidId(userId) && isValidId(expenseId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(expenseId)
+          && isOwner(userId)
+          && isValidExpense(incoming(), userId);
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(expenseId)
+          && isOwner(userId)
+          && existing().ownerId == request.auth.uid
+          && isValidExpense(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'amount',
+            'category',
+            'paymentMode',
+            'note',
+            'date',
+            'updatedAt'
+          ]);
+        allow delete: if isVerified()
+          && isValidId(userId)
+          && isValidId(expenseId)
+          && isOwner(userId)
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}

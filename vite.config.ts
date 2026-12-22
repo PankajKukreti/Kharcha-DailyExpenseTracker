@@ -15,7 +15,7 @@ export default defineConfig(() => {
 
   return {
     define: {
-      __APP_VERSION__: JSON.stringify('10.10'),
+      __APP_VERSION__: JSON.stringify('11.0'),
       __BUILD_DATE__: JSON.stringify(buildDate),
     },
     plugins: [
@@ -26,9 +26,9 @@ export default defineConfig(() => {
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
-          name: 'Kharcha: Daily Expense Tracker',
-          short_name: 'Kharcha',
-          description: 'Fast global daily expense tracker with voice, typing, smart repeat prices, CSV export, and offline storage.',
+          name: 'Kharcha: My Expense Tracker',
+          short_name: 'Kharcha My Expense Tracker',
+          description: 'Fast global daily expense tracker with voice, typing, smart repeat prices, CSV export, and optional Google sync.',
           theme_color: '#080A0E',
           background_color: '#080A0E',
           display: 'standalone',
@@ -72,6 +72,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
           runtimeCaching: [
             {

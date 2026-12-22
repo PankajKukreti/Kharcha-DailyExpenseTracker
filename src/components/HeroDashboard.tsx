@@ -11,6 +11,7 @@ interface HeroDashboardProps {
   isCurrentMonth: boolean;
   onShiftMonth: (delta: number) => void;
   onJumpToCurrentMonth: () => void;
+  onEditBudget?: () => void;
   spentToday: number;
   spentThisMonth: number;
   monthlyBudget: number;
@@ -27,6 +28,7 @@ export function HeroDashboard({
   isCurrentMonth,
   onShiftMonth,
   onJumpToCurrentMonth,
+  onEditBudget,
   spentToday,
   spentThisMonth,
   monthlyBudget,
@@ -67,7 +69,7 @@ export function HeroDashboard({
       onTouchEnd={handleTouchEnd}
       className="relative rounded-[24px] border border-white/[0.08] bg-[#11141B]/90 px-4 py-3.5 shadow-[0_18px_48px_rgba(0,0,0,0.45)] backdrop-blur-md sm:rounded-[28px] sm:p-5"
     >
-      {/* Row 1: Label on left + Details / Hide details toggle on right (never collides!) */}
+      {/* Row 1: Label on left + Details / Hide details toggle on right */}
       <div className="flex items-center justify-between gap-2">
         <p className="min-w-0 truncate text-[12.5px] font-medium text-[#94A3B8]">
           {isCurrentMonth
@@ -80,7 +82,7 @@ export function HeroDashboard({
             type="button"
             onClick={onToggleMobileExpand}
             aria-expanded={mobileExpanded}
-            className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-full bg-white/[0.07] px-3 text-[12px] font-medium text-[#CBD5E1] transition-colors duration-300 ease-in-out hover:bg-white/[0.13] active:scale-95 lg:hidden"
+            className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-full bg-white/[0.07] px-3 text-[12px] font-medium text-[#CBD5E1] hover:bg-white/[0.13] active:scale-95 lg:hidden"
           >
             <span>{mobileExpanded ? t(language, 'hideDetails') : t(language, 'details')}</span>
             {mobileExpanded ? (
@@ -92,11 +94,11 @@ export function HeroDashboard({
         )}
       </div>
 
-      {/* Row 2: Hero Spent amount on left + compact < Month > switcher cleanly beside/below */}
+      {/* Row 2: Hero Spent amount (left) + tappable < Month > switcher (right) */}
       <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <p
-            className={`font-bold leading-[1.08] tracking-[-0.03em] tabular-nums transition-all duration-500 ease-in-out ${
+            className={`font-bold leading-[1.08] tracking-[-0.03em] tabular-nums ${
               mobileExpanded
                 ? 'text-[clamp(1.85rem,7.5vw,2.5rem)]'
                 : 'text-[clamp(1.45rem,6vw,2.5rem)] lg:text-[2.5rem]'
@@ -105,13 +107,18 @@ export function HeroDashboard({
             {formatMoney(spentThisMonth, currency, { compact: true })}
           </p>
           {hasBudget && (
-            <span className="whitespace-nowrap text-[13px] font-medium text-[#94A3B8] tabular-nums">
+            <button
+              type="button"
+              onClick={onEditBudget}
+              title="Tap to edit budget"
+              className="whitespace-nowrap border-b border-dashed border-white/25 text-[13px] font-medium text-[#94A3B8] tabular-nums hover:border-white/60 hover:text-white"
+            >
               {t(language, 'ofLabel')} {formatMoney(monthlyBudget, currency, { compact: true })}
-            </span>
+            </button>
           )}
         </div>
 
-        {/* Month switcher sits cleanly on its own side of Row 2 (hidden when collapsed on mobile) */}
+        {/* Tapping month label on past month jumps straight back to current month */}
         <div
           className={`${
             mobileExpanded ? 'flex' : 'hidden lg:flex'
@@ -121,19 +128,31 @@ export function HeroDashboard({
             type="button"
             onClick={() => onShiftMonth(-1)}
             aria-label="Previous month"
-            className="flex h-7 w-7 items-center justify-center rounded-full text-[#94A3B8] transition-colors hover:bg-white/[0.1] hover:text-white"
+            className="flex h-7 w-7 items-center justify-center rounded-full text-[#94A3B8] hover:bg-white/[0.1] hover:text-white"
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
-          <span className="min-w-[62px] text-center text-[11px] font-medium text-[#E2E8F0] tabular-nums">
+          <button
+            type="button"
+            onClick={() => {
+              if (!isCurrentMonth) onJumpToCurrentMonth();
+            }}
+            disabled={isCurrentMonth}
+            title={isCurrentMonth ? undefined : 'Tap to return to this month'}
+            className={`min-w-[68px] rounded-full px-1.5 text-center text-[11.5px] font-medium tabular-nums ${
+              isCurrentMonth
+                ? 'cursor-default text-[#E2E8F0]'
+                : 'text-[var(--accent-text)] hover:bg-white/[0.08]'
+            }`}
+          >
             {formatMonthLabel(monthPrefix)}
-          </span>
+          </button>
           <button
             type="button"
             onClick={() => onShiftMonth(1)}
             disabled={isCurrentMonth}
             aria-label="Next month"
-            className="flex h-7 w-7 items-center justify-center rounded-full text-[#94A3B8] transition-colors hover:bg-white/[0.1] hover:text-white disabled:opacity-30 disabled:hover:bg-transparent"
+            className="flex h-7 w-7 items-center justify-center rounded-full text-[#94A3B8] hover:bg-white/[0.1] hover:text-white disabled:opacity-30 disabled:hover:bg-transparent"
           >
             <ChevronRight className="h-4 w-4" />
           </button>
@@ -143,19 +162,6 @@ export function HeroDashboard({
       {/* Collapsible details section smoothly squeezed/expanded inside the SAME card */}
       <div className="summary-accordion" data-open={mobileExpanded}>
         <div className="summary-accordion-inner">
-          {!isCurrentMonth && (
-            <div className="mt-2.5 flex justify-end">
-              <button
-                type="button"
-                onClick={onJumpToCurrentMonth}
-                style={{ color: 'var(--accent-text)', backgroundColor: 'var(--accent-soft)' }}
-                className="min-h-[30px] rounded-full px-3 text-[11.5px] font-semibold transition-opacity hover:opacity-90 active:scale-95"
-              >
-                {t(language, 'backToThisMonth')}
-              </button>
-            </div>
-          )}
-
           {spentThisMonth === 0 && !hasBudget && (
             <p className="mt-2 text-[12.5px] text-[#64748B]">
               {isCurrentMonth ? t(language, 'noSpendingYet') : t(language, 'noSpendingMonth')}
@@ -168,7 +174,7 @@ export function HeroDashboard({
               className="mt-3.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]"
             >
               <div
-                className="h-full rounded-full transition-[width,background-color] duration-500 ease-in-out"
+                className="h-full rounded-full"
                 style={{
                   width: `${Math.max(spentRatio > 0 ? 4 : 0, Math.round(spentRatio * 100))}%`,
                   background: isOverBudget
@@ -181,34 +187,65 @@ export function HeroDashboard({
             </div>
           )}
 
-          {(isCurrentMonth || hasBudget) && (
-            <div
-              className={`mt-3.5 grid gap-2 border-t border-white/[0.07] pt-3 ${
-                isCurrentMonth && hasBudget ? 'grid-cols-2' : 'grid-cols-1'
-              }`}
-            >
-              {isCurrentMonth && (
+          {/* Clean uncrowded bottom row: Budget left sits cleanly opposite Today OR Back to this month */}
+          {(isCurrentMonth || hasBudget || !isCurrentMonth) && (
+            <div className="mt-3.5 flex items-center justify-between gap-3 border-t border-white/[0.07] pt-3">
+              {isCurrentMonth ? (
                 <div className="min-w-0">
                   <p className="truncate text-[12px] text-[#94A3B8]">{t(language, 'today')}</p>
                   <p className="mt-0.5 truncate text-[16px] font-semibold text-[#F1F5F9] tabular-nums">
                     {formatMoney(spentToday, currency, { compact: true })}
                   </p>
                 </div>
-              )}
-
-              {hasBudget && (
-                <div className="min-w-0">
+              ) : hasBudget ? (
+                <button
+                  type="button"
+                  onClick={onEditBudget}
+                  className="min-w-0 text-left"
+                >
                   <p className="truncate text-[12px] text-[#94A3B8]">
                     {isOverBudget ? t(language, 'overBudget') : t(language, 'budgetLeft')}
                   </p>
                   <p
                     className={`mt-0.5 truncate text-[16px] font-semibold tabular-nums ${
-                      isOverBudget ? 'text-[#FB7185]' : 'text-[#FDBA74]'
+                      isOverBudget ? 'text-[#FB7185]' : 'text-[var(--accent-text)]'
                     }`}
                   >
                     {formatMoney(Math.abs(remainingBalance), currency, { compact: true })}
                   </p>
-                </div>
+                </button>
+              ) : (
+                <span className="text-[12.5px] text-[#64748B]">Viewing past month</span>
+              )}
+
+              {isCurrentMonth ? (
+                hasBudget && (
+                  <button
+                    type="button"
+                    onClick={onEditBudget}
+                    className="min-w-0 text-right"
+                  >
+                    <p className="truncate text-[12px] text-[#94A3B8]">
+                      {isOverBudget ? t(language, 'overBudget') : t(language, 'budgetLeft')}
+                    </p>
+                    <p
+                      className={`mt-0.5 truncate text-[16px] font-semibold tabular-nums ${
+                        isOverBudget ? 'text-[#FB7185]' : 'text-[var(--accent-text)]'
+                      }`}
+                    >
+                      {formatMoney(Math.abs(remainingBalance), currency, { compact: true })}
+                    </p>
+                  </button>
+                )
+              ) : (
+                <button
+                  type="button"
+                  onClick={onJumpToCurrentMonth}
+                  style={{ color: 'var(--accent-text)', backgroundColor: 'var(--accent-soft)' }}
+                  className="inline-flex min-h-[34px] shrink-0 items-center rounded-full px-3.5 text-[12px] font-semibold hover:opacity-90 active:scale-95"
+                >
+                  {t(language, 'backToThisMonth')}
+                </button>
               )}
             </div>
           )}

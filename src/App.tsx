@@ -50,13 +50,31 @@ import {
   shiftMonthPrefix,
   Transaction,
 } from './lib/store';
+import {
+  auth,
+  batchUploadExpensesToCloud,
+  deleteAllCloudUserData,
+  deleteExpenseInCloud,
+  fetchCloudSnapshot,
+  onAuthStateChanged,
+  saveUserProfileToCloud,
+  signInWithGoogle,
+  signOutFromGoogle,
+  subscribeToCloudExpenses,
+  testConnection,
+  upsertExpenseInCloud,
+  User,
+} from './lib/firebase';
 import { useInstallPrompt } from './lib/useInstallPrompt';
 import { useVoiceRecognition } from './lib/useVoiceRecognition';
+import { speakText, stopSpeaking, tryAnswerInAppQuestion } from './lib/voiceAssistant';
 import { CategoryBar } from './components/CategoryBar';
 import { FeedbackModal } from './components/FeedbackModal';
 import { HeroDashboard } from './components/HeroDashboard';
 import { InterestOnboarding } from './components/InterestOnboarding';
 import { ManualEntryDrawer } from './components/ManualEntryDrawer';
+import { MicHelpModal } from './components/MicHelpModal';
+import { PrivacyFaqModal } from './components/PrivacyFaqModal';
 import { PwaUpdateBanner } from './components/PwaUpdateBanner';
 import { QuickGuideOverlay } from './components/QuickGuideOverlay';
 import { SettingsModal } from './components/SettingsModal';
@@ -105,7 +123,23 @@ export default function App() {
   const [showGuide, setShowGuide] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [autoFocusBudget, setAutoFocusBudget] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
+  const [showPrivacy, setShowPrivacy] = useState(false);
+  const [micHelpReason, setMicHelpReason] = useState<
+    'permission' | 'no-mic' | 'unsupported' | 'muted' | 'error' | null
+  >(null);
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'offline'>('idle');
+  const [pendingCloudMerge, setPendingCloudMerge] = useState<{
+    user: User;
+    cloudSettings: Partial<AppSettings> | null;
+    cloudTransactions: Transaction[];
+  } | null>(null);
+  const [undoEdit, setUndoEdit] = useState<Transaction | null>(null);
+  const [searchVoiceActive, setSearchVoiceActive] = useState(false);
   const [showExportConfirm, setShowExportConfirm] = useState(false);
   const [pendingRestore, setPendingRestore] = useState<AppState | null>(null);
   const [showPersonalizeHighlight, setShowPersonalizeHighlight] = useState(false);
@@ -167,6 +201,11 @@ export default function App() {
     scrollLeft: 0,
     moved: false,
   });
+  const settingsSyncTimerRef = useRef<number | null>(null);
+  const editUndoTimerRef = useRef<number | null>(null);
+  const userRef = useRef<User | null>(null);
+  const cloudInitializedUidRef = useRef<string | null>(null);
+  const searchVoiceRef = useRef<boolean>(false);
 
   const currentMonth = getMonthPrefix();
   const pendingVoice = voiceQueue[voiceQueueIndex] ?? null;
@@ -192,6 +231,104 @@ export default function App() {
   useEffect(() => {
     manualDraftRef.current = manualDraft;
   }, [manualDraft]);
+
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+
+  useEffect(() => {
+    searchVoiceRef.current = searchVoiceActive;
+  }, [searchVoiceActive]);
+
+  // Startup Firestore connectivity check & Auth state listener (optional Google Sign-in)
+  useEffect(() => {
+    void testConnection();
+    const unsub = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+      if (!nextUser) {
+        cloudInitializedUidRef.current = null;
+        setSyncStatus('idle');
+        return;
+      }
+      if (cloudInitializedUidRef.current === nextUser.uid) return;
+      cloudInitializedUidRef.current = nextUser.uid;
+      setSyncStatus('syncing');
+      try {
+        const snap = await fetchCloudSnapshot(nextUser.uid);
+        const localIsReal =
+          !stateRef.current.isDemo && stateRef.current.transactions.length > 0;
+        const cloudHasData = snap.transactions.length > 0;
+
+        if (localIsReal && cloudHasData) {
+          // Ask user once whether to Merge both or Use cloud only
+          setPendingCloudMerge({
+            user: nextUser,
+            cloudSettings: snap.settings,
+            cloudTransactions: snap.transactions,
+          });
+          setSyncStatus('synced');
+        } else if (cloudHasData) {
+          // Empty or sample local -> auto-load cloud immediately
+          setState((prev) => ({
+            transactions: snap.transactions,
+            settings: { ...prev.settings, ...(snap.settings ?? {}) },
+            isDemo: false,
+          }));
+          setSyncStatus('synced');
+        } else if (localIsReal) {
+          // Cloud empty, real local entries exist -> upload silently to user's private cloud
+          await saveUserProfileToCloud(nextUser, stateRef.current.settings);
+          await batchUploadExpensesToCloud(nextUser.uid, stateRef.current.transactions);
+          setSyncStatus('synced');
+        } else {
+          // Both empty/sample -> save initial profile settings
+          await saveUserProfileToCloud(nextUser, stateRef.current.settings);
+          setSyncStatus('synced');
+        }
+      } catch {
+        setSyncStatus(navigator.onLine ? 'idle' : 'offline');
+      }
+    });
+    return unsub;
+  }, []);
+
+  // Simultaneous real-time mobile <-> laptop expense sync when signed in
+  useEffect(() => {
+    if (!authReady || !user || pendingCloudMerge) return;
+    if (!isOnline) {
+      setSyncStatus('offline');
+      return;
+    }
+    const uid = user.uid;
+    const unsub = subscribeToCloudExpenses(
+      uid,
+      (cloudTxs) => {
+        setSyncStatus('synced');
+        if (cloudTxs.length === 0) return;
+        setState((prev) => {
+          const sameLen = prev.transactions.length === cloudTxs.length && !prev.isDemo;
+          if (sameLen) {
+            const sig = (list: Transaction[]) =>
+              list
+                .map((t) => `${t.id}:${t.amount}:${t.note}:${t.category}:${t.date}`)
+                .sort()
+                .join('|');
+            if (sig(prev.transactions) === sig(cloudTxs)) return prev;
+          }
+          return {
+            ...prev,
+            transactions: cloudTxs,
+            isDemo: false,
+          };
+        });
+      },
+      () => {
+        setSyncStatus('offline');
+      }
+    );
+    return unsub;
+  }, [authReady, isOnline, pendingCloudMerge, user]);
 
   const currencySpec = getCurrencySpec(state.settings.currency);
 
@@ -315,11 +452,24 @@ export default function App() {
         isDemo: false,
         transactions: prev.isDemo ? [tx] : [tx, ...prev.transactions],
       }));
+      if (userRef.current) {
+        setSyncStatus('syncing');
+        void upsertExpenseInCloud(userRef.current.uid, tx)
+          .then(() => setSyncStatus('synced'))
+          .catch(() => setSyncStatus('offline'));
+      }
       highlightNewEntry(tx.id);
-      flashSuccess(
-        `Saved ${tx.note} · ${formatMoney(tx.amount, stateRef.current.settings.currency, { compact: true })}`,
-        tx.type === 'income'
-      );
+      const formattedAmt = formatMoney(tx.amount, stateRef.current.settings.currency, {
+        compact: true,
+      });
+      flashSuccess(`Saved ${tx.note} · ${formattedAmt}`, tx.type === 'income');
+      if (stateRef.current.settings.voiceRepliesEnabled ?? true) {
+        speakText(
+          `Saved ${tx.note}, ${formattedAmt}.`,
+          stateRef.current.settings.language ?? 'en',
+          stateRef.current.settings.currency
+        );
+      }
     },
     [flashSuccess, highlightNewEntry]
   );
@@ -353,6 +503,15 @@ export default function App() {
       const cleaned = rawText.trim();
       if (!cleaned) return;
 
+      // If voice was triggered from inside the Search bar, just fill Search & exit
+      if (searchVoiceRef.current) {
+        setSearchVoiceActive(false);
+        setActiveFilter('All');
+        setSelectedPills([]);
+        setSearchQuery(cleaned);
+        return;
+      }
+
       setOverrideOrbState('processing');
       if (processTimerRef.current !== null) {
         window.clearTimeout(processTimerRef.current);
@@ -380,6 +539,9 @@ export default function App() {
             ...prev,
             transactions: prev.transactions.filter((t) => t.id !== target.id),
           }));
+          if (userRef.current) {
+            void deleteExpenseInCloud(userRef.current.uid, target.id).catch(() => {});
+          }
           queueDeletedEntries([target]);
           playUndoChime();
           triggerHaptic(12);
@@ -397,16 +559,18 @@ export default function App() {
             return;
           }
           const target = sorted[0];
+          const updated = { ...target, amount: result.amount };
           setState((prev) => ({
             ...prev,
-            transactions: prev.transactions.map((t) =>
-              t.id === target.id ? { ...t, amount: result.amount } : t
-            ),
+            transactions: prev.transactions.map((t) => (t.id === target.id ? updated : t)),
           }));
+          if (userRef.current) {
+            void upsertExpenseInCloud(userRef.current.uid, updated).catch(() => {});
+          }
           highlightNewEntry(target.id);
           flashSuccess(
             `Updated ${target.note} to ${formatMoney(result.amount, stateRef.current.settings.currency, { compact: true })}`,
-            target.type === 'income'
+            false
           );
           return;
         }
@@ -425,9 +589,43 @@ export default function App() {
           return;
         }
 
+        // Check local zero-API in-app Q&A & calm wise voice replies!
+        const liveStats = computeDashboardStats(
+          stateRef.current.transactions,
+          stateRef.current.settings.monthlyBudget,
+          getMonthPrefix()
+        );
+        const qa = tryAnswerInAppQuestion(
+          cleaned,
+          {
+            spentToday: liveStats.spentToday,
+            spentThisMonth: liveStats.spentThisMonth,
+            monthlyBudget: stateRef.current.settings.monthlyBudget,
+            remainingBalance: liveStats.remainingBalance,
+            daysLeft: liveStats.daysLeft,
+            breakdown: liveStats.breakdown,
+          },
+          stateRef.current.transactions,
+          stateRef.current.settings.currency
+        );
         setOverrideOrbState('idle');
-        showHint('Try saying “Tea 20”, “Burger 20 and Pastry 20”, or “Salary 5000”.', 3800);
-      }, 220);
+        if (qa) {
+          if (qa.shouldExpandSummary) {
+            setMobileSummaryExpanded(true);
+          }
+          showHint(qa.answer, 4800);
+          if (stateRef.current.settings.voiceRepliesEnabled ?? true) {
+            speakText(
+              qa.answer,
+              stateRef.current.settings.language ?? 'en',
+              stateRef.current.settings.currency
+            );
+          }
+          return;
+        }
+
+        showHint('Try saying “Tea 20” or “What is my monthly spend?”.', 3800);
+      }, 200);
     },
     [flashSuccess, highlightNewEntry, queueDeletedEntries, showHint]
   );
@@ -437,17 +635,23 @@ export default function App() {
     language: lang,
     onFinalTranscript: processTranscript,
     onNoSpeech: () => {
+      setSearchVoiceActive(false);
       setOverrideOrbState('idle');
-      showHint("Didn't hear anything — tap the orb or type manually.", 3000);
+      showHint("Didn't hear anything — tap the mic or type below.", 3000);
     },
-    onUnavailable: (_reason, message) => {
+    onUnavailable: (reason, message) => {
+      setSearchVoiceActive(false);
       setOverrideOrbState('idle');
       showHint(message, 3600);
-      window.setTimeout(() => {
-        if (!manualDraftRef.current) {
-          setManualDraft({});
-        }
-      }, 320);
+      if (reason === 'permission' || reason === 'no-mic' || reason === 'unsupported') {
+        setMicHelpReason(reason);
+      } else {
+        window.setTimeout(() => {
+          if (!manualDraftRef.current) {
+            setManualDraft({});
+          }
+        }, 320);
+      }
     },
   });
 
@@ -530,6 +734,8 @@ export default function App() {
         setVoiceQueue([]);
         setVoiceQueueIndex(0);
       } else if (manualDraft) setManualDraft(null);
+      else if (micHelpReason) setMicHelpReason(null);
+      else if (showPrivacy) setShowPrivacy(false);
       else if (showFeedback) setShowFeedback(false);
       else if (showSettings) setShowSettings(false);
       else if (showOnboarding) setShowOnboarding(false);
@@ -543,6 +749,7 @@ export default function App() {
   }, [
     duplicateCandidate,
     manualDraft,
+    micHelpReason,
     pendingRestore,
     pendingVoice,
     selectMode,
@@ -550,6 +757,7 @@ export default function App() {
     showFeedback,
     showGuide,
     showOnboarding,
+    showPrivacy,
     showSettings,
   ]);
 
@@ -615,14 +823,26 @@ export default function App() {
     (payload: Omit<Transaction, 'id' | 'createdAt'>, existingId?: string) => {
       setManualDraft(null);
       if (existingId) {
+        const previous = stateRef.current.transactions.find((t) => t.id === existingId) ?? null;
+        const updatedTx = previous ? { ...previous, ...payload } : null;
         setState((prev) => ({
           ...prev,
           transactions: prev.transactions.map((t) =>
             t.id === existingId ? { ...t, ...payload } : t
           ),
         }));
+        if (updatedTx && userRef.current) {
+          void upsertExpenseInCloud(userRef.current.uid, updatedTx).catch(() => {});
+        }
+        if (previous) {
+          if (editUndoTimerRef.current !== null) window.clearTimeout(editUndoTimerRef.current);
+          setUndoEdit(previous);
+          editUndoTimerRef.current = window.setTimeout(() => {
+            setUndoEdit(null);
+          }, UNDO_WINDOW_MS);
+        }
         highlightNewEntry(existingId);
-        flashSuccess('Entry updated', payload.type === 'income');
+        flashSuccess('Entry updated', false);
         return;
       }
       saveOrGuardDuplicate(payload);
@@ -638,6 +858,9 @@ export default function App() {
         ...prev,
         transactions: prev.transactions.filter((t) => t.id !== id),
       }));
+      if (userRef.current) {
+        void deleteExpenseInCloud(userRef.current.uid, id).catch(() => {});
+      }
       if (target) queueDeletedEntries([target]);
       playUndoChime();
       triggerHaptic(10);
@@ -653,6 +876,11 @@ export default function App() {
       ...prev,
       transactions: prev.transactions.filter((t) => !idSet.has(t.id)),
     }));
+    if (userRef.current) {
+      removed.forEach((tx) => {
+        void deleteExpenseInCloud(userRef.current!.uid, tx.id).catch(() => {});
+      });
+    }
     setSelectMode(false);
     setSelectedIds([]);
     queueDeletedEntries(removed);
@@ -661,10 +889,22 @@ export default function App() {
   }, [queueDeletedEntries, selectedIds]);
 
   const handleUpdateSettings = useCallback((patch: Partial<AppSettings>) => {
-    setState((prev) => ({
-      ...prev,
-      settings: { ...prev.settings, ...patch },
-    }));
+    setState((prev) => {
+      const nextSettings = { ...prev.settings, ...patch };
+      if (userRef.current) {
+        if (settingsSyncTimerRef.current !== null) {
+          window.clearTimeout(settingsSyncTimerRef.current);
+        }
+        const activeUser = userRef.current;
+        settingsSyncTimerRef.current = window.setTimeout(() => {
+          void saveUserProfileToCloud(activeUser, nextSettings).catch(() => {});
+        }, 800);
+      }
+      return {
+        ...prev,
+        settings: nextSettings,
+      };
+    });
   }, []);
 
   const handleShare = useCallback(async () => {
@@ -1112,11 +1352,23 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => setShowSettings(true)}
+              onClick={() => {
+                setAutoFocusBudget(false);
+                setShowSettings(true);
+              }}
               aria-label="Open settings"
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.1] bg-[#121620]/90 text-[#CBD5E1] transition-colors hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+              className="flex h-10 items-center justify-center gap-2 rounded-full border border-white/[0.1] bg-[#121620]/90 text-[#CBD5E1] hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 px-1.5"
             >
-              <Settings className="h-[18px] w-[18px]" />
+              {user?.photoURL ? (
+                <img
+                  src={user.photoURL}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  className="h-7 w-7 rounded-full object-cover"
+                />
+              ) : (
+                <Settings className="h-[18px] w-[18px] mx-1" />
+              )}
             </button>
           </header>
         )}
@@ -1134,6 +1386,10 @@ export default function App() {
               onJumpToCurrentMonth={() => {
                 setSelectedMonth(currentMonth);
                 setActiveFilter('All');
+              }}
+              onEditBudget={() => {
+                setAutoFocusBudget(true);
+                setShowSettings(true);
               }}
               spentToday={stats.spentToday}
               spentThisMonth={stats.spentThisMonth}
@@ -1157,11 +1413,11 @@ export default function App() {
 
           {/* Right column: min-w-0 ensures horizontal filter strip scrolls smoothly */}
           <div className="min-w-0 space-y-3.5">
-            {/* Higher-contrast Search bar + focus-only quick chips */}
-            <div>
+            {/* Bigger Search bar with built-in Voice Search mic & Google-style dropdown */}
+            <div className="relative z-20">
               <div className="relative">
                 <Search
-                  className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#94A3B8]"
+                  className="pointer-events-none absolute left-4 top-1/2 h-[19px] w-[19px] -translate-y-1/2 text-[#94A3B8]"
                   aria-hidden="true"
                 />
                 <input
@@ -1169,7 +1425,7 @@ export default function App() {
                   enterKeyHint="search"
                   value={searchQuery}
                   onFocus={() => setSearchFocused(true)}
-                  onBlur={() => window.setTimeout(() => setSearchFocused(false), 140)}
+                  onBlur={() => window.setTimeout(() => setSearchFocused(false), 160)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.currentTarget.blur();
@@ -1178,56 +1434,86 @@ export default function App() {
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={t(lang, 'searchPlaceholder')}
                   aria-label="Search transactions"
-                  className="min-h-[48px] w-full rounded-2xl border border-white/[0.16] bg-[#161B26] pl-11 pr-10 text-[14.5px] font-medium text-white shadow-[0_6px_20px_rgba(0,0,0,0.3)] placeholder:text-[#94A3B8]/80 focus:border-[var(--accent-bright)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-soft)]"
+                  className={`w-full rounded-2xl border bg-[#161B26] pl-12 pr-20 font-medium text-white shadow-[0_8px_24px_rgba(0,0,0,0.34)] placeholder:text-[#94A3B8]/80 focus:outline-none ${
+                    searchFocused || searchQuery
+                      ? 'min-h-[54px] border-[var(--accent-bright)] text-[16px] ring-2 ring-[var(--accent-soft)]'
+                      : 'min-h-[48px] border-white/[0.16] text-[14.5px]'
+                  }`}
                 />
-                {searchQuery && (
+                <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1">
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      aria-label="Clear search"
+                      onClick={() => setSearchQuery('')}
+                      className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.1] text-[#CBD5E1] hover:bg-white/[0.18] hover:text-white"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  )}
                   <button
                     type="button"
-                    aria-label="Clear search"
-                    onClick={() => setSearchQuery('')}
-                    className="absolute right-2.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-white/[0.1] text-[#CBD5E1] hover:bg-white/[0.18] hover:text-white"
+                    aria-label="Voice search"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      if (voice.isActive && searchVoiceActive) {
+                        voice.stop();
+                        setSearchVoiceActive(false);
+                      } else {
+                        setSearchVoiceActive(true);
+                        searchVoiceRef.current = true;
+                        startVoice(false);
+                      }
+                    }}
+                    style={
+                      searchVoiceActive && voice.isActive
+                        ? { backgroundColor: 'var(--accent)', color: '#FFFFFF' }
+                        : undefined
+                    }
+                    className={`flex h-9 w-9 items-center justify-center rounded-full active:scale-95 ${
+                      searchVoiceActive && voice.isActive
+                        ? 'animate-pulse'
+                        : 'bg-white/[0.08] text-[#CBD5E1] hover:bg-white/[0.16] hover:text-white'
+                    }`}
                   >
-                    <X className="h-4 w-4" />
+                    <Mic className="h-4 w-4" />
                   </button>
-                )}
+                </div>
               </div>
 
-              {searchFocused && !searchQuery.trim() && (
-                <div className="mt-2 flex flex-wrap gap-1.5 px-1">
-                  {FOCUS_SEARCH_CHIPS.map((chip) => (
-                    <button
-                      key={chip}
-                      type="button"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        setActiveFilter('All');
-                        setSelectedPills([]);
-                        setSearchQuery(chip);
-                      }}
-                      className="min-h-[30px] rounded-full border border-white/[0.1] bg-[#1E293B]/90 px-3 text-[12px] font-medium text-[#E2E8F0] transition-colors hover:bg-[#334155] active:scale-95"
-                    >
-                      {chip}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {searchSuggestions.length > 0 && (
-                <div className="mt-2 flex flex-wrap gap-1.5 px-1">
-                  {searchSuggestions.map((sug) => (
-                    <button
-                      key={sug}
-                      type="button"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        setSearchQuery(sug);
-                      }}
-                      style={{ color: 'var(--accent-text)', boxShadow: '0 0 0 1px var(--accent-soft)' }}
-                      className="min-h-[30px] rounded-full bg-[#1E293B] px-3 text-[12px] font-medium transition-transform hover:bg-[#334155] active:scale-95"
-                    >
-                      {sug}
-                    </button>
-                  ))}
+              {/* Google-style dropdown suggestion list attached directly under Search */}
+              {searchFocused && (
+                <div
+                  role="listbox"
+                  aria-label="Search suggestions"
+                  className="animate-fade-in absolute inset-x-0 top-full mt-1.5 overflow-hidden rounded-2xl border border-white/[0.12] bg-[#131823] shadow-[0_18px_40px_rgba(0,0,0,0.6)]"
+                >
+                  {(searchQuery.trim() ? searchSuggestions : [...FOCUS_SEARCH_CHIPS]).map(
+                    (item) => (
+                      <button
+                        key={item}
+                        type="button"
+                        role="option"
+                        aria-selected={false}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setActiveFilter('All');
+                          setSelectedPills([]);
+                          setSearchQuery(item);
+                          setSearchFocused(false);
+                        }}
+                        className="flex min-h-[44px] w-full items-center gap-3 border-b border-white/[0.05] px-4 text-left text-[14px] font-medium text-[#E2E8F0] last:border-b-0 hover:bg-white/[0.07]"
+                      >
+                        <Search className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
+                        <span className="truncate">{item}</span>
+                      </button>
+                    )
+                  )}
+                  {searchQuery.trim() && searchSuggestions.length === 0 && (
+                    <p className="px-4 py-3 text-[13px] text-[#94A3B8]">
+                      Press Enter to search &ldquo;{searchQuery.trim()}&rdquo;
+                    </p>
+                  )}
                 </div>
               )}
             </div>
@@ -1661,37 +1947,76 @@ export default function App() {
         </div>
       )}
 
-      {/* Unified Calm Bottom Voice Dock */}
-      <VoiceDock
-        orbState={orbState}
-        language={lang}
-        detectedType={detectedVoiceType}
-        interimText={voice.interimText}
-        livePills={livePills}
-        statusHint={statusHint}
-        onTapStartStop={() => {
-          if (voice.isActive) {
-            voice.stop();
-          } else {
-            startVoice(false);
-          }
-        }}
-        onHoldStart={() => {
-          if (!voice.isActive) {
-            startVoice(true);
-          }
-        }}
-        onHoldEnd={() => {
-          if (holdModeRef.current && voice.isActive) {
-            voice.stop();
-          }
-        }}
-        onOpenPersonalize={() => setShowOnboarding(true)}
-        onOpenManual={() => {
-          voice.cancel();
-          setManualDraft({});
-        }}
-      />
+      {/* 5-second Undo Edit toast */}
+      {undoEdit && deletedStack.length === 0 && (
+        <div
+          role="status"
+          className="animate-toast-in fixed inset-x-0 bottom-[132px] z-40 flex justify-center px-4"
+        >
+          <div className="flex max-w-[360px] items-center gap-3 rounded-full border border-white/[0.14] bg-[#161B26]/95 px-4 py-2 text-[13px] text-white shadow-2xl backdrop-blur-md">
+            <span>Updated {undoEdit.note}</span>
+            <button
+              type="button"
+              onClick={() => {
+                const prevTx = undoEdit;
+                setUndoEdit(null);
+                setState((prev) => ({
+                  ...prev,
+                  transactions: prev.transactions.map((t) =>
+                    t.id === prevTx.id ? prevTx : t
+                  ),
+                }));
+                if (userRef.current) {
+                  void upsertExpenseInCloud(userRef.current.uid, prevTx).catch(() => {});
+                }
+                showHint('Change undone.', 1800);
+              }}
+              style={{ color: 'var(--accent-text)' }}
+              className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-full bg-white/[0.1] px-3 text-[12.5px] font-semibold hover:bg-white/[0.16]"
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+              <span>{t(lang, 'undo')}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Unified Calm Bottom Voice Dock (hidden while typing in Search so it never covers the keyboard) */}
+      {!(searchFocused && !searchVoiceActive) && (
+        <VoiceDock
+          orbState={orbState}
+          language={lang}
+          detectedType={detectedVoiceType}
+          interimText={voice.interimText}
+          livePills={livePills}
+          statusHint={statusHint}
+          onTapStartStop={() => {
+            stopSpeaking();
+            if (voice.isActive) {
+              voice.stop();
+            } else {
+              startVoice(false);
+            }
+          }}
+          onHoldStart={() => {
+            stopSpeaking();
+            if (!voice.isActive) {
+              startVoice(true);
+            }
+          }}
+          onHoldEnd={() => {
+            if (holdModeRef.current && voice.isActive) {
+              voice.stop();
+            }
+          }}
+          onOpenPersonalize={() => setShowOnboarding(true)}
+          onOpenManual={() => {
+            stopSpeaking();
+            voice.cancel();
+            setManualDraft({});
+          }}
+        />
+      )}
 
       {/* Voice Confirmation Card (supports multi-item queue, extra-details notice, alias hint, Other hint & typo guard) */}
       {pendingVoice && (
@@ -1757,8 +2082,7 @@ export default function App() {
             if (personalizeBannerTimerRef.current !== null) {
               window.clearTimeout(personalizeBannerTimerRef.current);
             }
-            const addedCount = Object.values(quickItems).reduce((n, list) => n + list.length, 0);
-            showHint(`Added ${addedCount} smart suggestions for you!`, 3200);
+            showHint('Categories updated', 2200);
           }}
           onSkip={() => setShowOnboarding(false)}
         />
@@ -1771,18 +2095,50 @@ export default function App() {
           isDemo={Boolean(state.isDemo)}
           entryCount={state.transactions.length}
           installStatus={installStatus}
+          user={user}
+          authBusy={authBusy}
+          syncStatus={syncStatus}
+          autoFocusBudget={autoFocusBudget}
+          onSignIn={async () => {
+            setAuthBusy(true);
+            try {
+              await signInWithGoogle();
+              showHint('Signed in — syncing your expenses!', 2400);
+            } catch {
+              showHint('Sign-in cancelled or blocked.', 2600);
+            } finally {
+              setAuthBusy(false);
+            }
+          }}
+          onSignOut={async () => {
+            try {
+              await signOutFromGoogle();
+              cloudInitializedUidRef.current = null;
+              const fresh = createDefaultSettings(state.settings.currency);
+              setState({
+                transactions: [],
+                settings: { ...fresh, language: state.settings.language, accentTheme: state.settings.accentTheme, hasSeenGuide: true },
+                isDemo: false,
+              });
+              setShowSettings(false);
+              showHint('Signed out — local view cleared.', 2600);
+            } catch {
+              showHint('Could not sign out right now.', 2400);
+            }
+          }}
+          onDeleteCloudData={async () => {
+            if (!user) return;
+            try {
+              await deleteAllCloudUserData(user.uid);
+              showHint('Cloud copy deleted.', 2600);
+            } catch {
+              showHint('Could not delete cloud copy right now.', 2600);
+            }
+          }}
           onUpdateSettings={(patch) => {
             handleUpdateSettings(patch);
             if (patch.currency) {
               showHint(`Currency set to ${patch.currency}`, 2000);
-            } else if (patch.accentTheme) {
-              const name =
-                patch.accentTheme === 'blue'
-                  ? 'Blue'
-                  : patch.accentTheme === 'emerald'
-                    ? 'Green'
-                    : 'Amber';
-              showHint(`Theme set to ${name}`, 1800);
             }
           }}
           onExportSheet={() => {
@@ -1805,6 +2161,14 @@ export default function App() {
             setShowSettings(false);
             setShowFeedback(true);
           }}
+          onOpenMicHelp={() => {
+            setShowSettings(false);
+            setMicHelpReason('permission');
+          }}
+          onOpenPrivacy={() => {
+            setShowSettings(false);
+            setShowPrivacy(true);
+          }}
           onInstallApp={async () => {
             const outcome = await installStatus.promptInstall();
             if (outcome === 'accepted') {
@@ -1825,7 +2189,10 @@ export default function App() {
             });
             showHint('All data cleared.', 2600);
           }}
-          onClose={() => setShowSettings(false)}
+          onClose={() => {
+            setAutoFocusBudget(false);
+            setShowSettings(false);
+          }}
         />
       )}
 
@@ -1990,16 +2357,98 @@ export default function App() {
         </div>
       )}
 
-      {/* Feedback Sheet */}
+      {/* First-time Cloud Sign-in Merge/Replace Prompt */}
+      {pendingCloudMerge && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Merge local and cloud entries"
+          className="fixed inset-0 z-[85] flex items-center justify-center bg-black/75 px-5 backdrop-blur-xs animate-fade-in"
+        >
+          <div className="animate-sheet-up w-full max-w-[360px] rounded-[26px] border border-white/[0.12] bg-[#121620] p-5 shadow-2xl">
+            <h2 className="text-[18px] font-semibold text-white">Merge your entries?</h2>
+            <p className="mt-2 text-[13.5px] leading-relaxed text-[#CBD5E1]">
+              You have <strong className="text-white">{state.transactions.length}</strong> entries on this device and{' '}
+              <strong className="text-white">{pendingCloudMerge.cloudTransactions.length}</strong> saved in your Google account.
+            </p>
+            <div className="mt-4 space-y-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  const target = pendingCloudMerge;
+                  setPendingCloudMerge(null);
+                  const { merged } = mergeTransactions(
+                    target.cloudTransactions,
+                    stateRef.current.transactions
+                  );
+                  const mergedSettings = {
+                    ...stateRef.current.settings,
+                    ...(target.cloudSettings ?? {}),
+                  };
+                  setState({ transactions: merged, settings: mergedSettings, isDemo: false });
+                  await saveUserProfileToCloud(target.user, mergedSettings).catch(() => {});
+                  await batchUploadExpensesToCloud(target.user.uid, merged).catch(() => {});
+                  showHint('Merged and synced!', 2600);
+                }}
+                style={{ backgroundColor: 'var(--accent)' }}
+                className="min-h-[46px] w-full rounded-full text-[14px] font-semibold text-white hover:opacity-90"
+              >
+                Merge both
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = pendingCloudMerge;
+                  setPendingCloudMerge(null);
+                  setState({
+                    transactions: target.cloudTransactions,
+                    settings: {
+                      ...stateRef.current.settings,
+                      ...(target.cloudSettings ?? {}),
+                    },
+                    isDemo: false,
+                  });
+                  showHint('Loaded cloud entries.', 2400);
+                }}
+                className="min-h-[44px] w-full rounded-full bg-white/[0.08] text-[13.5px] font-medium text-[#E2E8F0] hover:bg-white/[0.14]"
+              >
+                Use cloud only
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Feedback Sheet (direct send — no Gmail redirect) */}
       {showFeedback && (
         <FeedbackModal
           onSent={() => {
             setShowFeedback(false);
-            showHint('Opening your mail app to send feedback.', 2800);
+            showHint('Feedback sent — thank you!', 2800);
           }}
           onClose={() => setShowFeedback(false)}
         />
       )}
+
+      {/* Step-by-step Phone & Laptop Mic Help */}
+      {micHelpReason && (
+        <MicHelpModal
+          reason={micHelpReason}
+          soundEnabled={state.settings.soundEnabled}
+          voiceRepliesEnabled={state.settings.voiceRepliesEnabled ?? true}
+          onEnableSound={() => {
+            handleUpdateSettings({ soundEnabled: true, voiceRepliesEnabled: true });
+            showHint('Sound & voice replies turned on.', 2200);
+          }}
+          onRetryMic={() => {
+            startVoice(false);
+          }}
+          onClose={() => setMicHelpReason(null)}
+        />
+      )}
+
+      {/* Privacy & Collapsible FAQ */}
+      {showPrivacy && <PrivacyFaqModal onClose={() => setShowPrivacy(false)} />}
 
       {/* Once-ever 3-step quick guide (Language first with search!) */}
       {showGuide && (

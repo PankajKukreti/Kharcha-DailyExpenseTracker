@@ -22,6 +22,7 @@ export interface AppSettings {
   monthlyBudget: number;
   autoListenOnOpen: boolean;
   soundEnabled: boolean;
+  voiceRepliesEnabled: boolean;
   hasCompletedOnboarding: boolean;
   hasSeenGuide: boolean;
   accentTheme: AccentTheme;
@@ -48,6 +49,7 @@ export function createDefaultSettings(currency = detectDefaultCurrency()): AppSe
     monthlyBudget: 0,
     autoListenOnOpen: false,
     soundEnabled: true,
+    voiceRepliesEnabled: true,
     hasCompletedOnboarding: false,
     hasSeenGuide: false,
     accentTheme: 'amber',

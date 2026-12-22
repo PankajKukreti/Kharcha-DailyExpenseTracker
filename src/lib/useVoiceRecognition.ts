@@ -55,6 +55,7 @@ export type VoiceUnavailableReason =
   | 'offline'
   | 'unsupported'
   | 'permission'
+  | 'no-mic'
   | 'error';
 
 interface UseVoiceRecognitionOptions {
@@ -338,9 +339,16 @@ export function useVoiceRecognition({
             }
             return;
           }
+          if (err === 'audio-capture') {
+            callbacksRef.current.onUnavailable(
+              'no-mic',
+              'No microphone found or mic is muted.'
+            );
+            return;
+          }
           callbacksRef.current.onUnavailable(
             'error',
-            'Voice unavailable right now — opening quick entry instead.'
+            'Voice unavailable right now — check mic settings or type below.'
           );
         };
 
