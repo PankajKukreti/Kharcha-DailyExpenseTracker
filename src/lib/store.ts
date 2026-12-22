@@ -2,6 +2,7 @@ import { CategoryId, PaymentMode, TransactionType } from '../data/categories';
 import { detectDefaultCurrency, getCurrencySpec } from './currencies';
 import { AppLanguage } from './i18n';
 import { shiftLocalDateISO, toLocalDateISO } from './parser';
+import { normalizeReminders, Reminder } from './reminders';
 
 export interface Transaction {
   id: string;
@@ -32,6 +33,7 @@ export interface AppSettings {
 
 export interface AppState {
   transactions: Transaction[];
+  reminders?: Reminder[];
   settings: AppSettings;
   isDemo?: boolean;
 }
@@ -277,6 +279,7 @@ export function loadAppState(): AppState {
     const rawSettings = parsed.settings ?? ({} as Partial<AppSettings>);
     return {
       transactions,
+      reminders: normalizeReminders(parsed.reminders),
       settings: {
         ...fallbackSettings,
         ...rawSettings,
@@ -509,6 +512,7 @@ export function parseBackupJSON(raw: string): AppState | null {
     const rawSettings = parsed.settings ?? ({} as Partial<AppSettings>);
     return {
       transactions,
+      reminders: normalizeReminders(parsed.reminders),
       settings: {
         ...fallback,
         ...rawSettings,

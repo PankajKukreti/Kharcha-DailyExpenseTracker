@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Bell,
   ChevronDown,
   Cloud,
   CloudOff,
@@ -45,6 +46,8 @@ interface SettingsModalProps {
   onOpenFeedback: () => void;
   onOpenMicHelp: () => void;
   onOpenPrivacy: () => void;
+  reminderCount?: number;
+  onOpenReminders: () => void;
   onInstallApp: () => void;
   onResetAll: () => void;
   onClose: () => void;
@@ -78,6 +81,8 @@ export function SettingsModal({
   onOpenFeedback,
   onOpenMicHelp,
   onOpenPrivacy,
+  reminderCount = 0,
+  onOpenReminders,
   onInstallApp,
   onResetAll,
   onClose,
@@ -382,6 +387,21 @@ export function SettingsModal({
               }}
             />
           </div>
+
+          {/* Quiet Reminders row (keeps home screen uncluttered) */}
+          <button
+            type="button"
+            onClick={onOpenReminders}
+            className="flex min-h-[44px] w-full items-center justify-between rounded-2xl bg-white/[0.04] px-3.5 text-[13px] font-medium text-[#E2E8F0] transition-colors hover:bg-white/[0.08]"
+          >
+            <span className="inline-flex items-center gap-2">
+              <Bell className="h-4 w-4 text-[var(--accent-text)]" />
+              <span>Reminders</span>
+            </span>
+            <span className="text-[12px] text-[#94A3B8] tabular-nums">
+              {reminderCount > 0 ? `${reminderCount} active` : 'Add future or monthly'}
+            </span>
+          </button>
 
           {/* 4. Language dropdown, Currency dropdown, and Smooth Theme picker */}
           <div className="space-y-3 border-t border-white/[0.07] pt-4">

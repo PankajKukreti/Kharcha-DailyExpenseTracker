@@ -8,18 +8,17 @@ Simple voice-first daily expense tracker. Speak or tap an expense (*"Tea 20"*), 
 
 ---
 
-## Latest Version: **v11.1**
+## Latest Version: **v11.2**
 
-### What's New in **v11.1** (Reliability & Mobile Fixes)
-- **Better Google Sign-in on phone apps:** Stopped the popup-to-redirect flicker loop, showed clear error messages right inside Settings, and added **`Try full-page sign-in`** plus **`Copy link for browser`** (with **`Copied!`** confirmation).
-- **Simpler 1-step Mic Help:** Removed long text walls. Browser shows a bouncing **`Tap here ↑`** arrow pointing straight to the address bar icon (**`Tap icon → Mic → Allow`**). Installed apps skip straight to the clean device Settings path.
-- **Auto-start after allowing mic:** In Chrome, the moment you switch **Microphone → Allow**, the help popup closes itself and starts listening automatically.
-- **Easy updates for older versions:** Auto-cleans old cached app files, checks for updates on open, and adds a **`Check for update`** link in Settings (never deletes your saved expenses).
-- **Safer phone ↔ laptop sync:** Deleting your last expense on laptop now removes it on phone too. Payment mode edits (`Cash` ↔ `UPI/Online`) sync live. Offline cache never wipes real local data. Sync limit raised from 300 to 500 entries.
-- **Older backups & files:** Automatically cleans up old stored entries and older JSON backups on load/restore so everything stays expense-only and sync-safe.
-- **iPhone & mobile polish:** Fixed CSV/backup downloads on Safari, stopped Share from copying the link when you press Cancel, and cleaned up sign-out state safely.
+### What's New in **v11.2** (Minimal Reminders & Calm Comparison)
+- **Future & monthly reminders:** Say or enter a future date (*"Rent 15,000 on 1 Jan 2027"*) or a monthly payment (*"Netflix 649 every month"*). Kharcha saves it as a quiet reminder instead of adding it to today's spend.
+- **One-tap confirmation when due:** When a reminder is due, one clean card asks if you want to add it with **`OK, add ₹X`**, **`Change`** (with an optional **`Save as new usual amount`** checkbox for monthly items), **`Tomorrow`**, or **`Skip`**.
+- **Quiet Reminders manager in Settings:** View, edit, pause/resume, delete, or tap **Calendar** to add a free Google Calendar alert for any reminder.
+- **Safe across phone & laptop:** Reminders sync live when signed in and use a deterministic entry ID so confirming on both devices never double-adds.
+- **Subtle month comparison:** One muted line under your monthly total shows how this month compares to last month (e.g., *₹1,200 less than last month*) only when both months have spending.
 
 ### Previous Versions
+- **v11.1:** Better Google Sign-in on installed phone apps (`Try full-page sign-in`, `Copy link for browser`), 1-step visual Mic Help with `Tap here ↑` arrow and auto-listen on allow, `Check for update` link, `meta.fromCache` delete sync fix, `paymentMode` live sync, limit raised 300 → 500, iOS Safari download fix.
 - **v11.0:** Optional free Google Sign-in with live phone ↔ laptop sync (Merge or Use cloud only), local voice-to-voice replies & Q&A (*"What is my monthly spend?"*), Search bar with built-in voice mic & dropdown suggestions, past-month summary redesign (`Back to this month`), direct Feedback send, 5s Undo for both Delete and Edit, smooth theme morph, Privacy & FAQ modal.
 - **v10.x:** 100% expense-only cleanup (removed income toggle/signs), smart emojis, comma-grouped currency inputs, unified Add/Edit sheet with big date card, ErrorBoundary auto-retry + 404 screen.
 - **v9:** Offline-first PWA install, Gboard-style voice button, quick 1x/2x/3x repeat amounts, CSV sheet export & backup/restore, multi-language support (English, Hindi, Punjabi).

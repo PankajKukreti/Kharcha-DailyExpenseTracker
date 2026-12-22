@@ -14,6 +14,7 @@ interface HeroDashboardProps {
   onEditBudget?: () => void;
   spentToday: number;
   spentThisMonth: number;
+  spentLastMonth?: number;
   monthlyBudget: number;
   remainingBalance: number;
   mobileExpanded?: boolean;
@@ -31,6 +32,7 @@ export function HeroDashboard({
   onEditBudget,
   spentToday,
   spentThisMonth,
+  spentLastMonth = 0,
   monthlyBudget,
   remainingBalance,
   mobileExpanded = false,
@@ -158,6 +160,18 @@ export function HeroDashboard({
           </button>
         </div>
       </div>
+
+      {/* Subtle, non-distracting comparison with last month (only when both have real data) */}
+      {isCurrentMonth && spentLastMonth > 0 && spentThisMonth > 0 && spentThisMonth !== spentLastMonth && (
+        <p className="mt-1 text-[11.5px] font-medium tabular-nums text-[#94A3B8]">
+          <span
+            className={spentThisMonth < spentLastMonth ? 'text-[#34D399]' : 'text-[#CBD5E1]'}
+          >
+            {formatMoney(Math.abs(spentThisMonth - spentLastMonth), currency, { compact: true })}
+          </span>{' '}
+          {spentThisMonth < spentLastMonth ? 'less than last month' : 'more than last month'}
+        </p>
+      )}
 
       {/* Collapsible details section smoothly squeezed/expanded inside the SAME card */}
       <div className="summary-accordion" data-open={mobileExpanded}>

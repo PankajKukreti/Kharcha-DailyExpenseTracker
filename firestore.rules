@@ -197,6 +197,70 @@ service cloud.firestore {
           && isOwner(userId)
           && existing().ownerId == request.auth.uid;
       }
+
+      // Private reminders & monthly subscriptions subcollection scoped strictly to owner
+      match /reminders/{reminderId} {
+        function isValidReminder(data) {
+          return data.keys().hasAll([
+              'ownerId',
+              'note',
+              'amount',
+              'category',
+              'dueDate',
+              'anchorDay',
+              'repeat',
+              'paused',
+              'createdAt',
+              'updatedAt'
+            ])
+            && data.keys().hasOnly([
+              'ownerId',
+              'note',
+              'amount',
+              'category',
+              'dueDate',
+              'anchorDay',
+              'repeat',
+              'paused',
+              'lastHandledDate',
+              'createdAt',
+              'updatedAt'
+            ])
+            && data.ownerId == userId
+            && data.ownerId == request.auth.uid
+            && data.note is string && data.note.size() > 0 && data.note.size() <= 80
+            && data.amount is number && data.amount > 0 && data.amount <= 100000000
+            && data.category is string && isValidCategory(data.category)
+            && data.dueDate is string && data.dueDate.size() == 10 && data.dueDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+            && data.anchorDay is number && data.anchorDay >= 1 && data.anchorDay <= 31
+            && data.repeat is string && data.repeat in ['once', 'monthly']
+            && data.paused is bool
+            && (!('lastHandledDate' in data) || (data.lastHandledDate is string && data.lastHandledDate.size() == 10 && data.lastHandledDate.matches('^\\d{4}-\\d{2}-\\d{2}$')))
+            && data.createdAt is number && data.createdAt > 0
+            && data.updatedAt == request.time;
+        }
+
+        allow get: if isValidId(userId) && isValidId(reminderId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(reminderId)
+          && isOwner(userId)
+          && isValidReminder(incoming());
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(reminderId)
+          && isOwner(userId)
+          && existing().ownerId == request.auth.uid
+          && isValidReminder(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt;
+        allow delete: if isVerified()
+          && isValidId(userId)
+          && isValidId(reminderId)
+          && isOwner(userId)
+          && existing().ownerId == request.auth.uid;
+      }
     }
   }
 }

@@ -24,6 +24,7 @@ import {
   ParsedTransaction,
   parseLiveTokens,
   parseVoiceInput,
+  shiftLocalDateISO,
   smartSearchMatches,
   toLocalDateISO,
 } from './lib/parser';
@@ -53,6 +54,7 @@ import {
 import {
   auth,
   batchUploadExpensesToCloud,
+  batchUploadRemindersToCloud,
   completeRedirectSignIn,
   deleteAllCloudUserData,
   deleteExpenseInCloud,
@@ -64,14 +66,26 @@ import {
   signInWithGoogleRedirect,
   signOutFromGoogle,
   subscribeToCloudExpenses,
+  subscribeToCloudReminders,
   testConnection,
   upsertExpenseInCloud,
+  upsertReminderInCloud,
+  deleteReminderInCloud,
   User,
 } from './lib/firebase';
+import {
+  computeNextMonthlyDate,
+  detectFutureOrRecurringCue,
+  formatReminderDateLabel,
+  getNextDueReminder,
+  makeReminderId,
+  Reminder,
+} from './lib/reminders';
 import { useInstallPrompt } from './lib/useInstallPrompt';
 import { useVoiceRecognition } from './lib/useVoiceRecognition';
 import { speakText, stopSpeaking, tryAnswerInAppQuestion } from './lib/voiceAssistant';
 import { CategoryBar } from './components/CategoryBar';
+import { DueReminderCard } from './components/DueReminderCard';
 import { FeedbackModal } from './components/FeedbackModal';
 import { HeroDashboard } from './components/HeroDashboard';
 import { InterestOnboarding } from './components/InterestOnboarding';
@@ -80,6 +94,7 @@ import { MicHelpModal } from './components/MicHelpModal';
 import { PrivacyFaqModal } from './components/PrivacyFaqModal';
 import { PwaUpdateBanner } from './components/PwaUpdateBanner';
 import { QuickGuideOverlay } from './components/QuickGuideOverlay';
+import { RemindersSheet } from './components/RemindersSheet';
 import { SettingsModal } from './components/SettingsModal';
 import { VoiceConfirmSheet } from './components/VoiceConfirmSheet';
 import { VoiceDock, VoiceOrbState } from './components/VoiceDock';
@@ -129,6 +144,9 @@ export default function App() {
   const [autoFocusBudget, setAutoFocusBudget] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
   const [showPrivacy, setShowPrivacy] = useState(false);
+  const [showReminders, setShowReminders] = useState(false);
+  const [editingReminder, setEditingReminder] = useState<Reminder | null>(null);
+  const [forceReminderMode, setForceReminderMode] = useState(false);
   const [micHelpReason, setMicHelpReason] = useState<
     'permission' | 'no-mic' | 'unsupported' | 'muted' | 'error' | null
   >(null);
@@ -288,6 +306,7 @@ export default function App() {
         } else if (cloudHasData) {
           // Empty or sample local -> auto-load cloud immediately
           setState((prev) => ({
+            ...prev,
             transactions: snap.transactions,
             settings: { ...prev.settings, ...(snap.settings ?? {}) },
             isDemo: false,
@@ -297,10 +316,16 @@ export default function App() {
           // Cloud empty, real local entries exist -> upload silently to user's private cloud
           await saveUserProfileToCloud(nextUser, stateRef.current.settings);
           await batchUploadExpensesToCloud(nextUser.uid, stateRef.current.transactions);
+          if ((stateRef.current.reminders?.length ?? 0) > 0) {
+            await batchUploadRemindersToCloud(nextUser.uid, stateRef.current.reminders ?? []);
+          }
           setSyncStatus('synced');
         } else {
           // Both empty/sample -> save initial profile settings
           await saveUserProfileToCloud(nextUser, stateRef.current.settings);
+          if ((stateRef.current.reminders?.length ?? 0) > 0) {
+            await batchUploadRemindersToCloud(nextUser.uid, stateRef.current.reminders ?? []);
+          }
           setSyncStatus('synced');
         }
       } catch {
@@ -318,7 +343,7 @@ export default function App() {
       return;
     }
     const uid = user.uid;
-    const unsub = subscribeToCloudExpenses(
+    const unsubExpenses = subscribeToCloudExpenses(
       uid,
       (cloudTxs, meta) => {
         setSyncStatus(meta.fromCache && !navigator.onLine ? 'offline' : 'synced');
@@ -348,7 +373,32 @@ export default function App() {
         setSyncStatus('offline');
       }
     );
-    return unsub;
+    const unsubReminders = subscribeToCloudReminders(
+      uid,
+      (cloudRems, meta) => {
+        if (cloudRems.length === 0 && meta.fromCache) return;
+        setState((prev) => {
+          const cur = prev.reminders ?? [];
+          const sig = (list: Reminder[]) =>
+            list
+              .map(
+                (r) =>
+                  `${r.id}:${r.note}:${r.amount}:${r.category}:${r.dueDate}:${r.repeat}:${r.paused ? 1 : 0}:${r.lastHandledDate ?? ''}`
+              )
+              .sort()
+              .join('|');
+          if (sig(cur) === sig(cloudRems)) return prev;
+          return { ...prev, reminders: cloudRems };
+        });
+      },
+      () => {
+        // Quietly keep local reminders if rules/network unavailable
+      }
+    );
+    return () => {
+      unsubExpenses();
+      unsubReminders();
+    };
   }, [authReady, isOnline, pendingCloudMerge, user]);
 
   const currencySpec = getCurrencySpec(state.settings.currency);
@@ -540,6 +590,54 @@ export default function App() {
 
       processTimerRef.current = window.setTimeout(() => {
         processTimerRef.current = null;
+        // Detect future date / monthly recurring voice input before saving as today's expense
+        const futureCue = detectFutureOrRecurringCue(cleaned);
+        if (futureCue) {
+          const parsedForReminder = parseVoiceInput(
+            futureCue.cleanedText,
+            stateRef.current.settings.currency,
+            stateRef.current.transactions
+          );
+          if (
+            parsedForReminder.kind === 'transaction' &&
+            parsedForReminder.data.amount > 0
+          ) {
+            const newRem: Reminder = {
+              id: makeReminderId(),
+              note: (parsedForReminder.data.note || parsedForReminder.data.category).slice(0, 60),
+              amount: Math.abs(parsedForReminder.data.amount),
+              category:
+                parsedForReminder.data.category === 'Income'
+                  ? 'Other'
+                  : parsedForReminder.data.category,
+              dueDate: futureCue.dueDate,
+              anchorDay: futureCue.anchorDay,
+              repeat: futureCue.repeat,
+              paused: false,
+              createdAt: Date.now(),
+            };
+            setState((prev) => ({
+              ...prev,
+              reminders: [...(prev.reminders ?? []), newRem].sort(
+                (a, b) => a.dueDate.localeCompare(b.dueDate) || a.createdAt - b.createdAt
+              ),
+            }));
+            if (userRef.current) {
+              void upsertReminderInCloud(userRef.current.uid, newRem).catch(() => {});
+            }
+            const label = formatReminderDateLabel(newRem.dueDate);
+            const msg = `Reminder set: ${newRem.note} (${newRem.repeat === 'monthly' ? 'Monthly · ' : ''}${label})`;
+            flashSuccess(msg, false);
+            if (stateRef.current.settings.voiceRepliesEnabled ?? true) {
+              speakText(
+                `Reminder set for ${newRem.note}, ${label}.`,
+                stateRef.current.settings.language,
+                stateRef.current.settings.currency
+              );
+            }
+            return;
+          }
+        }
         const result = parseVoiceInput(
           cleaned,
           stateRef.current.settings.currency,
@@ -754,8 +852,12 @@ export default function App() {
       else if (pendingVoice) {
         setVoiceQueue([]);
         setVoiceQueueIndex(0);
-      } else if (manualDraft) setManualDraft(null);
-      else if (micHelpReason) setMicHelpReason(null);
+      } else if (manualDraft || editingReminder) {
+        setManualDraft(null);
+        setEditingReminder(null);
+        setForceReminderMode(false);
+      } else if (micHelpReason) setMicHelpReason(null);
+      else if (showReminders) setShowReminders(false);
       else if (showPrivacy) setShowPrivacy(false);
       else if (showFeedback) setShowFeedback(false);
       else if (showSettings) setShowSettings(false);
@@ -769,6 +871,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [
     duplicateCandidate,
+    editingReminder,
     manualDraft,
     micHelpReason,
     pendingRestore,
@@ -779,6 +882,7 @@ export default function App() {
     showGuide,
     showOnboarding,
     showPrivacy,
+    showReminders,
     showSettings,
   ]);
 
@@ -980,6 +1084,200 @@ export default function App() {
   const stats = useMemo(
     () => computeDashboardStats(state.transactions, state.settings.monthlyBudget, selectedMonth),
     [selectedMonth, state.settings.monthlyBudget, state.transactions]
+  );
+
+  const spentLastMonth = useMemo(() => {
+    if (!stats.isCurrentMonth) return 0;
+    const prevPrefix = shiftMonthPrefix(currentMonth, -1);
+    return computeDashboardStats(state.transactions, 0, prevPrefix).spentThisMonth;
+  }, [currentMonth, state.transactions, stats.isCurrentMonth]);
+
+  const activeReminders = state.reminders ?? [];
+  const dueReminder = useMemo(() => getNextDueReminder(activeReminders), [activeReminders]);
+
+  const handleSaveReminder = useCallback(
+    (payload: Omit<Reminder, 'id' | 'createdAt'>, existingId?: string) => {
+      const now = Date.now();
+      let saved: Reminder | null = null;
+      setState((prev) => {
+        const list = prev.reminders ?? [];
+        if (existingId) {
+          const prevItem = list.find((r) => r.id === existingId);
+          saved = {
+            ...payload,
+            id: existingId,
+            createdAt: prevItem?.createdAt ?? now,
+          };
+          return {
+            ...prev,
+            reminders: list
+              .map((r) => (r.id === existingId ? saved! : r))
+              .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.createdAt - b.createdAt),
+          };
+        }
+        saved = { ...payload, id: makeReminderId(), createdAt: now };
+        return {
+          ...prev,
+          reminders: [...list, saved].sort(
+            (a, b) => a.dueDate.localeCompare(b.dueDate) || a.createdAt - b.createdAt
+          ),
+        };
+      });
+      if (saved && userRef.current) {
+        void upsertReminderInCloud(userRef.current.uid, saved).catch(() => {});
+      }
+      setManualDraft(null);
+      setEditingReminder(null);
+      setForceReminderMode(false);
+      flashSuccess(
+        existingId
+          ? 'Reminder updated'
+          : `Reminder set for ${formatReminderDateLabel(payload.dueDate)}`,
+        false
+      );
+    },
+    [flashSuccess]
+  );
+
+  const handleDeleteReminder = useCallback(
+    (id: string) => {
+      setState((prev) => ({
+        ...prev,
+        reminders: (prev.reminders ?? []).filter((r) => r.id !== id),
+      }));
+      if (userRef.current) {
+        void deleteReminderInCloud(userRef.current.uid, id).catch(() => {});
+      }
+      setEditingReminder(null);
+      setForceReminderMode(false);
+      showHint('Reminder removed.', 2200);
+    },
+    [showHint]
+  );
+
+  const handleTogglePauseReminder = useCallback((id: string) => {
+    let updated: Reminder | null = null;
+    setState((prev) => ({
+      ...prev,
+      reminders: (prev.reminders ?? []).map((r) => {
+        if (r.id !== id) return r;
+        updated = { ...r, paused: !r.paused };
+        return updated;
+      }),
+    }));
+    if (updated && userRef.current) {
+      void upsertReminderInCloud(userRef.current.uid, updated).catch(() => {});
+    }
+  }, []);
+
+  const handleConfirmDueReminder = useCallback(
+    (rem: Reminder, finalAmount: number, keepAsUsual: boolean) => {
+      const todayISO = toLocalDateISO();
+      // Deterministic ID prevents duplicate logs if tapped on phone & laptop simultaneously
+      const txId = `rem_${rem.id}_${rem.dueDate}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const newTx: Transaction = {
+        id: txId,
+        amount: Math.abs(finalAmount),
+        type: 'expense',
+        category: rem.category,
+        note: rem.note,
+        date: todayISO,
+        createdAt: Date.now(),
+      };
+      const nextDueDate =
+        rem.repeat === 'monthly'
+          ? computeNextMonthlyDate(rem.dueDate, rem.anchorDay, todayISO)
+          : rem.dueDate;
+      const updatedRem: Reminder | null =
+        rem.repeat === 'monthly'
+          ? {
+              ...rem,
+              amount: keepAsUsual ? Math.abs(finalAmount) : rem.amount,
+              dueDate: nextDueDate,
+              lastHandledDate: rem.dueDate,
+            }
+          : null;
+
+      setState((prev) => {
+        const exists = prev.transactions.some((t) => t.id === txId);
+        const nextTxs = exists ? prev.transactions : [newTx, ...prev.transactions];
+        const nextRems = updatedRem
+          ? (prev.reminders ?? [])
+              .map((r) => (r.id === rem.id ? updatedRem : r))
+              .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.createdAt - b.createdAt)
+          : (prev.reminders ?? []).filter((r) => r.id !== rem.id);
+        return {
+          ...prev,
+          transactions: nextTxs,
+          reminders: nextRems,
+          isDemo: false,
+        };
+      });
+
+      if (userRef.current) {
+        void upsertExpenseInCloud(userRef.current.uid, newTx).catch(() => {});
+        if (updatedRem) {
+          void upsertReminderInCloud(userRef.current.uid, updatedRem).catch(() => {});
+        } else {
+          void deleteReminderInCloud(userRef.current.uid, rem.id).catch(() => {});
+        }
+      }
+      highlightNewEntry(txId);
+      flashSuccess(`Added ${rem.note}`, false);
+      triggerHaptic(12);
+    },
+    [flashSuccess, highlightNewEntry]
+  );
+
+  const handleSnoozeReminder = useCallback(
+    (rem: Reminder) => {
+      const updated: Reminder = { ...rem, dueDate: shiftLocalDateISO(1) };
+      setState((prev) => ({
+        ...prev,
+        reminders: (prev.reminders ?? [])
+          .map((r) => (r.id === rem.id ? updated : r))
+          .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.createdAt - b.createdAt),
+      }));
+      if (userRef.current) {
+        void upsertReminderInCloud(userRef.current.uid, updated).catch(() => {});
+      }
+      showHint('Reminder moved to tomorrow.', 2200);
+    },
+    [showHint]
+  );
+
+  const handleSkipReminder = useCallback(
+    (rem: Reminder) => {
+      const todayISO = toLocalDateISO();
+      const updated: Reminder | null =
+        rem.repeat === 'monthly'
+          ? {
+              ...rem,
+              dueDate: computeNextMonthlyDate(rem.dueDate, rem.anchorDay, todayISO),
+              lastHandledDate: rem.dueDate,
+            }
+          : null;
+      setState((prev) => ({
+        ...prev,
+        reminders: updated
+          ? (prev.reminders ?? [])
+              .map((r) => (r.id === rem.id ? updated : r))
+              .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.createdAt - b.createdAt)
+          : (prev.reminders ?? []).filter((r) => r.id !== rem.id),
+      }));
+      if (userRef.current) {
+        if (updated) {
+          void upsertReminderInCloud(userRef.current.uid, updated).catch(() => {});
+        } else {
+          void deleteReminderInCloud(userRef.current.uid, rem.id).catch(() => {});
+        }
+      }
+      showHint(
+        rem.repeat === 'monthly' ? 'Skipped — reminded next month.' : 'Reminder skipped.',
+        2400
+      );
+    },
+    [showHint]
   );
 
   const livePills = useMemo(
@@ -1420,6 +1718,7 @@ export default function App() {
               }}
               spentToday={stats.spentToday}
               spentThisMonth={stats.spentThisMonth}
+              spentLastMonth={spentLastMonth}
               monthlyBudget={state.settings.monthlyBudget}
               remainingBalance={stats.remainingBalance}
               mobileExpanded={mobileSummaryExpanded}
@@ -1436,6 +1735,17 @@ export default function App() {
                 />
               }
             />
+            {dueReminder && stats.isCurrentMonth && (
+              <div className="mt-3">
+                <DueReminderCard
+                  reminder={dueReminder}
+                  currency={state.settings.currency}
+                  onConfirmAdd={handleConfirmDueReminder}
+                  onSnoozeTomorrow={handleSnoozeReminder}
+                  onSkip={handleSkipReminder}
+                />
+              </div>
+            )}
           </div>
 
           {/* Right column: min-w-0 ensures horizontal filter strip scrolls smoothly */}
@@ -2071,18 +2381,26 @@ export default function App() {
         />
       )}
 
-      {/* Unified Add / Edit Expense Drawer */}
-      {manualDraft !== null && (
+      {/* Unified Add / Edit Expense & Reminder Drawer */}
+      {(manualDraft !== null || editingReminder !== null) && (
         <ManualEntryDrawer
           currency={state.settings.currency}
           language={lang}
           selectedInterests={state.settings.selectedInterests}
           transactions={state.transactions}
           customQuickItems={state.settings.customQuickItems}
-          initialEntry={manualDraft}
+          initialEntry={manualDraft ?? undefined}
+          initialReminder={editingReminder}
+          forceReminderMode={forceReminderMode}
           onSave={handleSaveManual}
+          onSaveReminder={handleSaveReminder}
           onDelete={handleDeleteEntry}
-          onClose={() => setManualDraft(null)}
+          onDeleteReminder={handleDeleteReminder}
+          onClose={() => {
+            setManualDraft(null);
+            setEditingReminder(null);
+            setForceReminderMode(false);
+          }}
         />
       )}
 
@@ -2162,6 +2480,7 @@ export default function App() {
               const fresh = createDefaultSettings(state.settings.currency);
               setState({
                 transactions: [],
+                reminders: [],
                 settings: { ...fresh, language: state.settings.language, accentTheme: state.settings.accentTheme, hasSeenGuide: true },
                 isDemo: false,
               });
@@ -2213,6 +2532,11 @@ export default function App() {
           onOpenPrivacy={() => {
             setShowSettings(false);
             setShowPrivacy(true);
+          }}
+          reminderCount={activeReminders.filter((r) => !r.paused).length}
+          onOpenReminders={() => {
+            setShowSettings(false);
+            setShowReminders(true);
           }}
           onInstallApp={async () => {
             const outcome = await installStatus.promptInstall();
@@ -2430,9 +2754,20 @@ export default function App() {
                     ...stateRef.current.settings,
                     ...(target.cloudSettings ?? {}),
                   };
-                  setState({ transactions: merged, settings: mergedSettings, isDemo: false });
+                  const localReminders = stateRef.current.reminders ?? [];
+                  setState({
+                    transactions: merged,
+                    settings: mergedSettings,
+                    reminders: localReminders,
+                    isDemo: false,
+                  });
                   await saveUserProfileToCloud(target.user, mergedSettings).catch(() => {});
                   await batchUploadExpensesToCloud(target.user.uid, merged).catch(() => {});
+                  if (localReminders.length > 0) {
+                    await batchUploadRemindersToCloud(target.user.uid, localReminders).catch(
+                      () => {}
+                    );
+                  }
                   showHint('Merged and synced!', 2600);
                 }}
                 style={{ backgroundColor: 'var(--accent)' }}
@@ -2445,14 +2780,15 @@ export default function App() {
                 onClick={() => {
                   const target = pendingCloudMerge;
                   setPendingCloudMerge(null);
-                  setState({
+                  setState((prev) => ({
+                    ...prev,
                     transactions: target.cloudTransactions,
                     settings: {
                       ...stateRef.current.settings,
                       ...(target.cloudSettings ?? {}),
                     },
                     isDemo: false,
-                  });
+                  }));
                   showHint('Loaded cloud entries.', 2400);
                 }}
                 className="min-h-[44px] w-full rounded-full bg-white/[0.08] text-[13.5px] font-medium text-[#E2E8F0] hover:bg-white/[0.14]"
@@ -2494,6 +2830,28 @@ export default function App() {
 
       {/* Privacy & Collapsible FAQ */}
       {showPrivacy && <PrivacyFaqModal onClose={() => setShowPrivacy(false)} />}
+
+      {/* Minimal Reminders Management Sheet (opened from Settings) */}
+      {showReminders && (
+        <RemindersSheet
+          reminders={activeReminders}
+          currency={state.settings.currency}
+          onAddNew={() => {
+            setShowReminders(false);
+            setEditingReminder(null);
+            setForceReminderMode(true);
+            setManualDraft({ date: shiftLocalDateISO(1) });
+          }}
+          onEditReminder={(r) => {
+            setShowReminders(false);
+            setForceReminderMode(false);
+            setEditingReminder(r);
+          }}
+          onTogglePause={handleTogglePauseReminder}
+          onDelete={handleDeleteReminder}
+          onClose={() => setShowReminders(false)}
+        />
+      )}
 
       {/* Once-ever 3-step quick guide (Language first with search!) */}
       {showGuide && (

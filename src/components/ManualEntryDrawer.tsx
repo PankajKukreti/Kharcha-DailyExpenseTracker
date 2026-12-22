@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { Calendar, Delete, Pencil, Trash2, X } from 'lucide-react';
+import { Calendar, Delete, Pencil, Repeat, Trash2, X } from 'lucide-react';
 import {
   CategoryId,
   EXPENSE_CATEGORY_ORDER,
@@ -16,6 +16,7 @@ import {
 } from '../lib/parser';
 import { AppLanguage, t } from '../lib/i18n';
 import { getRecentPriceForItem, Transaction } from '../lib/store';
+import { getDayOfMonthFromISO, Reminder } from '../lib/reminders';
 
 interface ManualEntryDrawerProps {
   currency: string;
@@ -24,8 +25,15 @@ interface ManualEntryDrawerProps {
   transactions: Transaction[];
   customQuickItems: Record<string, string[]>;
   initialEntry?: Partial<Transaction> & { id?: string };
+  initialReminder?: Reminder | null;
+  forceReminderMode?: boolean;
   onSave: (payload: Omit<Transaction, 'id' | 'createdAt'>, existingId?: string) => void;
+  onSaveReminder?: (
+    payload: Omit<Reminder, 'id' | 'createdAt'>,
+    existingReminderId?: string
+  ) => void;
   onDelete?: (id: string) => void;
+  onDeleteReminder?: (id: string) => void;
   onClose: () => void;
 }
 
@@ -38,24 +46,38 @@ export function ManualEntryDrawer({
   transactions,
   customQuickItems,
   initialEntry,
+  initialReminder = null,
+  forceReminderMode = false,
   onSave,
+  onSaveReminder,
   onDelete,
+  onDeleteReminder,
   onClose,
 }: ManualEntryDrawerProps) {
   const spec = getCurrencySpec(currency);
-  const isEditing = Boolean(initialEntry?.id);
+  const isEditingReminder = Boolean(initialReminder?.id);
+  const isEditing = Boolean(initialEntry?.id) || isEditingReminder;
   const entryType: TransactionType = isEditing ? initialEntry?.type ?? 'expense' : 'expense';
   const isIncomeEntry = entryType === 'income';
 
   const [digits, setDigits] = useState(
-    initialEntry?.amount ? String(Math.round(initialEntry.amount)) : ''
+    initialReminder?.amount
+      ? String(Math.round(initialReminder.amount))
+      : initialEntry?.amount
+        ? String(Math.round(initialEntry.amount))
+        : ''
   );
   const [category, setCategory] = useState<CategoryId>(
-    initialEntry?.category ?? (isIncomeEntry ? 'Income' : 'Food')
+    initialReminder?.category ?? initialEntry?.category ?? (isIncomeEntry ? 'Income' : 'Food')
   );
-  const [categoryManuallyPicked, setCategoryManuallyPicked] = useState(Boolean(initialEntry?.id));
-  const [date, setDate] = useState(initialEntry?.date ?? toLocalDateISO());
-  const [note, setNote] = useState(initialEntry?.note ?? '');
+  const [categoryManuallyPicked, setCategoryManuallyPicked] = useState(isEditing);
+  const [date, setDate] = useState(
+    initialReminder?.dueDate ?? initialEntry?.date ?? toLocalDateISO()
+  );
+  const [repeatMonthly, setRepeatMonthly] = useState(
+    initialReminder ? initialReminder.repeat === 'monthly' : false
+  );
+  const [note, setNote] = useState(initialReminder?.note ?? initialEntry?.note ?? '');
   const [noteFocused, setNoteFocused] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [aliasDismissed, setAliasDismissed] = useState(false);
@@ -184,6 +206,12 @@ export function ManualEntryDrawer({
     setDigits((prev) => prev.slice(0, -1));
   };
 
+  const isFutureDate = Boolean(date && date > todayISO);
+  const willSaveAsReminder =
+    !isIncomeEntry &&
+    Boolean(onSaveReminder) &&
+    (isEditingReminder || forceReminderMode || isFutureDate || repeatMonthly);
+
   const handleSubmit = () => {
     const finalAmount = Number(digits);
     if (!Number.isFinite(finalAmount) || finalAmount <= 0) {
@@ -191,13 +219,30 @@ export function ManualEntryDrawer({
       return;
     }
     const cleanNote = note.trim() || (isIncomeEntry ? 'Income' : getCategoryMeta(category).label);
+    const chosenDate = date || todayISO;
+    if (willSaveAsReminder && onSaveReminder) {
+      onSaveReminder(
+        {
+          note: cleanNote.slice(0, 60),
+          amount: finalAmount,
+          category,
+          dueDate: chosenDate,
+          anchorDay: initialReminder?.anchorDay ?? getDayOfMonthFromISO(chosenDate),
+          repeat: repeatMonthly ? 'monthly' : 'once',
+          paused: initialReminder?.paused ?? false,
+          lastHandledDate: initialReminder?.lastHandledDate,
+        },
+        initialReminder?.id
+      );
+      return;
+    }
     onSave(
       {
         amount: finalAmount,
         type: entryType,
         category: isIncomeEntry ? 'Income' : category,
         paymentMode: initialEntry?.paymentMode,
-        date: date || todayISO,
+        date: chosenDate,
         note: cleanNote.slice(0, 60),
       },
       initialEntry?.id
@@ -482,10 +527,17 @@ export function ManualEntryDrawer({
               )}
             </h2>
             <div className="flex shrink-0 items-center gap-1.5">
-              {isEditing && onDelete && initialEntry?.id && (
+              {((isEditing && onDelete && initialEntry?.id) ||
+                (isEditingReminder && onDeleteReminder && initialReminder?.id)) && (
                 <button
                   type="button"
-                  onClick={() => onDelete(initialEntry.id!)}
+                  onClick={() => {
+                    if (isEditingReminder && initialReminder?.id && onDeleteReminder) {
+                      onDeleteReminder(initialReminder.id);
+                    } else if (initialEntry?.id && onDelete) {
+                      onDelete(initialEntry.id);
+                    }
+                  }}
                   aria-label="Delete entry"
                   className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-[#DC2626]/15 px-3 text-[12.5px] font-semibold text-[#FB7185] transition-colors hover:bg-[#DC2626] hover:text-white active:scale-95"
                 >
@@ -530,11 +582,32 @@ export function ManualEntryDrawer({
               id="entry-date"
               type="date"
               value={date}
-              max={todayISO}
               onChange={(e) => setDate(e.target.value || todayISO)}
               className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
             />
           </label>
+
+          {/* Quiet Repeat monthly toggle (saves as reminder — zero extra clutter) */}
+          {!isIncomeEntry && onSaveReminder && (!isEditing || isEditingReminder) && (
+            <button
+              type="button"
+              onClick={() => setRepeatMonthly((v) => !v)}
+              aria-pressed={repeatMonthly}
+              className={`flex min-h-[40px] w-full items-center justify-between rounded-xl border px-3.5 text-[13px] font-medium transition-colors ${
+                repeatMonthly
+                  ? 'border-[var(--accent-bright)] bg-[var(--accent-soft)] text-white'
+                  : 'border-white/[0.08] bg-[#090C12] text-[#94A3B8] hover:border-white/[0.18] hover:text-white'
+              }`}
+            >
+              <span className="inline-flex items-center gap-2">
+                <Repeat className="h-3.5 w-3.5" />
+                <span>Repeat monthly</span>
+              </span>
+              <span className="text-[11.5px] font-semibold">
+                {repeatMonthly ? 'On' : 'Off'}
+              </span>
+            </button>
+          )}
         </div>
 
         {/* Pinned Footer */}
@@ -545,7 +618,13 @@ export function ManualEntryDrawer({
             style={{ backgroundColor: isIncomeEntry ? '#059669' : 'var(--accent)' }}
             className="min-h-[48px] w-full rounded-2xl text-[15px] font-semibold text-white transition-all hover:opacity-90 active:scale-[0.99]"
           >
-            {isEditing ? t(language, 'updateEntry') : t(language, 'saveExpense')}
+            {willSaveAsReminder
+              ? isEditingReminder
+                ? 'Update reminder'
+                : 'Set reminder'
+              : isEditing
+                ? t(language, 'updateEntry')
+                : t(language, 'saveExpense')}
           </button>
         </div>
       </div>
