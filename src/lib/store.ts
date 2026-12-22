@@ -242,18 +242,52 @@ export function loadAppState(): AppState {
     const fallbackSettings = createDefaultSettings();
     const rawList = Array.isArray(parsed.transactions) ? parsed.transactions : [];
     const transactions: Transaction[] = rawList
-      .filter((tx): tx is Transaction => Boolean(tx && Number.isFinite(Number(tx.amount)) && Math.abs(Number(tx.amount)) > 0))
-      .map((tx) => ({
-        ...tx,
-        amount: Math.abs(Number(tx.amount)),
-        type: 'expense' as const,
-        category: tx.category === 'Income' ? 'Other' : tx.category,
-      }));
+      .filter((tx): tx is Transaction =>
+        Boolean(tx && Number.isFinite(Number(tx.amount)) && Math.abs(Number(tx.amount)) > 0)
+      )
+      .map((tx) => {
+        const safeCategory =
+          typeof tx.category === 'string' && VALID_CATEGORIES.has(tx.category) && tx.category !== 'Income'
+            ? (tx.category as CategoryId)
+            : 'Other';
+        const safeDate =
+          typeof tx.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(tx.date)
+            ? tx.date
+            : toLocalDateISO();
+        const safeNote =
+          typeof tx.note === 'string' && tx.note.trim() ? tx.note.trim().slice(0, 80) : safeCategory;
+        const safeMode =
+          typeof tx.paymentMode === 'string' && VALID_MODES.has(tx.paymentMode)
+            ? (tx.paymentMode as PaymentMode)
+            : undefined;
+        return {
+          id: typeof tx.id === 'string' && tx.id.trim() ? tx.id : makeId(),
+          amount: Math.abs(Number(tx.amount)),
+          type: 'expense' as const,
+          category: safeCategory,
+          paymentMode: safeMode,
+          note: safeNote,
+          date: safeDate,
+          createdAt:
+            typeof tx.createdAt === 'number' && Number.isFinite(tx.createdAt)
+              ? tx.createdAt
+              : Date.now(),
+        };
+      });
+    const rawSettings = parsed.settings ?? ({} as Partial<AppSettings>);
     return {
       transactions,
       settings: {
         ...fallbackSettings,
-        ...(parsed.settings ?? {}),
+        ...rawSettings,
+        monthlyBudget:
+          Number.isFinite(Number(rawSettings.monthlyBudget)) && Number(rawSettings.monthlyBudget) > 0
+            ? Number(rawSettings.monthlyBudget)
+            : 0,
+        voiceRepliesEnabled:
+          typeof rawSettings.voiceRepliesEnabled === 'boolean'
+            ? rawSettings.voiceRepliesEnabled
+            : true,
       },
       isDemo: Boolean(parsed.isDemo),
     };
@@ -417,7 +451,7 @@ export function exportTransactionsCSV(transactions: Transaction[], currencyCode:
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function exportBackupJSON(state: AppState): void {
@@ -429,7 +463,7 @@ export function exportBackupJSON(state: AppState): void {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function parseBackupJSON(raw: string): AppState | null {
@@ -439,19 +473,53 @@ export function parseBackupJSON(raw: string): AppState | null {
       return null;
     }
     const fallback = createDefaultSettings();
+    const transactions: Transaction[] = parsed.transactions
+      .filter((t): t is Transaction =>
+        Boolean(
+          t &&
+            Number.isFinite(Number(t.amount)) &&
+            Math.abs(Number(t.amount)) > 0 &&
+            typeof t.date === 'string' &&
+            /^\d{4}-\d{2}-\d{2}$/.test(t.date)
+        )
+      )
+      .map((t) => {
+        const safeCategory =
+          typeof t.category === 'string' && VALID_CATEGORIES.has(t.category) && t.category !== 'Income'
+            ? (t.category as CategoryId)
+            : 'Other';
+        const safeMode =
+          typeof t.paymentMode === 'string' && VALID_MODES.has(t.paymentMode)
+            ? (t.paymentMode as PaymentMode)
+            : undefined;
+        return {
+          id: typeof t.id === 'string' && t.id.trim() ? t.id : makeId(),
+          amount: Math.abs(Number(t.amount)),
+          type: 'expense' as const,
+          category: safeCategory,
+          paymentMode: safeMode,
+          note: typeof t.note === 'string' && t.note.trim() ? t.note.trim().slice(0, 80) : safeCategory,
+          date: t.date,
+          createdAt:
+            typeof t.createdAt === 'number' && Number.isFinite(t.createdAt)
+              ? t.createdAt
+              : Date.now(),
+        };
+      });
+    const rawSettings = parsed.settings ?? ({} as Partial<AppSettings>);
     return {
-      transactions: parsed.transactions.filter(
-        (t): t is Transaction =>
-          Boolean(t) &&
-          typeof t.id === 'string' &&
-          typeof t.amount === 'number' &&
-          Number.isFinite(t.amount) &&
-          t.amount > 0 &&
-          typeof t.date === 'string'
-      ),
+      transactions,
       settings: {
         ...fallback,
-        ...(parsed.settings ?? {}),
+        ...rawSettings,
+        monthlyBudget:
+          Number.isFinite(Number(rawSettings.monthlyBudget)) && Number(rawSettings.monthlyBudget) > 0
+            ? Number(rawSettings.monthlyBudget)
+            : 0,
+        voiceRepliesEnabled:
+          typeof rawSettings.voiceRepliesEnabled === 'boolean'
+            ? rawSettings.voiceRepliesEnabled
+            : true,
       },
       isDemo: false,
     };

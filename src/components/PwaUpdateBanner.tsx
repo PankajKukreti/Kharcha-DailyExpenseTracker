@@ -27,6 +27,11 @@ export function PwaUpdateBanner() {
       if (registration) {
         registrationRef.current = registration;
         lastCheckRef.current = Date.now();
+        if (!import.meta.env.DEV) {
+          void registration.update().catch(() => {
+            // Offline or transient network error — ignore quietly
+          });
+        }
       }
     },
   });

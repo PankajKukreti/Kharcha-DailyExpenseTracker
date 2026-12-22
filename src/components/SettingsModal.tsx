@@ -30,9 +30,11 @@ interface SettingsModalProps {
   installStatus: InstallStatus;
   user: User | null;
   authBusy?: boolean;
+  authError?: string | null;
   syncStatus?: 'idle' | 'syncing' | 'synced' | 'offline';
   autoFocusBudget?: boolean;
   onSignIn: () => void;
+  onSignInRedirect: () => void;
   onSignOut: () => void;
   onDeleteCloudData: () => void;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
@@ -61,9 +63,11 @@ export function SettingsModal({
   installStatus,
   user,
   authBusy = false,
+  authError = null,
   syncStatus = 'idle',
   autoFocusBudget = false,
   onSignIn,
+  onSignInRedirect,
   onSignOut,
   onDeleteCloudData,
   onUpdateSettings,
@@ -85,6 +89,7 @@ export function SettingsModal({
 
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmDeleteCloud, setConfirmDeleteCloud] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
   const [budgetFocused, setBudgetFocused] = useState(false);
   const [themeNotice, setThemeNotice] = useState<string | null>(null);
 
@@ -208,19 +213,70 @@ export function SettingsModal({
                 </span>
               </div>
             ) : (
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-[14px] font-semibold text-white">Sync phone &amp; laptop</p>
-                  <p className="text-[12px] text-[#94A3B8]">Optional free Google sign-in</p>
+              <div>
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[14px] font-semibold text-white">Sync phone &amp; laptop</p>
+                    <p className="text-[12px] text-[#94A3B8]">Optional free Google sign-in</p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={authBusy}
+                    onClick={onSignIn}
+                    className="inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-full bg-white px-4 text-[13px] font-semibold text-[#0F172A] hover:bg-[#F1F5F9] active:scale-95 disabled:opacity-60"
+                  >
+                    <span>{authBusy ? 'Signing in…' : 'Sign in'}</span>
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  disabled={authBusy}
-                  onClick={onSignIn}
-                  className="inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-full bg-white px-4 text-[13px] font-semibold text-[#0F172A] hover:bg-[#F1F5F9] active:scale-95 disabled:opacity-60"
-                >
-                  <span>{authBusy ? 'Signing in…' : 'Sign in'}</span>
-                </button>
+                {authError && (
+                  <div className="mt-3 rounded-xl border border-[#F59E0B]/35 bg-[#F59E0B]/10 p-2.5 text-[12px] text-[#FDE68A]">
+                    <p className="leading-snug">{authError}</p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={authBusy}
+                        onClick={onSignInRedirect}
+                        className="inline-flex items-center rounded-full border border-[#FDE68A]/35 bg-white/[0.08] px-3 py-1 text-[11.5px] font-semibold text-white hover:bg-white/[0.15] active:scale-95 disabled:opacity-60"
+                      >
+                        Try full-page sign-in
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetUrl = 'https://kharchatracker.pages.dev/';
+                          const markCopied = () => {
+                            setCopiedLink(true);
+                            window.setTimeout(() => setCopiedLink(false), 2000);
+                          };
+                          if (navigator.clipboard?.writeText) {
+                            void navigator.clipboard
+                              .writeText(targetUrl)
+                              .then(markCopied)
+                              .catch(() => {
+                                try {
+                                  const el = document.createElement('textarea');
+                                  el.value = targetUrl;
+                                  el.setAttribute('readonly', '');
+                                  el.style.position = 'fixed';
+                                  el.style.opacity = '0';
+                                  document.body.appendChild(el);
+                                  el.select();
+                                  document.execCommand('copy');
+                                  document.body.removeChild(el);
+                                  markCopied();
+                                } catch {
+                                  // Ignore clipboard restriction
+                                }
+                              });
+                          }
+                        }}
+                        className="inline-flex items-center rounded-full border border-white/[0.18] bg-white/[0.05] px-3 py-1 text-[11.5px] font-medium text-[#E2E8F0] hover:bg-white/[0.12] active:scale-95"
+                      >
+                        {copiedLink ? 'Copied!' : 'Copy link for browser'}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -596,9 +652,34 @@ export function SettingsModal({
                 <span>Sign out</span>
               </button>
             )}
-            <p className="text-[10.5px] text-[#475569] tabular-nums">
-              Version {__APP_VERSION__} · Updated {__BUILD_DATE__}
-            </p>
+            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[10.5px] text-[#475569] tabular-nums">
+              <span>
+                Version {__APP_VERSION__} · Updated {__BUILD_DATE__}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  void (async () => {
+                    try {
+                      if ('serviceWorker' in navigator) {
+                        const regs = await navigator.serviceWorker.getRegistrations();
+                        await Promise.all(regs.map((r) => r.update()));
+                      }
+                      if ('caches' in window) {
+                        const keys = await window.caches.keys();
+                        await Promise.all(keys.map((k) => window.caches.delete(k)));
+                      }
+                    } catch {
+                      // Ignore cache cleanup errors — still reload latest
+                    }
+                    window.location.reload();
+                  })();
+                }}
+                className="underline decoration-white/20 underline-offset-2 transition-colors hover:text-[#94A3B8]"
+              >
+                Check for update
+              </button>
+            </div>
           </div>
         </div>
       </div>

@@ -1,36 +1,70 @@
-# README.md — Kharcha: Daily Expense Tracker (v9)
+# Kharcha: My Expense Tracker
 
-Fast, global, offline-ready daily expense tracker built for 2–3 tap and voice entry. Zero paid AI APIs, zero login, and all data stays privately in your device's browser storage.
+## 👉 [**OPEN THE LIVE APP: https://kharchatracker.pages.dev/**](https://kharchatracker.pages.dev/)
 
-## GitHub Repo Description
-`Kharcha — Fast offline-first daily expense tracker with Gboard-style voice input, live suggestions, auto-expanding phrase box, 1x/2x/3x quick amounts, Undo, monthly charts, and sheet export. Zero paid APIs.`
+**100% Free · No Login Required · Works Offline · Works on Phone & Laptop**
 
-## Live URL Status
-- **Live URL (Cloudflare Pages free tier, no billing):** `https://kharchatracker.pages.dev/`
-- GitHub repo: `PankajKukreti/Kharcha-DailyExpenseTracker` (auto-deploys on push to `main`).
-- Future clean link option (deferred until testing completes): `kharcha.beatthemehta.in`.
+Simple voice-first daily expense tracker. Speak or tap an expense (*"Tea 20"*), see your monthly total and budget left, and export anytime to a sheet. Zero ads, zero tracking, zero paid AI APIs.
 
-## Features (v9)
-- **Single smooth opening screen (fresh open only):** Smooth full-width midnight-blue bottom edge gradient (zero circular spotlight patch, zero duplicate logo/name), centered **Kharcha** icon + name, slim progress bar, and ordered skeleton placeholders fading smoothly into the home screen (~1.6s). Includes tap-to-skip and fail-open safety timers so you can never get stuck.
-- **Never-stuck recovery:** `ErrorBoundary` displays a plain **"Something went wrong"** card with **Go back** and **Reload app** buttons while keeping saved data safe.
-- **Auto-expanding phrase box + long-list safety:** The `Item` field stays compact on 1 line normally and grows smoothly up to 4 lines when speaking or typing longer phrases so words never scroll off-screen. Overly long/noisy voice lists (`> 12` words, `> 3` items, or `> 3` numbers) stay in the box for editing with a gentle tip (`Try 1–2 items at a time for best results.`).
-- **Balanced 1-word starter buttons (supports 2+ word custom names):** Equal-height aligned tiles lock icons at the top and handle custom 2-word names like `Car Service` cleanly (gentle tip when > 3 words).
-- **Cross-category duplicate protection:** Adding an item that already exists in another category (such as `Recharge` or `chai`) automatically jumps to that category and highlights it.
-- **One unified status slot:** Suggestions, listening status, 2-second preview countdown (`Adding Tea 10 for Yesterday… [Cancel]`), typo warning (`Change` / `Yes, save`), and `Saved` + `Undo` share one calm position.
-- **Gboard-style voice button & faster auto-stop:** Pulsing blue ring and locale badge (`EN`) while listening. Stops automatically `1.5s` after you finish speaking (`3.5s` initial silence). Strips filler words and `@` shorthand (`milk @10` → `Milk 10`), and maps `gas` to `Fuel` when currency is `$`.
-- **Live Google-search-style suggestions:** Typing 1+ letter in the `Item` box shows matching item chips; tap any chip to fill `Item` and jump straight to the `0–9` amount keypad.
-- **Plain everyday wording:** `Export sheet`, `Save backup` / `Load backup`, `Practice data` / `Try sample data`, plain-English FAQ, `"Thank you for making Kharcha better!"`, safe PWA updates, and full `Esc` keyboard control.
+---
 
-## Non-Coder Upload & Free Deployment Steps
-1. Export or download your updated files from AI Studio (skipping `node_modules`, `dist`, `dev-dist`, `.aistudio`, and `public/assets/aistudio/`).
-2. **Privacy cleanup:** Exclude/delete `public/assets/aistudio/` before pushing so uploaded screenshots never go public on GitHub.
-3. Push to **`PankajKukreti/Kharcha-DailyExpenseTracker`** (`main` branch). Cloudflare Pages auto-builds (`npm run build`) and deploys `dist`.
-4. **Refresh on Pixel 8:** Open `https://kharchatracker.pages.dev/` in Chrome → accept the update banner (or reopen the installed app).
+## Latest Version: **v11.1**
 
-## Local Development
+### What's New in **v11.1** (Reliability & Mobile Fixes)
+- **Better Google Sign-in on phone apps:** Stopped the popup-to-redirect flicker loop, showed clear error messages right inside Settings, and added **`Try full-page sign-in`** plus **`Copy link for browser`** (with **`Copied!`** confirmation).
+- **Simpler 1-step Mic Help:** Removed long text walls. Browser shows a bouncing **`Tap here ↑`** arrow pointing straight to the address bar icon (**`Tap icon → Mic → Allow`**). Installed apps skip straight to the clean device Settings path.
+- **Auto-start after allowing mic:** In Chrome, the moment you switch **Microphone → Allow**, the help popup closes itself and starts listening automatically.
+- **Easy updates for older versions:** Auto-cleans old cached app files, checks for updates on open, and adds a **`Check for update`** link in Settings (never deletes your saved expenses).
+- **Safer phone ↔ laptop sync:** Deleting your last expense on laptop now removes it on phone too. Payment mode edits (`Cash` ↔ `UPI/Online`) sync live. Offline cache never wipes real local data. Sync limit raised from 300 to 500 entries.
+- **Older backups & files:** Automatically cleans up old stored entries and older JSON backups on load/restore so everything stays expense-only and sync-safe.
+- **iPhone & mobile polish:** Fixed CSV/backup downloads on Safari, stopped Share from copying the link when you press Cancel, and cleaned up sign-out state safely.
+
+### Previous Versions
+- **v11.0:** Optional free Google Sign-in with live phone ↔ laptop sync (Merge or Use cloud only), local voice-to-voice replies & Q&A (*"What is my monthly spend?"*), Search bar with built-in voice mic & dropdown suggestions, past-month summary redesign (`Back to this month`), direct Feedback send, 5s Undo for both Delete and Edit, smooth theme morph, Privacy & FAQ modal.
+- **v10.x:** 100% expense-only cleanup (removed income toggle/signs), smart emojis, comma-grouped currency inputs, unified Add/Edit sheet with big date card, ErrorBoundary auto-retry + 404 screen.
+- **v9:** Offline-first PWA install, Gboard-style voice button, quick 1x/2x/3x repeat amounts, CSV sheet export & backup/restore, multi-language support (English, Hindi, Punjabi).
+
+---
+
+## Common Problems & Simple Solutions
+
+| Problem | Simple Fix |
+| --- | --- |
+| **Mic is off / flashing** | Tap the icon in the address bar (**`Tap here ↑`**) → **Mic** → **Allow**. It starts listening automatically in Chrome. |
+| **No sound when Kharcha replies** | Turn up phone media volume and tap **Turn on** in the Mic Help bar (or toggle **Voice replies** in Settings). |
+| **Sign-in flashes inside installed phone app** | Tap **`Try full-page sign-in`** inside Settings, or tap **`Copy link for browser`** and sign in inside Chrome/Safari. |
+| **Sign-in fails inside WhatsApp / Instagram** | In-app browsers block Google sign-in. Tap **`Copy link for browser`** and open `https://kharchatracker.pages.dev/` in Chrome or Safari. |
+| **Phone still shows an old version** | Open **Settings** → scroll to the bottom → tap **`Check for update`** (your saved expenses stay safe). |
+| **Want to move data without login** | Open **Settings** → **Save as sheet** (`.csv`) or backup, then **Restore backup** on your other device. |
+
+---
+
+## Honest Limitations (Browser Rules)
+
+- **Cannot open phone Settings directly:** Chrome and Safari block websites from opening Settings pages for security.
+- **Voice input needs Chrome or Safari:** Some smaller browsers and in-app browsers do not support speech recognition.
+- **Installed web app pop-ups:** Android/iOS home-screen apps sometimes restrict Google sign-in pop-ups (use **`Try full-page sign-in`** or open in Chrome).
+- **Offline voice recognition:** Adding expenses manually works offline anytime; browser voice recognition needs internet on most phones.
+- **Free cloud sync cap:** Optional sync loads up to **500** latest expenses per account to stay fast and 100% free (all older items remain exportable to CSV/backup).
+
+---
+
+## Privacy & Free Forever
+
+- **No login required:** Use Kharcha privately on your device right away — everything stays in your browser's local storage.
+- **Optional Google Sign-in:** Only needed if you want automatic phone ↔ laptop sync. Each account's data is strictly private and isolated by Firebase security rules.
+- **Zero billing & zero paid APIs:** Hosted free on Cloudflare Pages with Firebase free tier. No ads, no trackers, no chatbots, and no private keys in the code.
+- **Delete anytime:** **Clear all data** wipes your device; **Delete cloud copy** wipes your Google-synced copy.
+
+---
+
+## Run Locally (Optional)
+
 ```bash
 npm install
 npm run dev
 npm run lint
 npm run build
 ```
+
+Built with React, TypeScript, Vite, Tailwind CSS, `vite-plugin-pwa`, and optional Firebase Spark sync.

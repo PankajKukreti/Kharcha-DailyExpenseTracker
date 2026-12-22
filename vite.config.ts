@@ -15,7 +15,7 @@ export default defineConfig(() => {
 
   return {
     define: {
-      __APP_VERSION__: JSON.stringify('11.0'),
+      __APP_VERSION__: JSON.stringify('11.1'),
       __BUILD_DATE__: JSON.stringify(buildDate),
     },
     plugins: [
@@ -73,6 +73,7 @@ export default defineConfig(() => {
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+          cleanupOutdatedCaches: true,
           navigateFallbackDenylist: [/^\/__\/auth\//],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
           runtimeCaching: [

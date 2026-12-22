@@ -104,7 +104,26 @@ export type { User };
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
+export function isStandalonePwa(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.matchMedia('(display-mode: standalone)').matches ||
+    Boolean((navigator as { standalone?: boolean }).standalone)
+  );
+}
+
+export function isInAppBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return /FBAN|FBAV|Instagram|Line\/|MicroMessenger|LinkedInApp|Twitter|TikTok|Snapchat|; wv\)/i.test(
+    ua
+  );
+}
+
 export function getReadableAuthError(error: unknown): string {
+  if (isInAppBrowser()) {
+    return 'In-app browsers block Google sign-in. Copy the link below and open it in Chrome or Safari.';
+  }
   const code =
     typeof error === 'object' && error !== null && 'code' in error
       ? String((error as { code?: unknown }).code || '')
@@ -113,40 +132,36 @@ export function getReadableAuthError(error: unknown): string {
     case 'auth/unauthorized-domain':
       return 'Domain not allowed in Firebase. Add kharchatracker.pages.dev in Authorized domains.';
     case 'auth/popup-blocked':
-      return 'Popup blocked on this device — switching to Google Sign-in page…';
+      return 'Popup blocked on this device. Tap "Try full-page sign-in" or open in Chrome.';
     case 'auth/popup-closed-by-user':
-      return 'Sign-in closed. On mobile, allow pop-ups or open in Chrome browser.';
+      return isStandalonePwa()
+        ? 'The installed app closed Google sign-in. Tap "Try full-page sign-in" or copy the link into Chrome.'
+        : 'Sign-in window closed. Tap Sign in again.';
     case 'auth/cancelled-popup-request':
-      return 'Sign-in window closed — tap Sign in again.';
+      return 'Sign-in was cancelled. Tap Sign in once and wait.';
+    case 'auth/missing-initial-state':
+    case 'auth/operation-not-supported-in-this-environment':
+      return 'This browser blocked the sign-in session. Copy the link below and sign in inside Chrome or Safari.';
+    case 'auth/internal-error':
+      return 'Sign-in could not connect inside this app window. Copy the link below into Chrome or Safari.';
     case 'auth/network-request-failed':
       return 'No internet connection. Try again when online.';
     case 'auth/web-storage-unsupported':
-      return 'Browser storage is blocked. Enable cookies/storage and try again.';
+      return 'Browser storage is blocked. Turn on cookies/storage and try again.';
     default:
       return code
-        ? `Sign-in failed (${code.replace('auth/', '')}). Try opening in Chrome.`
-        : 'Sign-in cancelled or blocked. Try opening in Chrome.';
+        ? `Sign-in failed (${code}). Try full-page sign-in or open in Chrome.`
+        : 'Sign-in did not finish. Try full-page sign-in or open in Chrome.';
   }
 }
 
-export async function signInWithGoogle(): Promise<User | null> {
-  try {
-    const cred = await signInWithPopup(auth, googleProvider);
-    return cred.user;
-  } catch (error) {
-    const code =
-      typeof error === 'object' && error !== null && 'code' in error
-        ? String((error as { code?: unknown }).code || '')
-        : '';
-    if (
-      code === 'auth/popup-blocked' ||
-      code === 'auth/operation-not-supported-in-this-environment'
-    ) {
-      await signInWithRedirect(auth, googleProvider);
-      return null;
-    }
-    throw error;
-  }
+export async function signInWithGoogle(): Promise<User> {
+  const cred = await signInWithPopup(auth, googleProvider);
+  return cred.user;
+}
+
+export async function signInWithGoogleRedirect(): Promise<void> {
+  await signInWithRedirect(auth, googleProvider);
 }
 
 export async function completeRedirectSignIn(): Promise<User | null> {
@@ -318,7 +333,7 @@ export async function fetchCloudSnapshot(
     const q = query(
       collection(db, 'users', uid, 'expenses'),
       where('ownerId', '==', uid),
-      limit(300)
+      limit(500)
     );
     const snap = await getDocs(q);
     snap.forEach((docSnap) => {
@@ -388,14 +403,14 @@ export async function deleteAllCloudUserData(uid: string): Promise<void> {
 
 export function subscribeToCloudExpenses(
   uid: string,
-  onData: (txs: Transaction[]) => void,
+  onData: (txs: Transaction[], meta: { fromCache: boolean }) => void,
   onError?: (err: unknown) => void
 ): () => void {
   const path = `users/${uid}/expenses`;
   const q = query(
     collection(db, 'users', uid, 'expenses'),
     where('ownerId', '==', uid),
-    limit(300)
+    limit(500)
   );
   return onSnapshot(
     q,
@@ -418,7 +433,7 @@ export function subscribeToCloudExpenses(
           });
         }
       });
-      onData(items);
+      onData(items, { fromCache: snap.metadata.fromCache });
     },
     (error) => {
       if (onError) onError(error);

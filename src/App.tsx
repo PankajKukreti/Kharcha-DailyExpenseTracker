@@ -61,6 +61,7 @@ import {
   onAuthStateChanged,
   saveUserProfileToCloud,
   signInWithGoogle,
+  signInWithGoogleRedirect,
   signOutFromGoogle,
   subscribeToCloudExpenses,
   testConnection,
@@ -134,6 +135,7 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'offline'>('idle');
   const [pendingCloudMerge, setPendingCloudMerge] = useState<{
     user: User;
@@ -248,15 +250,19 @@ export default function App() {
     void completeRedirectSignIn()
       .then((redirectUser) => {
         if (redirectUser) {
+          setAuthError(null);
           showHint('Signed in — syncing your expenses!', 2400);
         }
       })
       .catch((err) => {
-        showHint(getReadableAuthError(err), 4200);
+        const msg = getReadableAuthError(err);
+        setAuthError(msg);
+        setShowSettings(true);
       });
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
       setAuthReady(true);
+      if (nextUser) setAuthError(null);
       if (!nextUser) {
         cloudInitializedUidRef.current = null;
         setSyncStatus('idle');
@@ -314,15 +320,19 @@ export default function App() {
     const uid = user.uid;
     const unsub = subscribeToCloudExpenses(
       uid,
-      (cloudTxs) => {
-        setSyncStatus('synced');
-        if (cloudTxs.length === 0) return;
+      (cloudTxs, meta) => {
+        setSyncStatus(meta.fromCache && !navigator.onLine ? 'offline' : 'synced');
+        // Never wipe local entries from an empty offline cache
+        if (cloudTxs.length === 0 && meta.fromCache) return;
         setState((prev) => {
           const sameLen = prev.transactions.length === cloudTxs.length && !prev.isDemo;
           if (sameLen) {
             const sig = (list: Transaction[]) =>
               list
-                .map((t) => `${t.id}:${t.amount}:${t.note}:${t.category}:${t.date}`)
+                .map(
+                  (t) =>
+                    `${t.id}:${t.amount}:${t.note}:${t.category}:${t.date}:${t.paymentMode ?? ''}`
+                )
                 .sort()
                 .join('|');
             if (sig(prev.transactions) === sig(cloudTxs)) return prev;
@@ -929,16 +939,21 @@ export default function App() {
       try {
         await navigator.share(shareData);
         return;
-      } catch {
-        // User cancelled or share failed — fall back quietly to clipboard
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        // Share failed or unsupported payload — fall back quietly to clipboard
       }
     }
     try {
-      await navigator.clipboard.writeText(shareUrl);
-      showHint('Link copied — share with friends!', 2600);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        showHint('Link copied — share with friends!', 2600);
+        return;
+      }
     } catch {
-      showHint('Copy the page link from your browser to share.', 3000);
+      // Fall through to gentle copy hint
     }
+    showHint('Share this link: kharchatracker.pages.dev', 3200);
   }, [showHint]);
 
   const handleRestoreFile = useCallback(
@@ -2109,27 +2124,41 @@ export default function App() {
           installStatus={installStatus}
           user={user}
           authBusy={authBusy}
+          authError={authError}
           syncStatus={syncStatus}
           autoFocusBudget={autoFocusBudget}
           onSignIn={async () => {
             setAuthBusy(true);
+            setAuthError(null);
             try {
-              const signedInUser = await signInWithGoogle();
-              if (signedInUser) {
-                showHint('Signed in — syncing your expenses!', 2400);
-              } else {
-                showHint('Opening Google Sign-in…', 2600);
-              }
+              await signInWithGoogle();
+              showHint('Signed in — syncing your expenses!', 2400);
             } catch (err) {
-              showHint(getReadableAuthError(err), 4500);
+              setAuthError(getReadableAuthError(err));
             } finally {
+              setAuthBusy(false);
+            }
+          }}
+          onSignInRedirect={async () => {
+            setAuthBusy(true);
+            setAuthError(null);
+            try {
+              await signInWithGoogleRedirect();
+            } catch (err) {
+              setAuthError(getReadableAuthError(err));
               setAuthBusy(false);
             }
           }}
           onSignOut={async () => {
             try {
+              if (settingsSyncTimerRef.current !== null) {
+                window.clearTimeout(settingsSyncTimerRef.current);
+                settingsSyncTimerRef.current = null;
+              }
               await signOutFromGoogle();
               cloudInitializedUidRef.current = null;
+              setPendingCloudMerge(null);
+              setAuthError(null);
               const fresh = createDefaultSettings(state.settings.currency);
               setState({
                 transactions: [],
