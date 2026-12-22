@@ -4,10 +4,11 @@ import {
   CategoryId,
   EXPENSE_CATEGORY_ORDER,
   getCategoryMeta,
+  getSmartEmoji,
   PAYMENT_MODES,
   PaymentMode,
 } from '../data/categories';
-import { formatMoney, getCurrencySpec } from '../lib/currencies';
+import { formatGroupedNumberInput, formatMoney, getCurrencySpec } from '../lib/currencies';
 import { formatReadableDate, ParsedTransaction } from '../lib/parser';
 
 interface VoiceConfirmSheetProps {
@@ -43,6 +44,7 @@ export function VoiceConfirmSheet({
   const [amountInput, setAmountInput] = useState(String(parsed.amount));
   const [noteInput, setNoteInput] = useState(parsed.note);
   const timerRef = useRef<number | null>(null);
+  const swipeDownStartRef = useRef<{ x: number; y: number } | null>(null);
   const amountInputRef = useRef<HTMLInputElement | null>(null);
   const noteInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -154,6 +156,20 @@ export function VoiceConfirmSheet({
       <div
         className="animate-sheet-up relative w-full max-w-[460px] overflow-hidden rounded-t-[28px] border border-white/[0.1] bg-[#131720] pb-[max(20px,env(safe-area-inset-bottom))] shadow-[0_-18px_60px_rgba(0,0,0,0.65)]"
         onClick={(e) => e.stopPropagation()}
+        onTouchStart={(e) => {
+          if (e.touches.length !== 1) return;
+          swipeDownStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        }}
+        onTouchEnd={(e) => {
+          const start = swipeDownStartRef.current;
+          swipeDownStartRef.current = null;
+          if (!start || e.changedTouches.length !== 1) return;
+          const dx = e.changedTouches[0].clientX - start.x;
+          const dy = e.changedTouches[0].clientY - start.y;
+          if (dy > 80 && Math.abs(dy) > Math.abs(dx) * 1.25) {
+            onCancel();
+          }
+        }}
       >
         {/* 3-second auto-save countdown bar */}
         <div className="h-1 w-full bg-white/[0.08]">
@@ -163,6 +179,7 @@ export function VoiceConfirmSheet({
             className={`h-full ${paused ? 'w-full opacity-40' : 'animate-countdown-shrink'}`}
           />
         </div>
+        <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-white/[0.16]" aria-hidden="true" />
 
         <div className="px-5 pt-4">
           {hasTypoWarning && (
@@ -242,7 +259,7 @@ export function VoiceConfirmSheet({
                       inputMode="decimal"
                       enterKeyHint="done"
                       aria-label="Edit amount"
-                      value={amountInput}
+                      value={formatGroupedNumberInput(amountInput, currency)}
                       onChange={(e) => {
                         const cleaned = e.target.value.replace(/[^0-9.]/g, '');
                         setAmountInput(cleaned);
@@ -340,7 +357,7 @@ export function VoiceConfirmSheet({
               }}
               className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-white/[0.08] px-3.5 text-[13px] font-medium text-[#F1F5F9] hover:bg-white/[0.14]"
             >
-              <span aria-hidden="true">{meta.emoji}</span>
+              <span aria-hidden="true">{getSmartEmoji(draft.note, draft.category)}</span>
               <span>{meta.label}</span>
             </button>
 

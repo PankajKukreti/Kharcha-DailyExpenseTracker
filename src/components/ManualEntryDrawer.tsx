@@ -1,22 +1,26 @@
 import { useMemo, useRef, useState } from 'react';
-import { Delete, Trash2, X } from 'lucide-react';
+import { Calendar, Delete, Pencil, Trash2, X } from 'lucide-react';
 import {
   CategoryId,
   EXPENSE_CATEGORY_ORDER,
   getCategoryMeta,
+  getSmartEmoji,
   TransactionType,
 } from '../data/categories';
 import { getAmountOptions } from '../data/catalog';
-import { formatMoney, getCurrencySpec } from '../lib/currencies';
+import { formatGroupedNumberInput, formatMoney, getCurrencySpec } from '../lib/currencies';
 import {
   getRememberedSuggestions,
   inferCategoryAndAlias,
   toLocalDateISO,
 } from '../lib/parser';
+import { AppLanguage, t } from '../lib/i18n';
 import { getRecentPriceForItem, Transaction } from '../lib/store';
 
 interface ManualEntryDrawerProps {
   currency: string;
+  language?: AppLanguage;
+  selectedInterests?: string[];
   transactions: Transaction[];
   customQuickItems: Record<string, string[]>;
   initialEntry?: Partial<Transaction> & { id?: string };
@@ -29,6 +33,8 @@ const KEYPAD_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '00'
 
 export function ManualEntryDrawer({
   currency,
+  language = 'en',
+  selectedInterests = [],
   transactions,
   customQuickItems,
   initialEntry,
@@ -55,6 +61,7 @@ export function ManualEntryDrawer({
   const [aliasDismissed, setAliasDismissed] = useState(false);
 
   const catStripRef = useRef<HTMLDivElement | null>(null);
+  const swipeDownStartRef = useRef<{ x: number; y: number } | null>(null);
   const dragStateRef = useRef<{ down: boolean; startX: number; scrollLeft: number }>({
     down: false,
     startX: 0,
@@ -67,8 +74,52 @@ export function ManualEntryDrawer({
     if (isIncomeEntry) {
       return [getCategoryMeta('Income')];
     }
-    return EXPENSE_CATEGORY_ORDER.map((id) => getCategoryMeta(id));
-  }, [isIncomeEntry]);
+    const preferred = new Set<CategoryId>();
+    const interestMap: Record<string, CategoryId> = {
+      food: 'Food',
+      tea: 'Food',
+      coffee: 'Food',
+      dining: 'Food',
+      commute: 'Transport',
+      transport: 'Transport',
+      travel: 'Transport',
+      fuel: 'Transport',
+      groceries: 'Groceries',
+      shopping: 'Shopping',
+      bills: 'Bills',
+      health: 'Health',
+      entertainment: 'Entertainment',
+      fun: 'Entertainment',
+      subscriptions: 'Subscriptions',
+      plans: 'Subscriptions',
+      other: 'Other',
+    };
+    selectedInterests.forEach((raw) => {
+      const mapped = interestMap[raw.toLowerCase()];
+      if (mapped) preferred.add(mapped);
+    });
+    transactions.slice(0, 40).forEach((tx) => {
+      if (tx.category && tx.category !== 'Income') {
+        preferred.add(tx.category as CategoryId);
+      }
+    });
+    if (preferred.size === 0) {
+      return EXPENSE_CATEGORY_ORDER.map((id) => getCategoryMeta(id));
+    }
+    preferred.add('Other');
+    preferred.add(category);
+    return EXPENSE_CATEGORY_ORDER.filter((id) => preferred.has(id)).map((id) => getCategoryMeta(id));
+  }, [category, isIncomeEntry, selectedInterests, transactions]);
+
+  const dateDisplay = useMemo(() => {
+    const [y, m, d] = (date || todayISO).split('-').map(Number);
+    if (!y || !m || !d) return { day: '--', meta: date || todayISO };
+    const dt = new Date(y, m - 1, d);
+    return {
+      day: String(d).padStart(2, '0'),
+      meta: dt.toLocaleDateString('en-US', { month: 'short', weekday: 'short', year: 'numeric' }),
+    };
+  }, [date, todayISO]);
 
   // Remembered smart suggestions combining real user history + presets + old catalog.ts
   const typedSuggestions = useMemo(() => {
@@ -136,7 +187,7 @@ export function ManualEntryDrawer({
   const handleSubmit = () => {
     const finalAmount = Number(digits);
     if (!Number.isFinite(finalAmount) || finalAmount <= 0) {
-      setErrorMsg('Enter an amount greater than zero.');
+      setErrorMsg(t(language, 'enterPositiveAmount'));
       return;
     }
     const cleanNote = note.trim() || (isIncomeEntry ? 'Income' : getCategoryMeta(category).label);
@@ -146,7 +197,7 @@ export function ManualEntryDrawer({
         type: entryType,
         category: isIncomeEntry ? 'Income' : category,
         paymentMode: initialEntry?.paymentMode,
-        date: isEditing ? date || todayISO : todayISO,
+        date: date || todayISO,
         note: cleanNote.slice(0, 60),
       },
       initialEntry?.id
@@ -188,7 +239,7 @@ export function ManualEntryDrawer({
         onFocus={() => setNoteFocused(true)}
         onBlur={() => window.setTimeout(() => setNoteFocused(false), 120)}
         onChange={(e) => applyNoteAndAutoCategory(e.target.value)}
-        placeholder="What did you spend on? (e.g. Tea, Uber)"
+        placeholder={t(language, 'whatSpentOn')}
         aria-label="Short note"
         className="min-h-[46px] w-full rounded-xl border border-white/[0.1] bg-[#090C12] px-4 text-[14.5px] text-white placeholder:text-[#64748B] focus:border-[var(--accent-bright)] focus:outline-none"
       />
@@ -273,7 +324,7 @@ export function ManualEntryDrawer({
             inputMode="decimal"
             enterKeyHint="done"
             aria-label="Amount"
-            value={digits}
+            value={formatGroupedNumberInput(digits, currency)}
             placeholder="0"
             onFocus={(e) => e.currentTarget.select()}
             onChange={(e) => {
@@ -321,9 +372,9 @@ export function ManualEntryDrawer({
   const categorySection = !isIncomeEntry && (
     <div>
       <div className="mb-1.5 flex items-center justify-between">
-        <p className="text-[12px] font-medium text-[#94A3B8]">Category</p>
+        <p className="text-[12px] font-medium text-[#94A3B8]">{t(language, 'categoryLabel')}</p>
         {!categoryManuallyPicked && note.trim() && (
-          <p className="text-[11px] text-[#FDBA74]">Auto-picked</p>
+          <p className="text-[11px] text-[#FDBA74]">{t(language, 'autoPicked')}</p>
         )}
       </div>
       <div
@@ -376,7 +427,7 @@ export function ManualEntryDrawer({
               }`}
             >
               <span className="text-[18px] leading-none" aria-hidden="true">
-                {cat.emoji}
+                {selected && note.trim() ? getSmartEmoji(note, cat.id) : cat.emoji}
               </span>
               <span className="whitespace-nowrap text-[11px] font-medium">{cat.label}</span>
             </button>
@@ -398,62 +449,92 @@ export function ManualEntryDrawer({
         className="animate-sheet-up flex max-h-[92dvh] w-full max-w-[440px] flex-col overflow-hidden rounded-t-[28px] border border-white/[0.1] bg-[#10141C] shadow-[0_-20px_64px_rgba(0,0,0,0.72)]"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Pinned Header */}
-        <div className="flex shrink-0 items-center justify-between border-b border-white/[0.06] px-5 pb-2.5 pt-3.5">
-          <h2 className="text-[16.5px] font-semibold text-white">
-            {isEditing ? 'Edit entry' : 'Add expense'}
-          </h2>
-          <div className="flex items-center gap-1.5">
-            {isEditing && onDelete && initialEntry?.id && (
+        {/* Pinned Header with swipe-down handle */}
+        <div
+          className="shrink-0 border-b border-white/[0.06] px-5 pb-2.5 pt-2"
+          onTouchStart={(e) => {
+            if (e.touches.length !== 1) return;
+            swipeDownStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+          }}
+          onTouchEnd={(e) => {
+            const start = swipeDownStartRef.current;
+            swipeDownStartRef.current = null;
+            if (!start || e.changedTouches.length !== 1) return;
+            const dx = e.changedTouches[0].clientX - start.x;
+            const dy = e.changedTouches[0].clientY - start.y;
+            if (dy > 75 && Math.abs(dy) > Math.abs(dx) * 1.2) {
+              onClose();
+            }
+          }}
+        >
+          <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-white/[0.18]" aria-hidden="true" />
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="flex min-w-0 items-center gap-2 text-[16.5px] font-semibold text-white">
+              {isEditing ? (
+                <>
+                  <Pencil className="h-4 w-4 shrink-0 text-[var(--accent-text)]" />
+                  <span className="truncate">
+                    {note.trim() ? `Edit ${note.trim()}` : t(language, 'editEntry')}
+                  </span>
+                </>
+              ) : (
+                <span>{t(language, 'addExpense')}</span>
+              )}
+            </h2>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {isEditing && onDelete && initialEntry?.id && (
+                <button
+                  type="button"
+                  onClick={() => onDelete(initialEntry.id!)}
+                  aria-label="Delete entry"
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-[#DC2626]/15 px-3 text-[12.5px] font-semibold text-[#FB7185] transition-colors hover:bg-[#DC2626] hover:text-white active:scale-95"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>{t(language, 'deleteBtn')}</span>
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => onDelete(initialEntry.id!)}
-                aria-label="Delete entry"
-                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-[#DC2626]/15 px-3 text-[12.5px] font-semibold text-[#FB7185] transition-colors hover:bg-[#DC2626] hover:text-white active:scale-95"
+                onClick={onClose}
+                aria-label="Close drawer"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-[#94A3B8] hover:bg-white/[0.12] hover:text-white"
               >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>Delete</span>
+                <X className="h-4.5 w-4.5" />
               </button>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close drawer"
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-[#94A3B8] hover:bg-white/[0.12] hover:text-white"
-            >
-              <X className="h-4.5 w-4.5" />
-            </button>
+            </div>
           </div>
         </div>
 
-        {/* Body: Name-first for Add Expense, Amount-first for Edit entry */}
+        {/* Unified layout for BOTH Add and Edit so the screen always feels familiar */}
         <div className="no-scrollbar flex-1 space-y-3 overflow-y-auto px-4 py-3">
-          {isEditing ? (
-            <>
-              {amountAndPadSection}
-              {categorySection}
-              <div className="flex items-center gap-2">
-                <label htmlFor="edit-entry-date" className="text-[12px] font-medium text-[#94A3B8]">
-                  Date
-                </label>
-                <input
-                  id="edit-entry-date"
-                  type="date"
-                  value={date}
-                  max={todayISO}
-                  onChange={(e) => setDate(e.target.value || todayISO)}
-                  className="min-h-[38px] flex-1 rounded-xl border border-white/[0.1] bg-[#090C12] px-3 text-[13px] text-[#E2E8F0] focus:border-[#F97316] focus:outline-none"
-                />
+          {noteSection}
+          {amountAndPadSection}
+          {categorySection}
+          <label
+            htmlFor="entry-date"
+            className="relative flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-white/[0.1] bg-[#090C12] px-4 py-2.5 transition-colors hover:border-white/[0.2] focus-within:border-[var(--accent-bright)]"
+          >
+            <div className="flex items-center gap-3">
+              <span className="text-[28px] font-bold leading-none text-white tabular-nums">
+                {dateDisplay.day}
+              </span>
+              <div className="leading-tight">
+                <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#94A3B8]">
+                  {t(language, 'dateLabel')}
+                </p>
+                <p className="text-[13.5px] font-semibold text-[#E2E8F0]">{dateDisplay.meta}</p>
               </div>
-              {noteSection}
-            </>
-          ) : (
-            <>
-              {noteSection}
-              {amountAndPadSection}
-              {categorySection}
-            </>
-          )}
+            </div>
+            <Calendar className="h-5 w-5 shrink-0 text-[var(--accent-text)]" aria-hidden="true" />
+            <input
+              id="entry-date"
+              type="date"
+              value={date}
+              max={todayISO}
+              onChange={(e) => setDate(e.target.value || todayISO)}
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+            />
+          </label>
         </div>
 
         {/* Pinned Footer */}
@@ -464,7 +545,7 @@ export function ManualEntryDrawer({
             style={{ backgroundColor: isIncomeEntry ? '#059669' : 'var(--accent)' }}
             className="min-h-[48px] w-full rounded-2xl text-[15px] font-semibold text-white transition-all hover:opacity-90 active:scale-[0.99]"
           >
-            {isEditing ? 'Update entry' : 'Save expense'}
+            {isEditing ? t(language, 'updateEntry') : t(language, 'saveExpense')}
           </button>
         </div>
       </div>

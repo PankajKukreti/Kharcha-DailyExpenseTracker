@@ -277,15 +277,15 @@ body,
 }
 
 .animate-pill-pop {
-  animation: pillPopIn 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: pillPopIn 500ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .animate-sheet-up {
-  animation: sheetSlideUp 320ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: sheetSlideUp 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .animate-fade-in {
-  animation: fadeInSoft 220ms ease-out forwards;
+  animation: fadeInSoft 500ms ease-in-out forwards;
 }
 
 .animate-countdown-shrink {
@@ -367,35 +367,44 @@ body,
 }
 
 .animate-toast-in {
-  animation: toastPop 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: toastPop 500ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-/* Tactile slide-and-fade list transition on filter/category change */
+/* Smooth human-feeling unfold & settle list transition on filter/category change */
 @keyframes filterListSlide {
-  from {
-    opacity: 0.45;
-    transform: translateY(8px);
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
   }
-  to {
+  65% {
+    opacity: 0.92;
+  }
+  100% {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
   }
 }
 
 .animate-filter-slide {
-  animation: filterListSlide 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  transform-origin: top center;
+  animation: filterListSlide 540ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-/* Silky compositor-friendly expand/collapse accordion for mobile Details */
+/* Silky squeeze/open accordion for mobile Details card */
 .summary-accordion {
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
-  transition: grid-template-rows 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease-out;
+  transform: translateY(-6px);
+  transition:
+    grid-template-rows 540ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 500ms ease-in-out,
+    transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .summary-accordion[data-open='true'] {
   grid-template-rows: 1fr;
   opacity: 1;
+  transform: translateY(0);
 }
 .summary-accordion-inner {
   overflow: hidden;

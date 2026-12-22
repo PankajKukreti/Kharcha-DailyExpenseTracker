@@ -1,9 +1,12 @@
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { useRef } from 'react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react';
 import { formatMoney } from '../lib/currencies';
+import { AppLanguage, t } from '../lib/i18n';
 import { formatMonthLabel } from '../lib/store';
 
 interface HeroDashboardProps {
   currency: string;
+  language?: AppLanguage;
   monthPrefix: string;
   isCurrentMonth: boolean;
   onShiftMonth: (delta: number) => void;
@@ -12,10 +15,14 @@ interface HeroDashboardProps {
   spentThisMonth: number;
   monthlyBudget: number;
   remainingBalance: number;
+  mobileExpanded?: boolean;
+  onToggleMobileExpand?: () => void;
+  categoryBarSlot?: React.ReactNode;
 }
 
 export function HeroDashboard({
   currency,
+  language = 'en',
   monthPrefix,
   isCurrentMonth,
   onShiftMonth,
@@ -24,23 +31,92 @@ export function HeroDashboard({
   spentThisMonth,
   monthlyBudget,
   remainingBalance,
+  mobileExpanded = false,
+  onToggleMobileExpand,
+  categoryBarSlot,
 }: HeroDashboardProps) {
   const hasBudget = monthlyBudget > 0;
   const spentRatio = hasBudget ? Math.min(1, spentThisMonth / monthlyBudget) : 0;
   const isOverBudget = hasBudget && remainingBalance < 0;
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLElement>) => {
+    if (e.touches.length !== 1) return;
+    swipeStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLElement>) => {
+    const start = swipeStartRef.current;
+    swipeStartRef.current = null;
+    if (!start || e.changedTouches.length !== 1) return;
+    const dx = e.changedTouches[0].clientX - start.x;
+    const dy = e.changedTouches[0].clientY - start.y;
+    if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      if (dx > 0) {
+        onShiftMonth(-1);
+      } else if (!isCurrentMonth) {
+        onShiftMonth(1);
+      }
+    }
+  };
 
   return (
     <section
       aria-label="Monthly spending summary"
-      className="relative rounded-[28px] border border-white/[0.08] bg-[#11141B]/90 p-5 shadow-[0_18px_48px_rgba(0,0,0,0.45)] backdrop-blur-md"
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+      className="relative rounded-[24px] border border-white/[0.08] bg-[#11141B]/90 px-4 py-3.5 shadow-[0_18px_48px_rgba(0,0,0,0.45)] backdrop-blur-md sm:rounded-[28px] sm:p-5"
     >
-      {/* Top row: label + subtle < Month > switcher */}
+      {/* Row 1: Label on left + Details / Hide details toggle on right (never collides!) */}
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[13px] font-medium text-[#94A3B8]">
-          {isCurrentMonth ? 'Spent this month' : `Spent in ${formatMonthLabel(monthPrefix)}`}
+        <p className="min-w-0 truncate text-[12.5px] font-medium text-[#94A3B8]">
+          {isCurrentMonth
+            ? t(language, 'spentThisMonth')
+            : `${t(language, 'spentIn')} ${formatMonthLabel(monthPrefix)}`}
         </p>
 
-        <div className="flex items-center gap-0.5 rounded-full border border-white/[0.08] bg-white/[0.04] p-0.5">
+        {onToggleMobileExpand && (
+          <button
+            type="button"
+            onClick={onToggleMobileExpand}
+            aria-expanded={mobileExpanded}
+            className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-full bg-white/[0.07] px-3 text-[12px] font-medium text-[#CBD5E1] transition-colors duration-300 ease-in-out hover:bg-white/[0.13] active:scale-95 lg:hidden"
+          >
+            <span>{mobileExpanded ? t(language, 'hideDetails') : t(language, 'details')}</span>
+            {mobileExpanded ? (
+              <ChevronUp className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" />
+            )}
+          </button>
+        )}
+      </div>
+
+      {/* Row 2: Hero Spent amount on left + compact < Month > switcher cleanly beside/below */}
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <p
+            className={`font-bold leading-[1.08] tracking-[-0.03em] tabular-nums transition-all duration-500 ease-in-out ${
+              mobileExpanded
+                ? 'text-[clamp(1.85rem,7.5vw,2.5rem)]'
+                : 'text-[clamp(1.45rem,6vw,2.5rem)] lg:text-[2.5rem]'
+            } ${isOverBudget ? 'text-[#FB7185]' : 'text-[#F8FAFC]'}`}
+          >
+            {formatMoney(spentThisMonth, currency, { compact: true })}
+          </p>
+          {hasBudget && (
+            <span className="whitespace-nowrap text-[13px] font-medium text-[#94A3B8] tabular-nums">
+              {t(language, 'ofLabel')} {formatMoney(monthlyBudget, currency, { compact: true })}
+            </span>
+          )}
+        </div>
+
+        {/* Month switcher sits cleanly on its own side of Row 2 (hidden when collapsed on mobile) */}
+        <div
+          className={`${
+            mobileExpanded ? 'flex' : 'hidden lg:flex'
+          } shrink-0 items-center gap-0.5 rounded-full border border-white/[0.08] bg-white/[0.04] p-0.5`}
+        >
           <button
             type="button"
             onClick={() => onShiftMonth(-1)}
@@ -49,7 +125,7 @@ export function HeroDashboard({
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
-          <span className="min-w-[68px] text-center text-[11.5px] font-medium text-[#E2E8F0]">
+          <span className="min-w-[62px] text-center text-[11px] font-medium text-[#E2E8F0] tabular-nums">
             {formatMonthLabel(monthPrefix)}
           </span>
           <button
@@ -64,95 +140,82 @@ export function HeroDashboard({
         </div>
       </div>
 
-      {!isCurrentMonth && (
-        <div className="mt-2 flex justify-end">
-          <button
-            type="button"
-            onClick={onJumpToCurrentMonth}
-            style={{ color: 'var(--accent-text)', backgroundColor: 'var(--accent-soft)' }}
-            className="min-h-[28px] rounded-full px-3 text-[11.5px] font-semibold transition-opacity hover:opacity-90 active:scale-95"
-          >
-            Back to this month
-          </button>
-        </div>
-      )}
-
-      {/* Primary Hero Figure: Spent */}
-      <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-        <p
-          className={`text-[clamp(2rem,8.5vw,2.75rem)] font-bold leading-[1.08] tracking-[-0.03em] tabular-nums ${
-            isOverBudget ? 'text-[#FB7185]' : 'text-[#F8FAFC]'
-          }`}
-        >
-          {formatMoney(spentThisMonth, currency, { compact: true })}
-        </p>
-        {hasBudget && (
-          <span className="text-[14px] font-medium text-[#94A3B8] tabular-nums">
-            of {formatMoney(monthlyBudget, currency, { compact: true })}
-          </span>
-        )}
-      </div>
-
-      {spentThisMonth === 0 && !hasBudget && (
-        <p className="mt-1.5 text-[12.5px] text-[#64748B]">
-          {isCurrentMonth
-            ? 'No spending logged yet — tap the orb below to start.'
-            : 'No spending logged during this month.'}
-        </p>
-      )}
-
-      {/* Slim visual spending meter ONLY when an optional budget is set */}
-      {hasBudget && (
-        <div
-          aria-hidden="true"
-          className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]"
-        >
-          <div
-            className="h-full rounded-full transition-[width,background-color] duration-500 ease-out"
-            style={{
-              width: `${Math.max(spentRatio > 0 ? 4 : 0, Math.round(spentRatio * 100))}%`,
-              background: isOverBudget
-                ? 'linear-gradient(90deg, #F43F5E, #FB7185)'
-                : spentRatio > 0.78
-                  ? 'linear-gradient(90deg, #F97316, #FBBF24)'
-                  : 'linear-gradient(90deg, var(--orb-1), var(--orb-2))',
-            }}
-          />
-        </div>
-      )}
-
-      {/* Clean Secondary Figures (100% expense-only) */}
-      {(isCurrentMonth || hasBudget) && (
-        <div
-          className={`mt-4 grid gap-2 border-t border-white/[0.07] pt-3.5 ${
-            isCurrentMonth && hasBudget ? 'grid-cols-2' : 'grid-cols-1'
-          }`}
-        >
-          {isCurrentMonth && (
-            <div className="min-w-0">
-              <p className="truncate text-[12px] text-[#94A3B8]">Today</p>
-              <p className="mt-0.5 truncate text-[16px] font-semibold text-[#F1F5F9] tabular-nums">
-                {formatMoney(spentToday, currency, { compact: true })}
-              </p>
+      {/* Collapsible details section smoothly squeezed/expanded inside the SAME card */}
+      <div className="summary-accordion" data-open={mobileExpanded}>
+        <div className="summary-accordion-inner">
+          {!isCurrentMonth && (
+            <div className="mt-2.5 flex justify-end">
+              <button
+                type="button"
+                onClick={onJumpToCurrentMonth}
+                style={{ color: 'var(--accent-text)', backgroundColor: 'var(--accent-soft)' }}
+                className="min-h-[30px] rounded-full px-3 text-[11.5px] font-semibold transition-opacity hover:opacity-90 active:scale-95"
+              >
+                {t(language, 'backToThisMonth')}
+              </button>
             </div>
+          )}
+
+          {spentThisMonth === 0 && !hasBudget && (
+            <p className="mt-2 text-[12.5px] text-[#64748B]">
+              {isCurrentMonth ? t(language, 'noSpendingYet') : t(language, 'noSpendingMonth')}
+            </p>
           )}
 
           {hasBudget && (
-            <div className="min-w-0">
-              <p className="truncate text-[12px] text-[#94A3B8]">
-                {isOverBudget ? 'Over budget' : 'Budget left'}
-              </p>
-              <p
-                className={`mt-0.5 truncate text-[16px] font-semibold tabular-nums ${
-                  isOverBudget ? 'text-[#FB7185]' : 'text-[#FDBA74]'
-                }`}
-              >
-                {formatMoney(Math.abs(remainingBalance), currency, { compact: true })}
-              </p>
+            <div
+              aria-hidden="true"
+              className="mt-3.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]"
+            >
+              <div
+                className="h-full rounded-full transition-[width,background-color] duration-500 ease-in-out"
+                style={{
+                  width: `${Math.max(spentRatio > 0 ? 4 : 0, Math.round(spentRatio * 100))}%`,
+                  background: isOverBudget
+                    ? 'linear-gradient(90deg, #F43F5E, #FB7185)'
+                    : spentRatio > 0.78
+                      ? 'linear-gradient(90deg, #F97316, #FBBF24)'
+                      : 'linear-gradient(90deg, var(--orb-1), var(--orb-2))',
+                }}
+              />
             </div>
           )}
+
+          {(isCurrentMonth || hasBudget) && (
+            <div
+              className={`mt-3.5 grid gap-2 border-t border-white/[0.07] pt-3 ${
+                isCurrentMonth && hasBudget ? 'grid-cols-2' : 'grid-cols-1'
+              }`}
+            >
+              {isCurrentMonth && (
+                <div className="min-w-0">
+                  <p className="truncate text-[12px] text-[#94A3B8]">{t(language, 'today')}</p>
+                  <p className="mt-0.5 truncate text-[16px] font-semibold text-[#F1F5F9] tabular-nums">
+                    {formatMoney(spentToday, currency, { compact: true })}
+                  </p>
+                </div>
+              )}
+
+              {hasBudget && (
+                <div className="min-w-0">
+                  <p className="truncate text-[12px] text-[#94A3B8]">
+                    {isOverBudget ? t(language, 'overBudget') : t(language, 'budgetLeft')}
+                  </p>
+                  <p
+                    className={`mt-0.5 truncate text-[16px] font-semibold tabular-nums ${
+                      isOverBudget ? 'text-[#FB7185]' : 'text-[#FDBA74]'
+                    }`}
+                  >
+                    {formatMoney(Math.abs(remainingBalance), currency, { compact: true })}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
+          {categoryBarSlot && <div className="mt-3.5">{categoryBarSlot}</div>}
         </div>
-      )}
+      </div>
     </section>
   );
 }

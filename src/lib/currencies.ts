@@ -106,3 +106,24 @@ export function roundForCurrency(amount: number, currencyCode: string): number {
   const factor = 10 ** spec.decimals;
   return Math.round(amount * factor) / factor;
 }
+
+// Formats a numeric input string with consistent locale commas (e.g. "15000" -> "15,000", "150000" -> "1,50,000" for INR)
+export function formatGroupedNumberInput(raw: string, currencyCode: string): string {
+  const cleaned = raw.replace(/[^0-9.]/g, '');
+  if (!cleaned) return '';
+  const dotIdx = cleaned.indexOf('.');
+  const intPart = dotIdx >= 0 ? cleaned.slice(0, dotIdx) : cleaned;
+  const fracPart = dotIdx >= 0 ? cleaned.slice(dotIdx + 1).replace(/\./g, '').slice(0, 3) : null;
+  if (!intPart && fracPart !== null) return `0.${fracPart}`;
+  const num = Number(intPart || '0');
+  if (!Number.isFinite(num)) return cleaned;
+  const spec = getCurrencySpec(currencyCode);
+  let grouped: string;
+  try {
+    grouped = new Intl.NumberFormat(spec.locale, { maximumFractionDigits: 0 }).format(num);
+  } catch {
+    grouped = num.toLocaleString('en-US');
+  }
+  return fracPart !== null ? `${grouped}.${fracPart}` : grouped;
+}
+

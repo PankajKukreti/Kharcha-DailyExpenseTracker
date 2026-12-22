@@ -1,24 +1,31 @@
-# PROJECT_HANDOFF.md — Kharcha: Daily Expense Tracker (v10.8)
+# PROJECT_HANDOFF.md — Kharcha: Daily Expense Tracker (v10.9)
 
-## Current State (`v10.8`)
-- **App Name:** `Kharcha: Daily Expense Tracker` (short name: `Kharcha`).
+## Current State (`v10.9`)
+- **App Name:** `Kharcha: Daily Expense Tracker` (short name: `Kharcha` / `खर्चा` / `ਖ਼ਰਚਾ`).
 - **Live URL:** `https://kharcha-dailyexpensetracker.hi-0ac.workers.dev` (Cloudflare Workers free tier, auto-deployed from `PankajKukreti/Kharcha-DailyExpenseTracker`).
 - **Stack:** React 19 + TypeScript + Vite + Tailwind CSS v4 + `vite-plugin-pwa`.
 - **Storage key:** `kharcha_voice_v10` (offline `localStorage`, zero paid APIs).
-- **Version line:** `Version 10.8 · Updated Dec 21, 2026` at the bottom of **Settings**.
-- **100% Expense-Only:** Every spoken or typed entry saves as a plain positive spending amount — no `+` / `−` signs, no `Expense / Income` toggle, no `Income` tab or summary line. Legacy saved `income` entries normalize cleanly to positive expenses under `Other`.
-- **Unified Personalized Filter Pills (Single Row Below Search):** Always shows **All · Today · This Week**, plus **only** categories picked in **Personalize** or with saved entries, followed directly by your personalized item pills (e.g. *Netflix · Spotify · Cloud · Prime Video*). Tap **1 pill or many together** to filter together (OR match) with a 1-tap **Clear** chip when active, or tap the small **`×`** on any pill to remove it (saved persistently; re-picking in **Personalize** restores it). Never pops up asking for an amount.
-- **Speed Editing, Multi-Select & Navigation:**
-  - `VoiceConfirmSheet.tsx`: Inline tap-to-edit **amount** and **item name** (**Done / Enter** saves immediately).
-  - `ManualEntryDrawer.tsx`: Real tappable numeric input box + bold **Backspace** beside it (above `1 2 3`, bottom row `C / 0 / 00`) + **1-tap Delete** (5s Undo).
-  - WhatsApp-style **long-press multi-select** (~0.48s) swaps top bar to `← count`, **All**, and **Trash** icon.
-  - Smooth **auto-scroll** + **`Just added`** badge (6s glow), **12 entries at a time** (**Show N more** + **`Earlier`** divider after 7 days), and **1-tap `Back to this month`** button when viewing older months.
-  - **Settings** hides the **Phone app** install block completely once already installed.
+- **Version line:** `Version 10.9 · Updated Dec 21, 2026` at the bottom of **Settings**.
+- **What's New in `v10.9`:**
+  - **Unified Add & Edit Screen:** Same layout and field order whether adding manually or editing (Note → Amount + Backspace + `C / 0 / 00` → Category → Date → Save/Update).
+  - **Single Summary Card:** Mobile **`Details` / `Hide details`** toggle sits cleanly inside the spending summary card (no two stacked boxes).
+  - **Stronger Search:** Higher contrast, clear **`×`** button, focus-only quick chips (**`UPI` · `Cash` · `Over 500` · `Yesterday`**), inline filtered total (`3 entries · ₹1,497`), and 1-tap **`Show all`** on empty results.
+  - **Max 10 Pills + Swipe Filters:** Strictly capped at **10 pills total** (**All · Today · This Week** + up to **7** category/item pills), keeping multi-pill OR select, **`Clear`**, and **`×`** remove, plus **left/right swipe** on the expense list to switch views.
+  - **3-Option Language Switcher:** **English · हिन्दी · ਪੰਜਾਬੀ** in Settings (`src/lib/i18n.ts`), switching both UI copy and voice recognition (`en-IN` / `hi-IN` / `pa-IN`).
+  - **Voice Brand Fixes:** Normalizes split/misheard OTT & subscription names (`"net felix"` → **Netflix**, `"spot ify"` → **Spotify**, `"you tube music"` → **YouTube Music**, `"hot star"` → **Hotstar**, `"jio cinema"` → **JioCinema**, `"i cloud"` → **iCloud**, `"google one"` → **Google One**).
+  - **Reorganized Settings & Plain Copy:** Everyday items first (**Monthly budget** prominent card, **Download your data**, **Restore backup**), one-time items smaller below (**Language**, compact **Currency**, **Theme**), **Install on phone** hidden once installed, tiny **Version** at bottom.
+  - **Never-Freeze Recovery, 404 & Offline Notice:** `ErrorBoundary.tsx` auto-retries **2 times** before showing **“We're working on it — don't worry”** (**Try again** / **Go home**). Wrong routes show a clean **404 Page not found** screen. Quiet offline notice appears **only** when internet drops.
 
-## v10.8 Verification Checklist (Phone)
-- Open **Settings** → verify bottom line shows **`Version 10.8 · Updated Dec 21, 2026`** and **Phone app** is hidden if already installed.
-- Open **Personalize**, pick **Subscriptions** → verify **`Netflix · Spotify · Cloud · Prime Video`** appear directly in the pill row right below Search (no extra box).
-- Tap **`Netflix`** AND **`Spotify`** → both highlight and filter matching entries together; tap **Clear** (or tap a pill again) to unselect.
-- Tap the **`×`** on an unwanted pill → removes it right away and stays removed after refresh (re-picking the category in **Personalize** brings it back).
-- Speak `"minus 15 pencil"` or `"salary 5000"` → saves as plain positive spending amounts.
-- `.gitignore` excludes `.aistudio/`, `dev-dist/`, and `public/assets/aistudio/`.
+## v10.9 Verification Checklist (Phone)
+- Open **Settings** → verify **Monthly budget**, **Download your data**, and **Restore backup** appear first, **Currency** is compact, **Version 10.9** is tiny at the bottom, and **Install on phone** hides if already installed.
+- Test **Language**: switch to **हिन्दी** or **ਪੰਜਾਬੀ** → verify UI labels update and voice mic listens in Hindi/Punjabi.
+- Tap **Keyboard (+)** vs tap an existing row → confirm **Add** and **Edit** now share the exact same layout.
+- Check mobile summary → confirm **`Details` / `Hide details`** lives inside the single spending card.
+- Tap **Search** → verify stronger contrast, focus-only quick chips (**UPI / Cash / Over 500 / Yesterday**), filtered total line, and 1-tap **`Show all`** on empty results.
+- Swipe left/right across the expense list → switches filter views cleanly without breaking vertical scrolling.
+- Verify horizontal pill row never exceeds **10 pills total**.
+- Speak `"net felix 499"` → saves cleanly as **Netflix** under **Subscriptions**.
+
+## Next Up: `v11` (Optional Free Google Sign-in + Single Google Sheet Backup)
+- Free Firebase Spark (Auth + Firestore) + optional Google Sheets OAuth (single sheet tracked by Sheet ID, auto-create if missing, calm prompt if deleted/revoked).
+- Per-user data privacy, profile picture, **Sign out** at bottom of Settings (wipes local view cleanly on sign-out, auto-loads on sign-in), first-time Merge/Replace prompt, **Privacy** page + **FAQ**, and old CSV/JSON backup audit before coding.

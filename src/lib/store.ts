@@ -1,5 +1,6 @@
 import { CategoryId, PaymentMode, TransactionType } from '../data/categories';
 import { detectDefaultCurrency, getCurrencySpec } from './currencies';
+import { AppLanguage } from './i18n';
 import { shiftLocalDateISO, toLocalDateISO } from './parser';
 
 export interface Transaction {
@@ -17,6 +18,7 @@ export type AccentTheme = 'amber' | 'blue' | 'emerald';
 
 export interface AppSettings {
   currency: string;
+  language: AppLanguage;
   monthlyBudget: number;
   autoListenOnOpen: boolean;
   soundEnabled: boolean;
@@ -42,6 +44,7 @@ function makeId(): string {
 export function createDefaultSettings(currency = detectDefaultCurrency()): AppSettings {
   return {
     currency,
+    language: 'en',
     monthlyBudget: 0,
     autoListenOnOpen: false,
     soundEnabled: true,

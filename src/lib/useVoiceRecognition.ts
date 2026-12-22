@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppLanguage, getSpeechLang } from './i18n';
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -58,6 +59,7 @@ export type VoiceUnavailableReason =
 
 interface UseVoiceRecognitionOptions {
   currencyCode: string;
+  language?: AppLanguage;
   onFinalTranscript: (text: string) => void;
   onUnavailable: (reason: VoiceUnavailableReason, message: string) => void;
   onNoSpeech: () => void;
@@ -70,6 +72,7 @@ interface UseVoiceRecognitionOptions {
 // fight over the hardware microphone (the #1 cause of empty transcripts with a lit green mic dot).
 export function useVoiceRecognition({
   currencyCode,
+  language = 'en',
   onFinalTranscript,
   onUnavailable,
   onNoSpeech,
@@ -89,6 +92,7 @@ export function useVoiceRecognition({
 
   const callbacksRef = useRef({
     currencyCode,
+    language,
     onFinalTranscript,
     onUnavailable,
     onNoSpeech,
@@ -99,6 +103,7 @@ export function useVoiceRecognition({
   useEffect(() => {
     callbacksRef.current = {
       currencyCode,
+      language,
       onFinalTranscript,
       onUnavailable,
       onNoSpeech,
@@ -108,6 +113,7 @@ export function useVoiceRecognition({
   }, [
     afterSpeechSilenceMs,
     currencyCode,
+    language,
     initialSilenceMs,
     onFinalTranscript,
     onNoSpeech,
@@ -228,11 +234,11 @@ export function useVoiceRecognition({
 
       try {
         const rec = new Ctor();
-        // Match Indian English when currency is INR for far better accuracy on tea/chai/auto/rupees
-        const lang =
-          callbacksRef.current.currencyCode === 'INR'
-            ? 'en-IN'
-            : navigator.language || 'en-US';
+        // Match selected language (English / Hindi / Punjabi) for accurate speech capture
+        const lang = getSpeechLang(
+          callbacksRef.current.language,
+          callbacksRef.current.currencyCode
+        );
 
         rec.lang = lang;
         // Continuous listening prevents abrupt cutoffs on natural 1-2s pauses;

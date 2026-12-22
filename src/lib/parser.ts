@@ -207,6 +207,19 @@ function stripDatePhrases(text: string): string {
 
 function normalizeSpeechSlips(text: string): string {
   return text
+    // Common speech-to-text splits & mishearings for popular OTT / subscription brands
+    .replace(/\bnet\s*(?:felix|flix|flicks|flex)\b/gi, 'Netflix')
+    .replace(/\bspot\s*(?:ify|ifi|ty\s*fie)\b/gi, 'Spotify')
+    .replace(/\byou\s*tube\s*music\b/gi, 'YouTube Music')
+    .replace(/\byt\s*music\b/gi, 'YouTube Music')
+    .replace(/\byou\s*tube\s*premium\b/gi, 'YouTube Premium')
+    .replace(/\byt\s*premium\b/gi, 'YouTube Premium')
+    .replace(/\bhot\s*star\b/gi, 'Hotstar')
+    .replace(/\b(?:jio|gio)\s*cinema\b/gi, 'JioCinema')
+    .replace(/\b(?:i|eye)\s*cloud\b/gi, 'iCloud')
+    .replace(/\bprime\s*video\b/gi, 'Prime Video')
+    .replace(/\bsony\s*liv\b/gi, 'SonyLIV')
+    .replace(/\bzee\s*(?:five|5)\b/gi, 'ZEE5')
     .replace(/\bat\s+the\s+rate\s*(?:of\s*)?/gi, ' ')
     .replace(/\bred\s+(?=rupees?|rs\.?|inr|₹)/gi, ' ')
     .replace(/\brate\s+(?=rupees?|rs\.?|inr|₹)/gi, ' ')
@@ -284,7 +297,7 @@ const CATEGORY_RULES: Array<{ category: CategoryId; pattern: RegExp }> = [
   {
     category: 'Subscriptions',
     pattern:
-      /\b(netflix|hotstar|prime video|amazon prime|spotify|youtube premium|disney|hulu|apple tv|icloud|chatgpt|subscriptions?|ott|memberships?|plans?|recharges?|mobile recharges?|jio|airtel)\b/i,
+      /\b(netflix|hotstar|jiocinema|sonyliv|zee5|prime video|amazon prime|spotify|youtube music|youtube premium|disney|hulu|apple tv|icloud|google one|chatgpt|subscriptions?|ott|memberships?|plans?|recharges?|mobile recharges?|jio|airtel)\b/i,
   },
   {
     category: 'Food',
@@ -573,7 +586,8 @@ const KNOWN_ITEM_WORDS: readonly string[] = [
   'bread', 'eggs', 'egg', 'veggies', 'butter', 'cheese', 'paneer', 'curd', 'fruits',
   'fruit', 'rice', 'flour', 'oil', 'sugar', 'salt', 'soap', 'detergent', 'shampoo',
   'groceries', 'rent', 'electricity', 'internet', 'water', 'recharge', 'plans', 'netflix',
-  'spotify', 'hotstar', 'prime video', 'youtube premium', 'cloud', 'gym', 'medicine',
+  'spotify', 'hotstar', 'jiocinema', 'sonyliv', 'zee5', 'prime video', 'youtube music',
+  'youtube premium', 'icloud', 'google one', 'cloud', 'gym', 'medicine',
   'doctor', 'salon', 'haircut', 'skincare', 'vitamins', 'clothes', 'shoes', 'gadgets',
   'gifts', 'books', 'movie', 'movies', 'cinema', 'concert', 'gaming', 'hotel', 'flight',
   'flights', 'trip', 'party',
@@ -1092,11 +1106,27 @@ const RELATED_CATEGORY_TERMS: Record<CategoryId, string[]> = {
 
 // Word-start + alias + related-category search ("te" -> Tea, NOT Internet/Detergent/Water)
 export function smartSearchMatches(
-  tx: { note: string; category: CategoryId; paymentMode?: PaymentMode; amount: number },
+  tx: { note: string; category: CategoryId; paymentMode?: PaymentMode; amount: number; date?: string },
   rawQuery: string
 ): boolean {
   const query = rawQuery.trim().toLowerCase();
   if (!query) return true;
+
+  // Smart quick search phrases ("over 500", "above 500", "under 100", "below 100", "yesterday", "today")
+  const overMatch = query.match(/^(?:over|above|>)\s*(\d+(?:\.\d+)?)$/);
+  if (overMatch) {
+    return Math.abs(tx.amount) >= Number(overMatch[1]);
+  }
+  const underMatch = query.match(/^(?:under|below|<)\s*(\d+(?:\.\d+)?)$/);
+  if (underMatch) {
+    return Math.abs(tx.amount) <= Number(underMatch[1]);
+  }
+  if (query === 'yesterday' && tx.date) {
+    return tx.date === shiftLocalDateISO(-1);
+  }
+  if (query === 'today' && tx.date) {
+    return tx.date === toLocalDateISO();
+  }
 
   // Numeric amount match
   if (/^\d+(?:\.\d+)?$/.test(query)) {

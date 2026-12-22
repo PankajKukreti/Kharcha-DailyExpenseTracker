@@ -3,18 +3,18 @@ import {
   ArrowLeft,
   Check,
   CheckCheck,
-  ChevronDown,
-  ChevronUp,
   Keyboard,
   Mic,
   Search,
   Settings,
   Trash2,
   Undo2,
+  WifiOff,
   X,
 } from 'lucide-react';
-import { CategoryId, getCategoryMeta, INTEREST_PRESETS } from './data/categories';
+import { CategoryId, getCategoryMeta, getSmartEmoji, INTEREST_PRESETS } from './data/categories';
 import { formatMoney, getCurrencySpec } from './lib/currencies';
+import { t } from './lib/i18n';
 import { triggerHaptic } from './lib/haptics';
 import {
   checkUnusuallyHighAmount,
@@ -53,13 +53,12 @@ import {
 import { useInstallPrompt } from './lib/useInstallPrompt';
 import { useVoiceRecognition } from './lib/useVoiceRecognition';
 import { CategoryBar } from './components/CategoryBar';
+import { FeedbackModal } from './components/FeedbackModal';
 import { HeroDashboard } from './components/HeroDashboard';
 import { InterestOnboarding } from './components/InterestOnboarding';
 import { ManualEntryDrawer } from './components/ManualEntryDrawer';
-import { OpeningSplash } from './components/OpeningSplash';
 import { PwaUpdateBanner } from './components/PwaUpdateBanner';
 import { QuickGuideOverlay } from './components/QuickGuideOverlay';
-import { RotateNotice } from './components/RotateNotice';
 import { SettingsModal } from './components/SettingsModal';
 import { VoiceConfirmSheet } from './components/VoiceConfirmSheet';
 import { VoiceDock, VoiceOrbState } from './components/VoiceDock';
@@ -79,6 +78,17 @@ const CATEGORY_FILTER_ORDER: ReadonlyArray<{ tab: string; category: CategoryId }
 const UNDO_WINDOW_MS = 5000;
 const PAGE_SIZE = 12;
 const HIGHLIGHT_DURATION_MS = 6000;
+const MAX_TOTAL_PILLS = 10;
+const FOCUS_SEARCH_CHIPS = ['UPI', 'Cash', 'Over 500', 'Yesterday'] as const;
+
+function isNotFoundPath(): boolean {
+  try {
+    const p = window.location.pathname || '/';
+    return p !== '/' && p !== '/index.html';
+  } catch {
+    return false;
+  }
+}
 
 function hasSpeakShortcutParam(): boolean {
   try {
@@ -92,12 +102,10 @@ export default function App() {
   const [state, setState] = useState<AppState>(() => loadAppState());
   const installStatus = useInstallPrompt();
   const launchedFromShortcutRef = useRef(hasSpeakShortcutParam());
-  const [showSplash, setShowSplash] = useState(
-    () => !loadAppState().settings.autoListenOnOpen && !launchedFromShortcutRef.current
-  );
   const [showGuide, setShowGuide] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showFeedback, setShowFeedback] = useState(false);
   const [showExportConfirm, setShowExportConfirm] = useState(false);
   const [pendingRestore, setPendingRestore] = useState<AppState | null>(null);
   const [showPersonalizeHighlight, setShowPersonalizeHighlight] = useState(false);
@@ -130,6 +138,9 @@ export default function App() {
   const [overrideOrbState, setOverrideOrbState] = useState<'idle' | 'processing' | 'success'>('idle');
   const [statusHint, setStatusHint] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<'restoring' | 'clearing' | null>(null);
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine
+  );
 
   const stateRef = useRef(state);
   const manualDraftRef = useRef(manualDraft);
@@ -142,6 +153,7 @@ export default function App() {
   const longPressTimerRef = useRef<number | null>(null);
   const longPressStartRef = useRef<{ x: number; y: number } | null>(null);
   const longPressFiredRef = useRef(false);
+  const listSwipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const rowNodesRef = useRef<Record<string, HTMLButtonElement | null>>({});
   const scrollTimerRef = useRef<number | null>(null);
   const personalizeBannerTimerRef = useRef<number | null>(null);
@@ -158,6 +170,18 @@ export default function App() {
 
   const currentMonth = getMonthPrefix();
   const pendingVoice = voiceQueue[voiceQueueIndex] ?? null;
+  const lang = state.settings.language ?? 'en';
+
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
 
   useEffect(() => {
     stateRef.current = state;
@@ -233,6 +257,13 @@ export default function App() {
   useEffect(() => {
     setVisibleLimit(PAGE_SIZE);
   }, [activeFilter, searchQuery, selectedMonth, selectedPills]);
+
+  // Smoothly scroll pill bar back to start when returning to "All" so "All" is never stuck half-clipped
+  useEffect(() => {
+    if (activeFilter === 'All' && selectedPills.length === 0 && !searchQuery.trim()) {
+      filterStripRef.current?.scrollTo({ left: 0, behavior: 'smooth' });
+    }
+  }, [activeFilter, searchQuery, selectedPills.length]);
 
   const queueDeletedEntries = useCallback((entries: Transaction[]) => {
     if (entries.length === 0) return;
@@ -403,6 +434,7 @@ export default function App() {
 
   const voice = useVoiceRecognition({
     currencyCode: state.settings.currency,
+    language: lang,
     onFinalTranscript: processTranscript,
     onNoSpeech: () => {
       setOverrideOrbState('idle');
@@ -452,7 +484,7 @@ export default function App() {
   // Single-shot Auto-listen on open OR home-screen shortcut /?action=speak
   useEffect(() => {
     const shouldAutoListen = launchedFromShortcutRef.current || state.settings.autoListenOnOpen;
-    if (shouldAutoListen && !autoListenAttemptedRef.current && !showSplash) {
+    if (shouldAutoListen && !autoListenAttemptedRef.current) {
       autoListenAttemptedRef.current = true;
       if (launchedFromShortcutRef.current) {
         try {
@@ -468,11 +500,11 @@ export default function App() {
       }, 280);
       return () => window.clearTimeout(t);
     }
-  }, [showSplash, state.settings.autoListenOnOpen]);
+  }, [state.settings.autoListenOnOpen]);
 
-  // Show 3-step quick guide once ever after splash for brand-new users
+  // Show 3-step quick guide once ever for brand-new users
   useEffect(() => {
-    if (showSplash || guideCheckedRef.current) return;
+    if (guideCheckedRef.current) return;
     guideCheckedRef.current = true;
     if (
       !stateRef.current.settings.hasSeenGuide &&
@@ -482,7 +514,7 @@ export default function App() {
       const t = window.setTimeout(() => setShowGuide(true), 240);
       return () => window.clearTimeout(t);
     }
-  }, [showSplash]);
+  }, []);
 
   // Escape closes open overlays cleanly
   useEffect(() => {
@@ -498,6 +530,7 @@ export default function App() {
         setVoiceQueue([]);
         setVoiceQueueIndex(0);
       } else if (manualDraft) setManualDraft(null);
+      else if (showFeedback) setShowFeedback(false);
       else if (showSettings) setShowSettings(false);
       else if (showOnboarding) setShowOnboarding(false);
       else if (selectMode) {
@@ -514,6 +547,7 @@ export default function App() {
     pendingVoice,
     selectMode,
     showExportConfirm,
+    showFeedback,
     showGuide,
     showOnboarding,
     showSettings,
@@ -688,21 +722,26 @@ export default function App() {
 
   const detectedVoiceType: 'expense' = 'expense';
 
-  // Smart personalized filter tabs: always All / Today / This Week, plus ONLY categories the user picked or already has entries in
+  // Smart personalized filter tabs:
+  // If user chose specific interests in Personalize (e.g. Commute only), show ONLY All / Today / This Week + those exact categories!
   const visibleFilterTabs = useMemo(() => {
     const allowedCategories = new Set<CategoryId>();
-    for (const preset of INTEREST_PRESETS) {
-      if (state.settings.selectedInterests.includes(preset.id)) {
-        allowedCategories.add(preset.category);
+    if (state.settings.selectedInterests.length > 0) {
+      for (const preset of INTEREST_PRESETS) {
+        if (state.settings.selectedInterests.includes(preset.id)) {
+          allowedCategories.add(preset.category);
+        }
       }
-    }
-    for (const tx of state.transactions) {
-      if (tx.category !== 'Income') {
-        allowedCategories.add(tx.category as CategoryId);
+    } else {
+      for (const tx of state.transactions) {
+        if (tx.category !== 'Income') {
+          allowedCategories.add(tx.category as CategoryId);
+        }
       }
     }
     const tabs: string[] = ['All', 'Today', 'This Week'];
     for (const item of CATEGORY_FILTER_ORDER) {
+      if (tabs.length >= MAX_TOTAL_PILLS) break;
       if (allowedCategories.has(item.category)) {
         tabs.push(item.tab);
       }
@@ -717,8 +756,10 @@ export default function App() {
     }
   }, [activeFilter, visibleFilterTabs]);
 
-  // Flat deduplicated list of user's personalized quick items so Personalize visibly pays off!
+  // Cap personalized item pills so TOTAL pills in the row NEVER exceed 10 (no endless horizontal scroll!)
   const personalizedChips = useMemo(() => {
+    const remainingSlots = Math.max(0, MAX_TOTAL_PILLS - visibleFilterTabs.length);
+    if (remainingSlots === 0) return [];
     const out: string[] = [];
     const seen = new Set<string>();
     for (const items of Object.values(state.settings.customQuickItems)) {
@@ -727,11 +768,11 @@ export default function App() {
         if (!key || seen.has(key)) continue;
         seen.add(key);
         out.push(item.trim());
-        if (out.length >= 8) return out;
+        if (out.length >= remainingSlots) return out;
       }
     }
     return out;
-  }, [state.settings.customQuickItems]);
+  }, [state.settings.customQuickItems, visibleFilterTabs.length]);
 
   // Smart remembered suggestions under the Search box
   const searchSuggestions = useMemo(() => {
@@ -747,11 +788,19 @@ export default function App() {
   const filteredTransactions = useMemo(() => {
     const todayISO = toLocalDateISO();
     const isViewingPastMonth = selectedMonth !== currentMonth;
+    const trimmedQuery = searchQuery.trim();
 
     return [...state.transactions]
       .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)
       .filter((tx) => {
         if (isViewingPastMonth && !tx.date.startsWith(selectedMonth)) return false;
+        if (trimmedQuery) {
+          if (selectedPills.length > 0) {
+            const matchesAnyPill = selectedPills.some((pill) => smartSearchMatches(tx, pill));
+            if (!matchesAnyPill) return false;
+          }
+          return smartSearchMatches(tx, trimmedQuery);
+        }
         if (!isViewingPastMonth && activeFilter === 'Today' && tx.date !== todayISO) return false;
         if (!isViewingPastMonth && activeFilter === 'This Week' && !isWithinLast7Days(tx.date)) {
           return false;
@@ -773,12 +822,44 @@ export default function App() {
           const matchesAnyPill = selectedPills.some((pill) => smartSearchMatches(tx, pill));
           if (!matchesAnyPill) return false;
         }
-        if (searchQuery.trim()) {
-          return smartSearchMatches(tx, searchQuery);
-        }
         return true;
       });
   }, [activeFilter, currentMonth, searchQuery, selectedMonth, selectedPills, state.transactions]);
+
+  const remainingEntries = filteredTransactions.length - visibleLimit;
+  const effectiveLimit =
+    remainingEntries > 0 && remainingEntries <= 3 ? filteredTransactions.length : visibleLimit;
+
+  const isFilterActive =
+    activeFilter !== 'All' || selectedPills.length > 0 || Boolean(searchQuery.trim());
+
+  const filteredTotal = useMemo(
+    () => filteredTransactions.reduce((sum, tx) => sum + Math.abs(tx.amount), 0),
+    [filteredTransactions]
+  );
+
+  const handleListTouchStart = (e: React.TouchEvent<HTMLElement>) => {
+    if (selectMode || e.touches.length !== 1) return;
+    listSwipeStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  };
+
+  const handleListTouchEnd = (e: React.TouchEvent<HTMLElement>) => {
+    const start = listSwipeStartRef.current;
+    listSwipeStartRef.current = null;
+    if (!start || selectMode || e.changedTouches.length !== 1) return;
+    const dx = e.changedTouches[0].clientX - start.x;
+    const dy = e.changedTouches[0].clientY - start.y;
+    // Strict dominant horizontal swipe so vertical scrolling never misfires
+    if (Math.abs(dx) < 65 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    const currentIdx = Math.max(0, visibleFilterTabs.indexOf(activeFilter));
+    const nextIdx = dx < 0 ? currentIdx + 1 : currentIdx - 1;
+    if (nextIdx >= 0 && nextIdx < visibleFilterTabs.length) {
+      setSelectedPills([]);
+      setSearchQuery('');
+      setActiveFilter(visibleFilterTabs[nextIdx]);
+      triggerHaptic(8);
+    }
+  };
 
   const pendingTypoWarning = useMemo(() => {
     if (!pendingVoice || pendingVoice.type !== 'expense') return null;
@@ -893,6 +974,34 @@ export default function App() {
     }
   };
 
+  // Clean 404 Page Not Found if someone opens an invalid route
+  if (isNotFoundPath()) {
+    return (
+      <div
+        data-theme={state.settings.accentTheme ?? 'amber'}
+        className="relative flex min-h-[100dvh] w-full items-center justify-center bg-[#080A0E] px-6 text-center text-[#F1F5F9]"
+      >
+        <div className="w-full max-w-[360px] rounded-[28px] border border-white/[0.1] bg-[#121620] p-6 shadow-2xl">
+          <p className="text-[42px] font-bold tracking-tight text-white/90 tabular-nums">404</p>
+          <h1 className="mt-1 text-[20px] font-semibold text-white">{t(lang, 'pageNotFound')}</h1>
+          <p className="mt-2 text-[14px] leading-relaxed text-[#94A3B8]">
+            {t(lang, 'pageNotFoundDesc')}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              window.location.href = '/';
+            }}
+            style={{ backgroundColor: 'var(--accent)' }}
+            className="mt-5 min-h-[48px] w-full rounded-2xl text-[15px] font-semibold text-white transition-opacity hover:opacity-90"
+          >
+            {t(lang, 'backToKharcha')}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       data-theme={state.settings.accentTheme ?? 'amber'}
@@ -912,13 +1021,24 @@ export default function App() {
 
       <PwaUpdateBanner />
 
+      {/* Quiet offline notice — shown ONLY when internet drops */}
+      {!isOnline && (
+        <div
+          role="status"
+          className="relative z-20 flex w-full items-center justify-center gap-1.5 border-b border-white/[0.1] bg-[#1E293B]/90 px-4 py-1.5 text-center text-[12px] font-medium text-[#E2E8F0]"
+        >
+          <WifiOff className="h-3.5 w-3.5 shrink-0 text-[#FDBA74]" />
+          <span>{t(lang, 'offlineNotice')}</span>
+        </div>
+      )}
+
       {/* Thin subtle yellow hairline ONLY while viewing sample data */}
       {state.isDemo && (
         <div
           role="status"
           className="relative z-20 w-full border-b border-[#F59E0B]/25 bg-[#F59E0B]/12 px-4 py-1 text-center text-[11.5px] font-medium text-[#FDE68A]"
         >
-          Sample data — clears when you add your first expense
+          {t(lang, 'sampleBanner')}
         </div>
       )}
 
@@ -985,7 +1105,9 @@ export default function App() {
                 alt=""
                 className="h-8 w-8 rounded-[10px] border border-white/[0.18] shadow-md"
               />
-              <h1 className="text-[18px] font-semibold tracking-[-0.02em] text-white">Kharcha</h1>
+              <h1 className="text-[18px] font-semibold tracking-[-0.02em] text-white">
+                {t(lang, 'appName')}
+              </h1>
             </div>
 
             <button
@@ -1001,64 +1123,25 @@ export default function App() {
 
         {/* Responsive Content Grid */}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)] lg:items-start lg:gap-8">
-          <div className="min-w-0 space-y-3 lg:sticky lg:top-6">
-            {/* Mobile compact toggle — shows Spent (never repeats the amount when expanded) */}
-            <button
-              type="button"
-              onClick={() => setMobileSummaryExpanded((v) => !v)}
-              aria-expanded={mobileSummaryExpanded}
-              className={`flex w-full items-center justify-between rounded-2xl border border-white/[0.08] bg-[#121620]/90 px-4 text-left transition-all active:scale-[0.99] lg:hidden ${
-                mobileSummaryExpanded ? 'min-h-[38px]' : 'min-h-[48px]'
-              }`}
-            >
-              {mobileSummaryExpanded ? (
-                <span className="text-[12.5px] font-medium text-[#94A3B8]">Hide details</span>
-              ) : (
-                <div className="flex min-w-0 items-baseline gap-2">
-                  <span className="text-[12px] font-medium text-[#94A3B8]">
-                    {stats.isCurrentMonth ? 'Spent' : formatMonthLabel(selectedMonth)}
-                  </span>
-                  <span className="truncate text-[17px] font-bold tracking-[-0.02em] text-white tabular-nums">
-                    {formatMoney(stats.spentThisMonth, state.settings.currency, { compact: true })}
-                  </span>
-                  {state.settings.monthlyBudget > 0 && (
-                    <span className="truncate text-[12px] text-[#64748B] tabular-nums">
-                      of{' '}
-                      {formatMoney(state.settings.monthlyBudget, state.settings.currency, {
-                        compact: true,
-                      })}
-                    </span>
-                  )}
-                </div>
-              )}
-              <span className="inline-flex shrink-0 items-center gap-1 text-[12px] font-medium text-[#94A3B8]">
-                {!mobileSummaryExpanded && <span>Details</span>}
-                {mobileSummaryExpanded ? (
-                  <ChevronUp className="h-4 w-4" />
-                ) : (
-                  <ChevronDown className="h-4 w-4" />
-                )}
-              </span>
-            </button>
-
-            {/* Silky compositor-friendly accordion summary (always open on desktop) */}
-            <div className="summary-accordion" data-open={mobileSummaryExpanded}>
-              <div className="summary-accordion-inner space-y-4">
-                <HeroDashboard
-                  currency={state.settings.currency}
-                  monthPrefix={selectedMonth}
-                  isCurrentMonth={stats.isCurrentMonth}
-                  onShiftMonth={handleShiftMonth}
-                  onJumpToCurrentMonth={() => {
-                    setSelectedMonth(currentMonth);
-                    setActiveFilter('All');
-                  }}
-                  spentToday={stats.spentToday}
-                  spentThisMonth={stats.spentThisMonth}
-                  monthlyBudget={state.settings.monthlyBudget}
-                  remainingBalance={stats.remainingBalance}
-                />
-
+          <div className="min-w-0 lg:sticky lg:top-6">
+            {/* Single unified summary card (no stacked Hide details + Spent boxes!) */}
+            <HeroDashboard
+              currency={state.settings.currency}
+              language={lang}
+              monthPrefix={selectedMonth}
+              isCurrentMonth={stats.isCurrentMonth}
+              onShiftMonth={handleShiftMonth}
+              onJumpToCurrentMonth={() => {
+                setSelectedMonth(currentMonth);
+                setActiveFilter('All');
+              }}
+              spentToday={stats.spentToday}
+              spentThisMonth={stats.spentThisMonth}
+              monthlyBudget={state.settings.monthlyBudget}
+              remainingBalance={stats.remainingBalance}
+              mobileExpanded={mobileSummaryExpanded}
+              onToggleMobileExpand={() => setMobileSummaryExpanded((v) => !v)}
+              categoryBarSlot={
                 <CategoryBar
                   breakdown={stats.breakdown}
                   currency={state.settings.currency}
@@ -1068,30 +1151,66 @@ export default function App() {
                     setActiveFilter(cat);
                   }}
                 />
-              </div>
-            </div>
+              }
+            />
           </div>
 
           {/* Right column: min-w-0 ensures horizontal filter strip scrolls smoothly */}
           <div className="min-w-0 space-y-3.5">
-            {/* Search bar */}
+            {/* Higher-contrast Search bar + focus-only quick chips */}
             <div>
               <div className="relative">
                 <Search
-                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]"
+                  className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#94A3B8]"
                   aria-hidden="true"
                 />
                 <input
-                  type="search"
+                  type="text"
+                  enterKeyHint="search"
                   value={searchQuery}
                   onFocus={() => setSearchFocused(true)}
-                  onBlur={() => window.setTimeout(() => setSearchFocused(false), 120)}
+                  onBlur={() => window.setTimeout(() => setSearchFocused(false), 140)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.currentTarget.blur();
+                    }
+                  }}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search items, categories, or amounts…"
+                  placeholder={t(lang, 'searchPlaceholder')}
                   aria-label="Search transactions"
-                  className="min-h-[44px] w-full rounded-2xl border border-white/[0.08] bg-[#11141C]/90 pl-10 pr-4 text-[14px] text-white placeholder:text-[#64748B] focus:border-[var(--accent-bright)] focus:outline-none"
+                  className="min-h-[48px] w-full rounded-2xl border border-white/[0.16] bg-[#161B26] pl-11 pr-10 text-[14.5px] font-medium text-white shadow-[0_6px_20px_rgba(0,0,0,0.3)] placeholder:text-[#94A3B8]/80 focus:border-[var(--accent-bright)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-soft)]"
                 />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-2.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-white/[0.1] text-[#CBD5E1] hover:bg-white/[0.18] hover:text-white"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
               </div>
+
+              {searchFocused && !searchQuery.trim() && (
+                <div className="mt-2 flex flex-wrap gap-1.5 px-1">
+                  {FOCUS_SEARCH_CHIPS.map((chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setActiveFilter('All');
+                        setSelectedPills([]);
+                        setSearchQuery(chip);
+                      }}
+                      className="min-h-[30px] rounded-full border border-white/[0.1] bg-[#1E293B]/90 px-3 text-[12px] font-medium text-[#E2E8F0] transition-colors hover:bg-[#334155] active:scale-95"
+                    >
+                      {chip}
+                    </button>
+                  ))}
+                </div>
+              )}
 
               {searchSuggestions.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-1.5 px-1">
@@ -1150,11 +1269,17 @@ export default function App() {
                 const active =
                   activeFilter === tab && !searchQuery.trim() && selectedPills.length === 0;
                 const display =
-                  tab === 'Entertainment'
-                    ? 'Fun'
-                    : tab === 'Subscriptions'
-                      ? 'Plans'
-                      : tab;
+                  tab === 'All'
+                    ? t(lang, 'all')
+                    : tab === 'Today'
+                      ? t(lang, 'today')
+                      : tab === 'This Week'
+                        ? t(lang, 'thisWeek')
+                        : tab === 'Entertainment'
+                          ? 'Fun'
+                          : tab === 'Subscriptions'
+                            ? 'Plans'
+                            : tab;
                 return (
                   <button
                     key={tab}
@@ -1249,16 +1374,34 @@ export default function App() {
                 >
                   <X className="h-3.5 w-3.5" />
                   <span>
-                    Clear{selectedPills.length > 1 ? ` (${selectedPills.length})` : ''}
+                    {t(lang, 'clear')}{selectedPills.length > 1 ? ` (${selectedPills.length})` : ''}
                   </span>
                 </button>
               )}
             </div>
 
-            {/* Main Transaction List / Warm Empty States */}
+            {/* Tiny inline filtered total when searching or filtering */}
+            {isFilterActive && filteredTransactions.length > 0 && (
+              <div className="flex items-center justify-end px-2 text-[12px] font-medium text-[#94A3B8] tabular-nums">
+                <span>
+                  {filteredTransactions.length}{' '}
+                  {filteredTransactions.length === 1
+                    ? t(lang, 'entrySingular')
+                    : t(lang, 'entries')}{' '}
+                  ·{' '}
+                  <strong className="text-white">
+                    {formatMoney(filteredTotal, state.settings.currency, { compact: true })}
+                  </strong>
+                </span>
+              </div>
+            )}
+
+            {/* Main Transaction List (supports left/right swipe across filter views) */}
             <section
               key={`${activeFilter}|${selectedMonth}|${selectedPills.join(',')}`}
               aria-label="Recent transactions"
+              onTouchStart={handleListTouchStart}
+              onTouchEnd={handleListTouchEnd}
               className="animate-filter-slide divide-y divide-white/[0.06] rounded-[24px] border border-white/[0.08] bg-[#10141C]/85 px-2 backdrop-blur-sm"
             >
               {state.transactions.length === 0 ? (
@@ -1270,7 +1413,7 @@ export default function App() {
                     <Mic className="h-5 w-5" />
                   </div>
                   <p className="mt-3 text-[16px] font-semibold text-white">
-                    Start tracking in seconds
+                    {t(lang, 'startTracking')}
                   </p>
                   <p className="mx-auto mt-1.5 max-w-[290px] text-[13px] leading-relaxed text-[#94A3B8]">
                     Tap the glowing mic below and say <strong className="text-white">&ldquo;Tea 20&rdquo;</strong>, or tap the keyboard button to type manually.
@@ -1283,7 +1426,7 @@ export default function App() {
                       className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-4 text-[13px] font-semibold text-white transition-opacity hover:opacity-90"
                     >
                       <Mic className="h-3.5 w-3.5" />
-                      <span>Speak first entry</span>
+                      <span>{t(lang, 'speakFirst')}</span>
                     </button>
                     <button
                       type="button"
@@ -1291,7 +1434,7 @@ export default function App() {
                       className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-white/[0.08] px-4 text-[13px] font-medium text-[#E2E8F0] hover:bg-white/[0.14]"
                     >
                       <Keyboard className="h-3.5 w-3.5" />
-                      <span>Type manually</span>
+                      <span>{t(lang, 'typeManually')}</span>
                     </button>
                   </div>
                 </div>
@@ -1299,35 +1442,47 @@ export default function App() {
                 <div className="px-4 py-10 text-center">
                   <p className="text-[15px] font-medium text-[#CBD5E1]">
                     {stats.isCurrentMonth
-                      ? 'No matching entries'
+                      ? t(lang, 'noMatching')
                       : `No entries in ${formatMonthLabel(selectedMonth)}`}
                   </p>
                   <p className="mt-1 text-[13px] text-[#64748B]">
-                    {stats.isCurrentMonth ? (
-                      <>
-                        Try another word or switch back to <strong className="text-[#E2E8F0]">All</strong>.
-                      </>
-                    ) : (
-                      'Jump straight back to this month to see your latest entries.'
-                    )}
+                    {stats.isCurrentMonth
+                      ? t(lang, 'tryAnotherWord')
+                      : 'Jump straight back to this month to see your latest entries.'}
                   </p>
-                  {!stats.isCurrentMonth && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedMonth(currentMonth);
-                        setActiveFilter('All');
-                      }}
-                      style={{ backgroundColor: 'var(--accent)' }}
-                      className="mt-4 inline-flex min-h-[40px] items-center justify-center rounded-full px-5 text-[13px] font-semibold text-white transition-opacity hover:opacity-90 active:scale-95"
-                    >
-                      Back to this month
-                    </button>
-                  )}
+                  <div className="mt-4 flex justify-center gap-2">
+                    {stats.isCurrentMonth ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveFilter('All');
+                          setSelectedPills([]);
+                          setSearchQuery('');
+                        }}
+                        style={{ backgroundColor: 'var(--accent)' }}
+                        className="inline-flex min-h-[40px] items-center justify-center rounded-full px-5 text-[13px] font-semibold text-white transition-opacity hover:opacity-90 active:scale-95"
+                      >
+                        {t(lang, 'showAll')}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedMonth(currentMonth);
+                          setActiveFilter('All');
+                        }}
+                        style={{ backgroundColor: 'var(--accent)' }}
+                        className="inline-flex min-h-[40px] items-center justify-center rounded-full px-5 text-[13px] font-semibold text-white transition-opacity hover:opacity-90 active:scale-95"
+                      >
+                        {t(lang, 'backToThisMonth')}
+                      </button>
+                    )}
+                  </div>
                 </div>
               ) : (
-                filteredTransactions.slice(0, visibleLimit).map((tx, idx, list) => {
+                filteredTransactions.slice(0, effectiveLimit).map((tx, idx, list) => {
                   const meta = getCategoryMeta(tx.category as CategoryId);
+                  const smartEmoji = getSmartEmoji(tx.note, tx.category as CategoryId);
                   const isIncome = tx.type === 'income';
                   const isHighlighted = highlightedId === tx.id;
                   const isChecked = selectedIds.includes(tx.id);
@@ -1347,7 +1502,7 @@ export default function App() {
                           aria-hidden="true"
                           className="px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#64748B]"
                         >
-                          Earlier
+                          {t(lang, 'earlier')}
                         </div>
                       )}
                       <button
@@ -1412,7 +1567,7 @@ export default function App() {
                           style={{ backgroundColor: meta.bgTint }}
                           aria-hidden="true"
                         >
-                          {meta.emoji}
+                          {smartEmoji}
                         </div>
 
                         <div className="min-w-0 flex-1">
@@ -1428,7 +1583,7 @@ export default function App() {
                                 }}
                                 className="shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10.5px] font-semibold"
                               >
-                                Just added
+                                {t(lang, 'justAdded')}
                               </span>
                             )}
                           </div>
@@ -1461,17 +1616,18 @@ export default function App() {
               )}
             </section>
 
-            {/* Clean pagination button — only shown when more than visibleLimit entries exist */}
-            {filteredTransactions.length > visibleLimit && (
+            {/* Clean pagination button — auto-absorbs 1–3 orphan entries so there's never a lonely last row */}
+            {filteredTransactions.length > effectiveLimit && (
               <div className="flex justify-center pt-1">
                 <button
                   type="button"
                   onClick={() => setVisibleLimit((n) => n + PAGE_SIZE)}
                   className="min-h-[42px] rounded-full border border-white/[0.1] bg-white/[0.06] px-5 text-[13px] font-medium text-[#E2E8F0] transition-colors hover:bg-white/[0.12] active:scale-95"
                 >
-                  Show {Math.min(PAGE_SIZE, filteredTransactions.length - visibleLimit)} more
+                  {t(lang, 'showMore')} {Math.min(PAGE_SIZE, filteredTransactions.length - effectiveLimit)}
+                  {t(lang, 'more') ? ` ${t(lang, 'more')}` : ''}
                   <span className="ml-1.5 text-[#64748B]">
-                    ({filteredTransactions.length - visibleLimit} left)
+                    ({filteredTransactions.length - effectiveLimit} {t(lang, 'left')})
                   </span>
                 </button>
               </div>
@@ -1499,7 +1655,7 @@ export default function App() {
               className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-full bg-white/[0.1] px-3 text-[12.5px] font-semibold hover:bg-white/[0.16]"
             >
               <Undo2 className="h-3.5 w-3.5" />
-              <span>Undo</span>
+              <span>{t(lang, 'undo')}</span>
             </button>
           </div>
         </div>
@@ -1508,6 +1664,7 @@ export default function App() {
       {/* Unified Calm Bottom Voice Dock */}
       <VoiceDock
         orbState={orbState}
+        language={lang}
         detectedType={detectedVoiceType}
         interimText={voice.interimText}
         livePills={livePills}
@@ -1562,10 +1719,12 @@ export default function App() {
         />
       )}
 
-      {/* Name-first Add Expense / Amount-first Edit Drawer */}
+      {/* Unified Add / Edit Expense Drawer */}
       {manualDraft !== null && (
         <ManualEntryDrawer
           currency={state.settings.currency}
+          language={lang}
+          selectedInterests={state.settings.selectedInterests}
           transactions={state.transactions}
           customQuickItems={state.settings.customQuickItems}
           initialEntry={manualDraft}
@@ -1641,6 +1800,10 @@ export default function App() {
           onReplayGuide={() => {
             setShowSettings(false);
             setShowGuide(true);
+          }}
+          onOpenFeedback={() => {
+            setShowSettings(false);
+            setShowFeedback(true);
           }}
           onInstallApp={async () => {
             const outcome = await installStatus.promptInstall();
@@ -1827,9 +1990,22 @@ export default function App() {
         </div>
       )}
 
-      {/* Once-ever 3-step quick guide */}
+      {/* Feedback Sheet */}
+      {showFeedback && (
+        <FeedbackModal
+          onSent={() => {
+            setShowFeedback(false);
+            showHint('Opening your mail app to send feedback.', 2800);
+          }}
+          onClose={() => setShowFeedback(false)}
+        />
+      )}
+
+      {/* Once-ever 3-step quick guide (Language first with search!) */}
       {showGuide && (
         <QuickGuideOverlay
+          language={lang}
+          onSelectLanguage={(next) => handleUpdateSettings({ language: next })}
           onDone={() => {
             setShowGuide(false);
             handleUpdateSettings({ hasSeenGuide: true });
@@ -1890,8 +2066,6 @@ export default function App() {
         </div>
       )}
 
-      <RotateNotice />
-      {showSplash && <OpeningSplash onDone={() => setShowSplash(false)} />}
     </div>
   );
 }

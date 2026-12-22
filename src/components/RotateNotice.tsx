@@ -1,30 +1,61 @@
 import { useEffect, useState } from 'react';
 import { Smartphone } from 'lucide-react';
 
-// Shows calm portrait-only prompt ONLY on sideways phones — never blocks laptops/desktops or open keyboards
+function isTextInputFocused(): boolean {
+  const el = document.activeElement;
+  if (!el) return false;
+  const tag = el.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  return el instanceof HTMLElement && el.isContentEditable;
+}
+
+// Shows calm portrait-only prompt ONLY on truly rotated phones — NEVER on open keyboards,
+// locked-portrait phones, tablets, or desktops.
 export function RotateNotice() {
   const [isSidewaysPhone, setIsSidewaysPhone] = useState(false);
 
   useEffect(() => {
     const check = () => {
-      const w = window.innerWidth;
-      const h = window.innerHeight;
+      // Never block while user is typing (soft keyboard shrinks viewport height!)
+      if (isTextInputFocused()) {
+        setIsSidewaysPhone(false);
+        return;
+      }
+
       const hasCoarsePointer = window.matchMedia('(pointer: coarse)').matches;
-      const isLandscape = w > h;
-      // Ignore keyboard-open portrait shrinkage by checking actual physical screen orientation when available
-      const screenAngle =
-        typeof screen !== 'undefined' && screen.orientation ? screen.orientation.angle : null;
-      const phoneSidewaysByAngle = screenAngle === 90 || screenAngle === 270;
-      const phoneSidewaysBySize = hasCoarsePointer && isLandscape && h < 500 && w < 960;
-      setIsSidewaysPhone(hasCoarsePointer && (phoneSidewaysByAngle || phoneSidewaysBySize));
+      if (!hasCoarsePointer) {
+        setIsSidewaysPhone(false);
+        return;
+      }
+
+      // Trust actual hardware orientation API first so keyboard resize NEVER triggers falsely
+      const orientation = typeof screen !== 'undefined' ? screen.orientation : undefined;
+      if (orientation && typeof orientation.type === 'string') {
+        const isLandscapeAngle =
+          orientation.type.startsWith('landscape') ||
+          orientation.angle === 90 ||
+          orientation.angle === 270;
+        const shortestPhysicalSide = Math.min(window.screen.width, window.screen.height);
+        setIsSidewaysPhone(isLandscapeAngle && shortestPhysicalSide < 600);
+        return;
+      }
+
+      // Safe fallback using physical screen dimensions (unaffected by soft keyboard)
+      const physW = window.screen?.width ?? window.innerWidth;
+      const physH = window.screen?.height ?? window.innerHeight;
+      setIsSidewaysPhone(physW > physH && Math.min(physW, physH) < 600);
     };
 
     check();
-    window.addEventListener('resize', check);
     window.addEventListener('orientationchange', check);
+    window.addEventListener('focusin', check);
+    window.addEventListener('focusout', check);
+    screen?.orientation?.addEventListener?.('change', check);
     return () => {
-      window.removeEventListener('resize', check);
       window.removeEventListener('orientationchange', check);
+      window.removeEventListener('focusin', check);
+      window.removeEventListener('focusout', check);
+      screen?.orientation?.removeEventListener?.('change', check);
     };
   }, []);
 

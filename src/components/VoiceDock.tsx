@@ -1,11 +1,13 @@
 import { useRef } from 'react';
 import { Check, Keyboard, Mic, Sparkles, Square } from 'lucide-react';
+import { AppLanguage, t } from '../lib/i18n';
 import { LiveTokenPill } from '../lib/parser';
 
 export type VoiceOrbState = 'idle' | 'starting' | 'listening' | 'processing' | 'success';
 
 interface VoiceDockProps {
   orbState: VoiceOrbState;
+  language?: AppLanguage;
   detectedType: 'expense' | 'income';
   interimText: string;
   livePills: LiveTokenPill[];
@@ -21,6 +23,7 @@ const WAVE_DELAYS = ['0ms', '140ms', '280ms', '120ms', '240ms'];
 
 export function VoiceDock({
   orbState,
+  language = 'en',
   detectedType,
   interimText,
   livePills,
@@ -115,7 +118,7 @@ export function VoiceDock({
             {livePills.map((pill) => (
               <span
                 key={pill.id}
-                className={`animate-pill-pop inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[13px] font-semibold shadow-lg backdrop-blur-md ${
+                className={`animate-pill-pop inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[14px] font-semibold shadow-lg backdrop-blur-md ${
                   pill.kind === 'amount'
                     ? 'bg-white text-[#0F172A] tabular-nums'
                     : pill.kind === 'type'
@@ -151,12 +154,12 @@ export function VoiceDock({
                 />
               ))}
             </div>
-            <span className="max-w-[240px] truncate text-[12.5px] font-medium text-[#F1F5F9]">
+            <span className="max-w-[300px] truncate text-[16px] font-semibold text-[#F8FAFC]">
               {interimText
                 ? `“${interimText}”`
                 : isStarting
-                  ? 'Opening mic…'
-                  : 'Listening… speak now'}
+                  ? t(language, 'openingMic')
+                  : t(language, 'listeningStop')}
             </span>
           </div>
         ) : statusHint ? (
@@ -244,14 +247,14 @@ export function VoiceDock({
 
           <span className="mt-1 whitespace-nowrap text-[11.5px] font-medium text-[#94A3B8]">
             {isStarting
-              ? 'Opening mic…'
+              ? t(language, 'openingMic')
               : isListening
-                ? 'Listening… tap to stop'
+                ? t(language, 'listeningStop')
                 : isProcessing
-                  ? 'Understanding…'
+                  ? t(language, 'understanding')
                   : isSuccess
-                    ? 'Saved'
-                    : 'Tap or hold to speak'}
+                    ? t(language, 'saved')
+                    : t(language, 'tapOrHold')}
           </span>
         </div>
 
