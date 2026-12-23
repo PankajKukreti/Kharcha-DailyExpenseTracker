@@ -36,9 +36,8 @@ export function VoiceConfirmSheet({
 }: VoiceConfirmSheetProps) {
   const spec = getCurrencySpec(currency);
   const hasTypoWarning = typeof typicalAmount === 'number' && typicalAmount > 0;
-  const hasExtraNotice = Boolean(parsed.hadExtraDetails);
   const [draft, setDraft] = useState<ParsedTransaction>(parsed);
-  const [paused, setPaused] = useState(hasTypoWarning || hasExtraNotice || queueTotal > 1);
+  const [paused, setPaused] = useState(hasTypoWarning || queueTotal > 1);
   const [keptSpokenAlias, setKeptSpokenAlias] = useState(false);
   const [editingField, setEditingField] = useState<'amount' | 'note' | null>(null);
   const [amountInput, setAmountInput] = useState(String(parsed.amount));
@@ -54,11 +53,7 @@ export function VoiceConfirmSheet({
     setNoteInput(parsed.note);
     setEditingField(null);
     setKeptSpokenAlias(false);
-    setPaused(
-      Boolean(typicalAmount && typicalAmount > 0) ||
-        Boolean(parsed.hadExtraDetails) ||
-        queueTotal > 1
-    );
+    setPaused(Boolean(typicalAmount && typicalAmount > 0) || queueTotal > 1);
   }, [parsed, queueTotal, typicalAmount]);
 
   useEffect(() => {
@@ -171,168 +166,106 @@ export function VoiceConfirmSheet({
           }
         }}
       >
-        {/* 3-second auto-save countdown bar */}
+        {/* Auto-save countdown bar */}
         <div className="h-1 w-full bg-white/[0.08]">
           <div
             key={`${parsed.rawText}-${queueIndex}-${paused ? 'paused' : 'run'}`}
             style={{ backgroundColor: 'var(--accent-bright)' }}
-            className={`h-full ${paused ? 'w-full opacity-40' : 'animate-countdown-shrink'}`}
+            className={`h-full ${paused ? 'w-full opacity-35' : 'animate-countdown-shrink'}`}
           />
         </div>
         <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-white/[0.16]" aria-hidden="true" />
 
         <div className="px-5 pt-4">
-          {hasTypoWarning && (
-            <div className="mb-3 rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/12 px-3.5 py-2 text-[12.5px] font-medium text-[#FDE68A]">
-              Unusually high — usually {formatMoney(typicalAmount!, currency, { compact: true })}. Double-check before saving.
-            </div>
-          )}
-
-          {hasExtraNotice && (
-            <div className="mb-3 rounded-xl border border-white/[0.1] bg-white/[0.05] px-3.5 py-2 text-[12.5px] text-[#CBD5E1]">
-              Saved item &amp; amount only — extra notes &amp; reminders aren&apos;t supported yet.
-            </div>
-          )}
-
-          {draft.aliasMatch && !keptSpokenAlias && (
-            <div
-              className="mb-3 flex items-center justify-between gap-2 rounded-xl px-3.5 py-2 text-[12px]"
-              style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-text)' }}
-            >
-              <span className="truncate">
-                Matched &ldquo;{draft.aliasMatch.spoken}&rdquo; &rarr; <strong>{draft.aliasMatch.canonical}</strong>
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setPaused(true);
-                  setKeptSpokenAlias(true);
-                  const nextNote = draft.aliasMatch?.spoken ?? draft.note;
-                  setNoteInput(nextNote);
-                  setDraft((prev) => ({
-                    ...prev,
-                    note: nextNote,
-                  }));
-                }}
-                className="shrink-0 font-semibold text-white underline-offset-2 hover:underline"
-              >
-                Keep &ldquo;{draft.aliasMatch.spoken}&rdquo;
-              </button>
-            </div>
-          )}
-
-          {draft.category === 'Other' && (
-            <p className="mb-2.5 text-[12px] text-[#94A3B8]">
-              Tap <strong className="text-white">✨ Other</strong> below if you&apos;d like to pick a category.
-            </p>
-          )}
-
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <p className="text-[12px] font-medium text-[#94A3B8]">
-                {queueTotal > 1 ? `Entry ${queueIndex + 1} of ${queueTotal} · ` : ''}
-                {paused
-                  ? hasTypoWarning
-                    ? 'Double-check · tap Save or Edit'
-                    : editingField
-                      ? 'Press Done or Save'
-                      : 'Tap amount or name to edit'
-                  : 'Saving in 3s · tap amount to edit'}
-              </p>
-
-              {/* Inline tap-to-edit amount & note */}
-              <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                {editingField === 'amount' ? (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      handleSave();
+          {/* 1. IMPORTANT DATA FIRST: Amount + Item name */}
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-2.5">
+              {editingField === 'amount' ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleSave();
+                  }}
+                  className="inline-flex items-center rounded-xl border border-[var(--accent-bright)] bg-[#0B0E15] px-2.5 py-1"
+                >
+                  <span className="mr-1 text-[20px] font-semibold text-[#94A3B8]">
+                    {spec.symbol}
+                  </span>
+                  <input
+                    ref={amountInputRef}
+                    type="text"
+                    inputMode="decimal"
+                    enterKeyHint="done"
+                    aria-label="Edit amount"
+                    value={formatGroupedNumberInput(amountInput, currency)}
+                    onChange={(e) => {
+                      const cleaned = e.target.value.replace(/[^0-9.]/g, '');
+                      setAmountInput(cleaned);
+                      const num = Number(cleaned);
+                      if (Number.isFinite(num) && num > 0) {
+                        setDraft((prev) => ({ ...prev, amount: num }));
+                      }
                     }}
-                    className="inline-flex items-center rounded-xl border border-[var(--accent-bright)] bg-[#0B0E15] px-2.5 py-1"
-                  >
-                    <span className="mr-1 text-[20px] font-semibold text-[#94A3B8]">
-                      {spec.symbol}
-                    </span>
-                    <input
-                      ref={amountInputRef}
-                      type="text"
-                      inputMode="decimal"
-                      enterKeyHint="done"
-                      aria-label="Edit amount"
-                      value={formatGroupedNumberInput(amountInput, currency)}
-                      onChange={(e) => {
-                        const cleaned = e.target.value.replace(/[^0-9.]/g, '');
-                        setAmountInput(cleaned);
-                        const num = Number(cleaned);
-                        if (Number.isFinite(num) && num > 0) {
-                          setDraft((prev) => ({ ...prev, amount: num }));
-                        }
-                      }}
-                      onBlur={() => {
-                        commitInlineAmount(amountInput);
-                        setEditingField(null);
-                      }}
-                      className="w-[104px] bg-transparent text-[26px] font-bold leading-none text-white tabular-nums focus:outline-none"
-                    />
-                  </form>
-                ) : (
-                  <button
-                    type="button"
-                    aria-label="Tap to edit amount"
-                    onClick={() => {
-                      setPaused(true);
-                      setAmountInput(String(draft.amount));
-                      setEditingField('amount');
+                    onBlur={() => {
+                      commitInlineAmount(amountInput);
+                      setEditingField(null);
                     }}
-                    className="rounded-lg border-b border-dashed border-white/25 pb-0.5 text-[32px] font-bold leading-none tracking-[-0.03em] text-white tabular-nums transition-colors hover:border-white/60"
-                  >
-                    {formatMoney(Math.abs(draft.amount), currency, {
-                      compact: true,
-                    })}
-                  </button>
-                )}
+                    className="w-[104px] bg-transparent text-[26px] font-bold leading-none text-white tabular-nums focus:outline-none"
+                  />
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  aria-label="Tap to edit amount"
+                  onClick={() => {
+                    setPaused(true);
+                    setAmountInput(String(draft.amount));
+                    setEditingField('amount');
+                  }}
+                  className="rounded-lg border-b border-dashed border-white/25 pb-0.5 text-[34px] font-bold leading-none tracking-[-0.03em] text-white tabular-nums transition-colors duration-500 ease-in-out hover:border-white/60"
+                >
+                  {formatMoney(Math.abs(draft.amount), currency, { compact: true })}
+                </button>
+              )}
 
-                {editingField === 'note' ? (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
+              {editingField === 'note' ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    commitInlineNote(noteInput);
+                    setEditingField(null);
+                  }}
+                  className="min-w-0 flex-1"
+                >
+                  <input
+                    ref={noteInputRef}
+                    type="text"
+                    maxLength={60}
+                    enterKeyHint="done"
+                    aria-label="Edit item name"
+                    value={noteInput}
+                    onChange={(e) => setNoteInput(e.target.value)}
+                    onBlur={() => {
                       commitInlineNote(noteInput);
                       setEditingField(null);
                     }}
-                    className="min-w-0 flex-1"
-                  >
-                    <input
-                      ref={noteInputRef}
-                      type="text"
-                      maxLength={60}
-                      enterKeyHint="done"
-                      aria-label="Edit item name"
-                      value={noteInput}
-                      onChange={(e) => {
-                        setNoteInput(e.target.value);
-                      }}
-                      onBlur={() => {
-                        commitInlineNote(noteInput);
-                        setEditingField(null);
-                      }}
-                      className="w-full rounded-xl border border-[var(--accent-bright)] bg-[#0B0E15] px-2.5 py-1.5 text-[15px] font-medium text-white focus:outline-none"
-                    />
-                  </form>
-                ) : (
-                  <button
-                    type="button"
-                    aria-label="Tap to edit item name"
-                    onClick={() => {
-                      setPaused(true);
-                      setNoteInput(draft.note);
-                      setEditingField('note');
-                    }}
-                    className="min-w-0 truncate rounded-lg border-b border-dashed border-white/20 pb-0.5 text-[15px] font-medium text-[#CBD5E1] transition-colors hover:border-white/50 hover:text-white"
-                  >
-                    {draft.note}
-                  </button>
-                )}
-              </div>
+                    className="w-full rounded-xl border border-[var(--accent-bright)] bg-[#0B0E15] px-2.5 py-1.5 text-[16px] font-medium text-white focus:outline-none"
+                  />
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  aria-label="Tap to edit item name"
+                  onClick={() => {
+                    setPaused(true);
+                    setNoteInput(draft.note);
+                    setEditingField('note');
+                  }}
+                  className="min-w-0 truncate rounded-lg border-b border-dashed border-white/20 pb-0.5 text-[17px] font-medium text-[#CBD5E1] transition-colors duration-500 ease-in-out hover:border-white/50 hover:text-white"
+                >
+                  {draft.note}
+                </button>
+              )}
             </div>
 
             <button
@@ -345,8 +278,8 @@ export function VoiceConfirmSheet({
             </button>
           </div>
 
-          {/* Large tap target adjustment controls (100% expense-only) */}
-          <div className="mt-4 flex flex-wrap gap-2">
+          {/* 2. Category, Date & Payment Mode immediately below */}
+          <div className="mt-3.5 flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => {
@@ -361,36 +294,41 @@ export function VoiceConfirmSheet({
               <span>{meta.label}</span>
             </button>
 
+            <span className="inline-flex min-h-[40px] items-center rounded-full bg-white/[0.06] px-3.5 text-[13px] font-medium text-[#CBD5E1]">
+              {formatReadableDate(draft.date)}
+            </span>
+
             <button
               type="button"
               onClick={pauseAndCycleMode}
-              className="min-h-[40px] rounded-full bg-white/[0.08] px-3.5 text-[13px] font-medium text-[#CBD5E1] hover:bg-white/[0.14]"
+              className="min-h-[40px] rounded-full bg-white/[0.06] px-3.5 text-[13px] font-medium text-[#94A3B8] hover:bg-white/[0.14] hover:text-white"
             >
               {draft.paymentMode ?? 'Payment mode'}
             </button>
-
-            <span className="inline-flex min-h-[40px] items-center rounded-full bg-white/[0.05] px-3.5 text-[13px] text-[#94A3B8]">
-              {formatReadableDate(draft.date)}
-            </span>
           </div>
 
-          {/* Primary Actions */}
+          {/* 3. Primary Actions */}
           <div className="mt-5 grid grid-cols-[1fr_auto_auto] gap-2.5">
             <button
               type="button"
               onClick={handleSave}
               style={{ backgroundColor: 'var(--accent)' }}
-              className="flex min-h-[50px] items-center justify-center gap-2 rounded-2xl px-4 text-[15px] font-semibold text-white transition-opacity hover:opacity-90"
+              className="flex min-h-[50px] items-center justify-center gap-2 rounded-2xl px-4 text-[15px] font-semibold text-white transition-opacity duration-500 ease-in-out hover:opacity-90"
             >
               <Check className="h-4.5 w-4.5 stroke-[2.5]" />
-              <span>{queueTotal > 1 && queueIndex + 1 < queueTotal ? 'Save & next' : 'Save now'}</span>
+              <span>{queueTotal > 1 && queueIndex + 1 < queueTotal ? 'Save & next' : 'Save'}</span>
             </button>
 
             <button
               type="button"
               onClick={() => {
                 setPaused(true);
-                const latest = editingField === 'amount' ? commitInlineAmount(amountInput) : editingField === 'note' ? commitInlineNote(noteInput) : draft;
+                const latest =
+                  editingField === 'amount'
+                    ? commitInlineAmount(amountInput)
+                    : editingField === 'note'
+                      ? commitInlineNote(noteInput)
+                      : draft;
                 onEditFull(latest);
               }}
               aria-label="Edit details manually"
@@ -408,6 +346,42 @@ export function VoiceConfirmSheet({
               {queueTotal > 1 ? 'Skip' : 'Cancel'}
             </button>
           </div>
+
+          {/* 4. Secondary info quietly BELOW buttons (only when relevant) */}
+          {(hasTypoWarning || (draft.aliasMatch && !keptSpokenAlias) || queueTotal > 1) && (
+            <div className="mt-3 space-y-2 border-t border-white/[0.06] pt-2.5 text-[12px] text-[#94A3B8]">
+              {hasTypoWarning && (
+                <p className="text-[#FDE68A]">
+                  Usually {formatMoney(typicalAmount!, currency, { compact: true })} — please double-check.
+                </p>
+              )}
+              {draft.aliasMatch && !keptSpokenAlias && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate">
+                    Matched &ldquo;{draft.aliasMatch.spoken}&rdquo; &rarr; {draft.aliasMatch.canonical}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPaused(true);
+                      setKeptSpokenAlias(true);
+                      const nextNote = draft.aliasMatch?.spoken ?? draft.note;
+                      setNoteInput(nextNote);
+                      setDraft((prev) => ({ ...prev, note: nextNote }));
+                    }}
+                    className="shrink-0 font-medium text-[#CBD5E1] underline-offset-2 hover:text-white hover:underline"
+                  >
+                    Keep &ldquo;{draft.aliasMatch.spoken}&rdquo;
+                  </button>
+                </div>
+              )}
+              {queueTotal > 1 && (
+                <p className="tabular-nums">
+                  Entry {queueIndex + 1} of {queueTotal}
+                </p>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>

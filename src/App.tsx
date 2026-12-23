@@ -20,7 +20,6 @@ import { triggerHaptic } from './lib/haptics';
 import {
   checkUnusuallyHighAmount,
   formatReadableDate,
-  getRememberedSuggestions,
   inferCategoryAndAlias,
   ParsedTransaction,
   parseLiveTokens,
@@ -29,6 +28,7 @@ import {
   smartSearchMatches,
   toLocalDateISO,
 } from './lib/parser';
+import { recordActionBreadcrumb } from './lib/diagnostics';
 import {
   playListenStartChime,
   playSaveSuccessChime,
@@ -38,6 +38,7 @@ import {
 import {
   AppSettings,
   AppState,
+  buildSmartSearchSuggestions,
   computeDashboardStats,
   createDefaultSettings,
   createTransaction,
@@ -47,12 +48,15 @@ import {
   isWithinLast7Days,
   loadAppState,
   loadSafetySnapshots,
+  loadSearchHistory,
   mergeSafeSettings,
   mergeTransactions,
   parseBackupOrCSV,
+  recordSuccessfulSearch,
   SafetySnapshot,
   saveAppState,
   saveSafetySnapshot,
+  SearchHistoryEntry,
   shiftMonthPrefix,
   Transaction,
 } from './lib/store';
@@ -94,6 +98,7 @@ import { CategoryBar } from './components/CategoryBar';
 import { DueReminderCard } from './components/DueReminderCard';
 import { FeedbackModal } from './components/FeedbackModal';
 import { HeroDashboard } from './components/HeroDashboard';
+import { ImportFromAppModal } from './components/ImportFromAppModal';
 import { InterestOnboarding } from './components/InterestOnboarding';
 import { ManualEntryDrawer } from './components/ManualEntryDrawer';
 import { MicHelpModal } from './components/MicHelpModal';
@@ -121,7 +126,6 @@ const UNDO_WINDOW_MS = 5000;
 const PAGE_SIZE = 12;
 const HIGHLIGHT_DURATION_MS = 6000;
 const MAX_TOTAL_PILLS = 10;
-const FOCUS_SEARCH_CHIPS = ['UPI', 'Cash', 'Over 500', 'Yesterday'] as const;
 
 function isNotFoundPath(): boolean {
   try {
@@ -150,7 +154,11 @@ export default function App() {
   const [autoFocusBudget, setAutoFocusBudget] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
   const [showPrivacy, setShowPrivacy] = useState(false);
+  const [showImportHelper, setShowImportHelper] = useState(false);
   const [showReminders, setShowReminders] = useState(false);
+  const [searchHistory, setSearchHistory] = useState<SearchHistoryEntry[]>(() =>
+    typeof window === 'undefined' ? [] : loadSearchHistory()
+  );
   const [editingReminder, setEditingReminder] = useState<Reminder | null>(null);
   const [forceReminderMode, setForceReminderMode] = useState(false);
   const [micHelpReason, setMicHelpReason] = useState<
@@ -1067,6 +1075,7 @@ export default function App() {
         if (shouldReturn) setShowReminders(true);
       } else if (micHelpReason) setMicHelpReason(null);
       else if (showReminders) setShowReminders(false);
+      else if (showImportHelper) setShowImportHelper(false);
       else if (showPrivacy) setShowPrivacy(false);
       else if (showFeedback) setShowFeedback(false);
       else if (showSettings) setShowSettings(false);
@@ -1091,6 +1100,7 @@ export default function App() {
     showFeedback,
     showGuide,
     showOnboarding,
+    showImportHelper,
     showPrivacy,
     showReminders,
     showSettings,
@@ -1349,6 +1359,7 @@ export default function App() {
       setShowSettings(false);
       // If a sign-in merge modal is open, merge backup directly into current flow cleanly
       if (pendingCloudMerge) {
+        recordActionBreadcrumb('import_merge_backup');
         const target = pendingCloudMerge;
         setPendingCloudMerge(null);
         saveSafetySnapshot('Before backup import', stateRef.current);
@@ -1686,16 +1697,12 @@ export default function App() {
     return out;
   }, [state.settings.customQuickItems, visibleFilterTabs.length]);
 
-  // Smart remembered suggestions under the Search box
+  // Smart real-data-only suggestions under the Search box:
+  // 1) Most searched real terms  2) Recently added  3) Older (10+ days ago)
   const searchSuggestions = useMemo(() => {
-    if (!searchFocused || !searchQuery.trim()) return [];
-    return getRememberedSuggestions(
-      searchQuery,
-      state.transactions,
-      state.settings.customQuickItems,
-      5
-    );
-  }, [searchFocused, searchQuery, state.settings.customQuickItems, state.transactions]);
+    if (!searchFocused) return [];
+    return buildSmartSearchSuggestions(state.transactions, searchQuery, searchHistory, 6);
+  }, [searchFocused, searchHistory, searchQuery, state.transactions]);
 
   const filteredTransactions = useMemo(() => {
     const todayISO = toLocalDateISO();
@@ -2125,10 +2132,25 @@ export default function App() {
                   onBlur={() => window.setTimeout(() => setSearchFocused(false), 160)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
+                      const trimmed = searchQuery.trim();
+                      if (
+                        trimmed.length >= 2 &&
+                        state.transactions.some((tx) => smartSearchMatches(tx, trimmed))
+                      ) {
+                        recordSuccessfulSearch(trimmed);
+                        setSearchHistory(loadSearchHistory());
+                      }
                       e.currentTarget.blur();
                     }
                   }}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setSearchQuery(nextVal);
+                    if (nextVal.trim() && activeFilter !== 'All') {
+                      setActiveFilter('All');
+                      setSelectedPills([]);
+                    }
+                  }}
                   placeholder={t(lang, 'searchPlaceholder')}
                   aria-label="Search transactions"
                   className={`w-full rounded-2xl border bg-[#161B26] pl-12 pr-20 font-medium text-white shadow-[0_8px_24px_rgba(0,0,0,0.34)] placeholder:text-[#94A3B8]/80 focus:outline-none ${
@@ -2178,37 +2200,37 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Google-style dropdown suggestion list attached directly under Search */}
-              {searchFocused && (
+              {/* Real-data-only Search suggestion dropdown (never shows 0-match fake chips) */}
+              {searchFocused && (searchSuggestions.length > 0 || searchQuery.trim()) && (
                 <div
                   role="listbox"
                   aria-label="Search suggestions"
                   className="animate-fade-in absolute inset-x-0 top-full mt-1.5 overflow-hidden rounded-2xl border border-white/[0.12] bg-[#131823] shadow-[0_18px_40px_rgba(0,0,0,0.6)]"
                 >
-                  {(searchQuery.trim() ? searchSuggestions : [...FOCUS_SEARCH_CHIPS]).map(
-                    (item) => (
-                      <button
-                        key={item}
-                        type="button"
-                        role="option"
-                        aria-selected={false}
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          setActiveFilter('All');
-                          setSelectedPills([]);
-                          setSearchQuery(item);
-                          setSearchFocused(false);
-                        }}
-                        className="flex min-h-[44px] w-full items-center gap-3 border-b border-white/[0.05] px-4 text-left text-[14px] font-medium text-[#E2E8F0] last:border-b-0 hover:bg-white/[0.07]"
-                      >
-                        <Search className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
-                        <span className="truncate">{item}</span>
-                      </button>
-                    )
-                  )}
+                  {searchSuggestions.map((item) => (
+                    <button
+                      key={item}
+                      type="button"
+                      role="option"
+                      aria-selected={false}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setActiveFilter('All');
+                        setSelectedPills([]);
+                        setSearchQuery(item);
+                        setSearchFocused(false);
+                        recordSuccessfulSearch(item);
+                        setSearchHistory(loadSearchHistory());
+                      }}
+                      className="flex min-h-[44px] w-full items-center gap-3 border-b border-white/[0.05] px-4 text-left text-[14px] font-medium text-[#E2E8F0] last:border-b-0 hover:bg-white/[0.07]"
+                    >
+                      <Search className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
+                      <span className="truncate">{item}</span>
+                    </button>
+                  ))}
                   {searchQuery.trim() && searchSuggestions.length === 0 && (
                     <p className="px-4 py-3 text-[13px] text-[#94A3B8]">
-                      Press Enter to search &ldquo;{searchQuery.trim()}&rdquo;
+                      No saved items match &ldquo;{searchQuery.trim()}&rdquo;
                     </p>
                   )}
                 </div>
@@ -2819,6 +2841,7 @@ export default function App() {
           syncStatus={syncStatus}
           autoFocusBudget={autoFocusBudget}
           onSignIn={async () => {
+            recordActionBreadcrumb('sign_in');
             setAuthBusy(true);
             setAuthError(null);
             try {
@@ -2831,6 +2854,7 @@ export default function App() {
             }
           }}
           onSignInRedirect={async () => {
+            recordActionBreadcrumb('sign_in_redirect');
             setAuthBusy(true);
             setAuthError(null);
             try {
@@ -2841,6 +2865,7 @@ export default function App() {
             }
           }}
           onSignOut={async () => {
+            recordActionBreadcrumb('sign_out');
             try {
               if (settingsSyncTimerRef.current !== null) {
                 window.clearTimeout(settingsSyncTimerRef.current);
@@ -2900,6 +2925,10 @@ export default function App() {
             setShowExportConfirm(true);
           }}
           onImportBackup={handleRestoreFile}
+          onOpenImportHelper={() => {
+            setShowSettings(false);
+            setShowImportHelper(true);
+          }}
           onShare={() => {
             void handleShare();
           }}
@@ -2922,6 +2951,7 @@ export default function App() {
           reminderCount={activeReminders.filter((r) => !r.paused).length}
           latestSnapshotLabel={safetySnapshots[0]?.label ?? null}
           onRecoverSnapshot={() => {
+            recordActionBreadcrumb('recover_snapshot');
             const latest = safetySnapshots[0];
             if (!latest) return;
             setShowSettings(false);
@@ -3206,6 +3236,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={async () => {
+                  recordActionBreadcrumb('merge_cloud');
                   const target = pendingCloudMerge;
                   setPendingCloudMerge(null);
                   saveSafetySnapshot('Before cloud merge', stateRef.current);
@@ -3238,6 +3269,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => {
+                  recordActionBreadcrumb('use_cloud_only');
                   const target = pendingCloudMerge;
                   setPendingCloudMerge(null);
                   saveSafetySnapshot('Before use cloud only', stateRef.current);
@@ -3393,6 +3425,41 @@ export default function App() {
 
       {/* Privacy & Collapsible FAQ */}
       {showPrivacy && <PrivacyFaqModal onClose={() => setShowPrivacy(false)} />}
+
+      {/* Import from another app (Smart on-device CSV matcher + template + AI helper prompt) */}
+      {showImportHelper && (
+        <ImportFromAppModal
+          currency={state.settings.currency}
+          onImportTransactions={(imported, skippedCount) => {
+            recordActionBreadcrumb('csv_import_app');
+            setShowImportHelper(false);
+            if (imported.length === 0) {
+              showHint('No expense rows found to import.', 2800);
+              return;
+            }
+            saveSafetySnapshot('Before CSV import', stateRef.current);
+            setSafetySnapshots(loadSafetySnapshots());
+            const existing = stateRef.current.isDemo ? [] : stateRef.current.transactions;
+            const { merged, addedCount } = mergeTransactions(existing, imported);
+            setState((prev) => ({
+              ...prev,
+              transactions: merged,
+              isDemo: false,
+            }));
+            if (userRef.current) {
+              void syncBackupToCloud('merge', merged, stateRef.current.reminders ?? []);
+            }
+            const skipText = skippedCount > 0 ? ` (${skippedCount} skipped)` : '';
+            showHint(
+              addedCount > 0
+                ? `Imported ${addedCount} new ${addedCount === 1 ? 'entry' : 'entries'}${skipText}.`
+                : `All ${imported.length} entries were already saved${skipText}.`,
+              3400
+            );
+          }}
+          onClose={() => setShowImportHelper(false)}
+        />
+      )}
 
       {/* Minimal Reminders Management Sheet (opened from Settings) */}
       {showReminders && (

@@ -109,17 +109,15 @@ export function formatReminderDateLabel(dueDate: string, todayISO: string = toLo
 
 export function normalizeReminders(raw: unknown): Reminder[] {
   if (!Array.isArray(raw)) return [];
-  const todayISO = toLocalDateISO();
   const out: Reminder[] = [];
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue;
     const r = item as Partial<Reminder>;
-    const amount = Math.abs(Number(r.amount));
-    if (!Number.isFinite(amount) || amount <= 0) continue;
-    const dueDate =
-      typeof r.dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.dueDate)
-        ? r.dueDate
-        : todayISO;
+    const rawAmount = Number(r.amount);
+    if (!Number.isFinite(rawAmount) || rawAmount <= 0) continue;
+    const amount = rawAmount;
+    if (typeof r.dueDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(r.dueDate)) continue;
+    const dueDate = r.dueDate;
     const category: CategoryId =
       typeof r.category === 'string' && VALID_CATEGORIES.has(r.category)
         ? (r.category as CategoryId)

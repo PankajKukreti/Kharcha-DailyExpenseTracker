@@ -792,3 +792,132 @@ export function mergeTransactions(
     addedCount: added.length,
   };
 }
+
+const SEARCH_HISTORY_KEY = 'kharcha_search_history_v1';
+
+export interface SearchHistoryEntry {
+  term: string;
+  count: number;
+  lastUsed: number;
+}
+
+export function loadSearchHistory(): SearchHistoryEntry[] {
+  try {
+    const raw = window.localStorage.getItem(SEARCH_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (e): e is SearchHistoryEntry =>
+          Boolean(
+            e &&
+              typeof (e as SearchHistoryEntry).term === 'string' &&
+              (e as SearchHistoryEntry).term.trim().length >= 2 &&
+              typeof (e as SearchHistoryEntry).count === 'number'
+          )
+      )
+      .slice(0, 20);
+  } catch {
+    return [];
+  }
+}
+
+export function recordSuccessfulSearch(rawTerm: string): void {
+  const term = rawTerm.trim().slice(0, 40);
+  if (term.length < 2) return;
+  try {
+    const existing = loadSearchHistory();
+    const key = term.toLowerCase();
+    const idx = existing.findIndex((e) => e.term.toLowerCase() === key);
+    if (idx >= 0) {
+      existing[idx] = {
+        term: existing[idx].term,
+        count: existing[idx].count + 1,
+        lastUsed: Date.now(),
+      };
+    } else {
+      existing.push({ term, count: 1, lastUsed: Date.now() });
+    }
+    existing.sort((a, b) => b.count - a.count || b.lastUsed - a.lastUsed);
+    window.localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(existing.slice(0, 20)));
+  } catch {
+    // Ignore storage issues
+  }
+}
+
+export function buildSmartSearchSuggestions(
+  transactions: Transaction[],
+  rawQuery: string,
+  searchHistory: SearchHistoryEntry[] = [],
+  limit = 6
+): string[] {
+  if (!transactions.length) return [];
+  const q = rawQuery.trim().toLowerCase();
+  const hasMatch = (term: string): boolean => {
+    const needle = term.trim().toLowerCase();
+    if (!needle) return false;
+    return transactions.some(
+      (tx) =>
+        tx.note.toLowerCase().includes(needle) ||
+        tx.category.toLowerCase().includes(needle) ||
+        (tx.paymentMode?.toLowerCase().includes(needle) ?? false) ||
+        String(tx.amount).includes(needle)
+    );
+  };
+
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const push = (label: string) => {
+    const clean = label.trim();
+    const key = clean.toLowerCase();
+    if (!clean || clean.length < 2 || seen.has(key)) return;
+    if (q && !key.includes(q)) return;
+    if (!hasMatch(clean)) return;
+    seen.add(key);
+    out.push(clean);
+  };
+
+  // 1. Most searched real terms first (learned from actual successful searches!)
+  const rankedHistory = [...searchHistory].sort(
+    (a, b) => b.count - a.count || b.lastUsed - a.lastUsed
+  );
+  for (const h of rankedHistory) {
+    if (out.length >= limit) return out;
+    push(h.term);
+  }
+
+  // 2. Recently added real items
+  const sortedNewest = [...transactions].sort(
+    (a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt
+  );
+  const recentQuota = q ? limit : Math.min(limit, 4);
+  for (const tx of sortedNewest) {
+    if (out.length >= recentQuota) break;
+    push(tx.note);
+  }
+
+  // 3. Older real items (10+ days ago so users can quickly jump back to older costs)
+  if (out.length < limit) {
+    const tenDaysAgo = Date.now() - 10 * 86_400_000;
+    const older = sortedNewest.filter((tx) => {
+      const ts = new Date(`${tx.date}T12:00:00`).getTime();
+      return Number.isFinite(ts) && ts <= tenDaysAgo;
+    });
+    for (const tx of older) {
+      if (out.length >= limit) break;
+      push(tx.note);
+    }
+  }
+
+  // Fill remaining slots from any other real item notes
+  if (out.length < limit) {
+    for (const tx of sortedNewest) {
+      if (out.length >= limit) break;
+      push(tx.note);
+    }
+  }
+
+  return out;
+}
+

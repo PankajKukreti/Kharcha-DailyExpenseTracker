@@ -205,6 +205,10 @@ function stripDatePhrases(text: string): string {
   const monthPat =
     '(jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december)';
   return text
+    .replace(new RegExp(`\\b\\d{1,2}(?:st|nd|rd|th)?\\s+${monthPat}[,]?\\s+20\\d{2}\\b`, 'gi'), ' ')
+    .replace(new RegExp(`\\b${monthPat}\\s+\\d{1,2}(?:st|nd|rd|th)?[,]?\\s+20\\d{2}\\b`, 'gi'), ' ')
+    .replace(new RegExp(`\\b${monthPat}[,]?\\s+20\\d{2}\\b`, 'gi'), ' ')
+    .replace(/\b(?:in|of|year)\s+20\d{2}\b/gi, ' ')
     .replace(/\b\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:this\s+month|current\s+month)\b/gi, ' ')
     .replace(/\bon\s+(?:the\s+)?\d{1,2}(?:st|nd|rd|th)\b/gi, ' ')
     .replace(/\b\d{1,2}(?:st|nd|rd|th)\b/gi, ' ')
@@ -532,16 +536,18 @@ function detectDateISO(text: string): string {
     }
   }
 
-  // Specific date like "15 dec" or "december 15"
-  const m1 = lower.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december)\b/);
-  const m2 = lower.match(/\b(jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december)\s+(\d{1,2})(?:st|nd|rd|th)?\b/);
+  // Specific date like "15 dec", "december 15", or "12 dec 2025"
+  const m1 = lower.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december)(?:[,]?\s+(20\d{2}))?\b/);
+  const m2 = lower.match(/\b(jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december)\s+(\d{1,2})(?:st|nd|rd|th)?(?:[,]?\s+(20\d{2}))?\b/);
 
   const day = m1 ? Number(m1[1]) : m2 ? Number(m2[2]) : null;
   const monKey = m1 ? m1[2] : m2 ? m2[1] : null;
+  const explicitYear = m1?.[3] ? Number(m1[3]) : m2?.[3] ? Number(m2[3]) : null;
   if (day && monKey && day >= 1 && day <= 31 && monKey in MONTH_INDEX) {
     const now = new Date();
-    const target = new Date(now.getFullYear(), MONTH_INDEX[monKey], day, 12);
-    if (target.getTime() > now.getTime() + 86_400_000 * 7) {
+    const year = explicitYear ?? now.getFullYear();
+    const target = new Date(year, MONTH_INDEX[monKey], day, 12);
+    if (!explicitYear && target.getTime() > now.getTime() + 86_400_000 * 7) {
       target.setFullYear(now.getFullYear() - 1);
     }
     return toLocalDateISO(target);

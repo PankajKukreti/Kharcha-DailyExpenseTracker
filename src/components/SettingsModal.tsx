@@ -50,6 +50,7 @@ interface SettingsModalProps {
   latestSnapshotLabel?: string | null;
   onRecoverSnapshot?: () => void;
   onOpenReminders: () => void;
+  onOpenImportHelper: () => void;
   onInstallApp: () => void;
   onResetAll: () => void;
   onClose: () => void;
@@ -87,6 +88,7 @@ export function SettingsModal({
   latestSnapshotLabel = null,
   onRecoverSnapshot,
   onOpenReminders,
+  onOpenImportHelper,
   onInstallApp,
   onResetAll,
   onClose,
@@ -391,6 +393,18 @@ export function SettingsModal({
               }}
             />
           </div>
+
+          <button
+            type="button"
+            onClick={onOpenImportHelper}
+            className="flex min-h-[42px] w-full items-center justify-between rounded-2xl bg-white/[0.04] px-3.5 text-[13px] font-medium text-[#CBD5E1] transition-colors duration-500 ease-in-out hover:bg-white/[0.08] hover:text-white"
+          >
+            <span className="inline-flex items-center gap-2">
+              <FileSpreadsheet className="h-4 w-4 text-[var(--accent-text)]" />
+              <span>Import from another app</span>
+            </span>
+            <span className="text-[11.5px] text-[#94A3B8]">Template &amp; CSV</span>
+          </button>
 
           {latestSnapshotLabel && onRecoverSnapshot && (
             <button
