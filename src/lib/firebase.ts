@@ -340,30 +340,36 @@ export async function fetchCloudSnapshot(uid: string): Promise<{
     const profileSnap = await getDoc(doc(db, 'users', uid));
     if (profileSnap.exists()) {
       const d = profileSnap.data();
-      settings = {
-        currency: typeof d.currency === 'string' ? d.currency : undefined,
-        language:
-          d.language === 'en' || d.language === 'hi' || d.language === 'pa'
-            ? d.language
-            : undefined,
-        monthlyBudget: typeof d.monthlyBudget === 'number' ? d.monthlyBudget : undefined,
-        autoListenOnOpen:
-          typeof d.autoListenOnOpen === 'boolean' ? d.autoListenOnOpen : undefined,
-        soundEnabled: typeof d.soundEnabled === 'boolean' ? d.soundEnabled : undefined,
-        voiceRepliesEnabled:
-          typeof d.voiceRepliesEnabled === 'boolean' ? d.voiceRepliesEnabled : undefined,
-        hasCompletedOnboarding:
-          typeof d.hasCompletedOnboarding === 'boolean' ? d.hasCompletedOnboarding : undefined,
-        hasSeenGuide: typeof d.hasSeenGuide === 'boolean' ? d.hasSeenGuide : undefined,
-        accentTheme:
-          d.accentTheme === 'amber' || d.accentTheme === 'blue' || d.accentTheme === 'emerald'
-            ? d.accentTheme
-            : undefined,
-        selectedInterests: Array.isArray(d.selectedInterests)
-          ? d.selectedInterests.filter((x): x is string => typeof x === 'string')
-          : undefined,
-        customQuickItems: parseQuickItemsJson(d.customQuickItemsJson),
-      };
+      const next: Partial<AppSettings> = {};
+      if (typeof d.currency === 'string' && /^[A-Z]{3}$/.test(d.currency)) {
+        next.currency = d.currency;
+      }
+      if (d.language === 'en' || d.language === 'hi' || d.language === 'pa') {
+        next.language = d.language;
+      }
+      if (typeof d.monthlyBudget === 'number' && Number.isFinite(d.monthlyBudget)) {
+        next.monthlyBudget = Math.max(0, d.monthlyBudget);
+      }
+      if (typeof d.autoListenOnOpen === 'boolean') next.autoListenOnOpen = d.autoListenOnOpen;
+      if (typeof d.soundEnabled === 'boolean') next.soundEnabled = d.soundEnabled;
+      if (typeof d.voiceRepliesEnabled === 'boolean') {
+        next.voiceRepliesEnabled = d.voiceRepliesEnabled;
+      }
+      if (typeof d.hasCompletedOnboarding === 'boolean') {
+        next.hasCompletedOnboarding = d.hasCompletedOnboarding;
+      }
+      if (typeof d.hasSeenGuide === 'boolean') next.hasSeenGuide = d.hasSeenGuide;
+      if (d.accentTheme === 'amber' || d.accentTheme === 'blue' || d.accentTheme === 'emerald') {
+        next.accentTheme = d.accentTheme;
+      }
+      if (Array.isArray(d.selectedInterests)) {
+        next.selectedInterests = d.selectedInterests.filter((x): x is string => typeof x === 'string');
+      }
+      const parsedQuick = parseQuickItemsJson(d.customQuickItemsJson);
+      if (parsedQuick) {
+        next.customQuickItems = parsedQuick;
+      }
+      settings = next;
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, profilePath);

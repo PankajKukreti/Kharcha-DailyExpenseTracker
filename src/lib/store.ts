@@ -60,6 +60,80 @@ export function createDefaultSettings(currency = detectDefaultCurrency()): AppSe
   };
 }
 
+function sanitizeQuickItems(raw: unknown): Record<string, string[]> | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const out: Record<string, string[]> = {};
+  for (const [key, list] of Object.entries(raw as Record<string, unknown>)) {
+    if (!Array.isArray(list)) continue;
+    out[key] = list.filter((x): x is string => typeof x === 'string' && x.trim().length > 0);
+  }
+  return out;
+}
+
+export function mergeSafeSettings(
+  base: AppSettings,
+  incoming?: Partial<AppSettings> | null
+): AppSettings {
+  const safeBaseQuick = sanitizeQuickItems(base.customQuickItems) ?? {};
+  const safeBaseInterests = Array.isArray(base.selectedInterests)
+    ? base.selectedInterests.filter((x): x is string => typeof x === 'string')
+    : [];
+  const next: AppSettings = {
+    ...base,
+    selectedInterests: safeBaseInterests,
+    customQuickItems: safeBaseQuick,
+  };
+  if (!incoming || typeof incoming !== 'object') return next;
+
+  if (typeof incoming.currency === 'string' && /^[A-Z]{3}$/.test(incoming.currency)) {
+    next.currency = incoming.currency;
+  }
+  if (incoming.language === 'en' || incoming.language === 'hi' || incoming.language === 'pa') {
+    next.language = incoming.language;
+  }
+  if (typeof incoming.monthlyBudget === 'number' && Number.isFinite(incoming.monthlyBudget)) {
+    next.monthlyBudget = Math.max(0, incoming.monthlyBudget);
+  }
+  if (typeof incoming.autoListenOnOpen === 'boolean') {
+    next.autoListenOnOpen = incoming.autoListenOnOpen;
+  }
+  if (typeof incoming.soundEnabled === 'boolean') {
+    next.soundEnabled = incoming.soundEnabled;
+  }
+  if (typeof incoming.voiceRepliesEnabled === 'boolean') {
+    next.voiceRepliesEnabled = incoming.voiceRepliesEnabled;
+  }
+  if (typeof incoming.hasCompletedOnboarding === 'boolean') {
+    next.hasCompletedOnboarding = incoming.hasCompletedOnboarding;
+  }
+  if (typeof incoming.hasSeenGuide === 'boolean') {
+    next.hasSeenGuide = incoming.hasSeenGuide;
+  }
+  if (
+    incoming.accentTheme === 'amber' ||
+    incoming.accentTheme === 'blue' ||
+    incoming.accentTheme === 'emerald'
+  ) {
+    next.accentTheme = incoming.accentTheme;
+  }
+  if (Array.isArray(incoming.selectedInterests)) {
+    const cleanInterests = incoming.selectedInterests.filter(
+      (x): x is string => typeof x === 'string' && x.trim().length > 0
+    );
+    if (cleanInterests.length > 0 || safeBaseInterests.length === 0) {
+      next.selectedInterests = cleanInterests;
+    }
+  }
+  const incomingQuick = sanitizeQuickItems(incoming.customQuickItems);
+  if (incomingQuick) {
+    const hasIncomingItems = Object.values(incomingQuick).some((list) => list.length > 0);
+    if (hasIncomingItems || Object.keys(safeBaseQuick).length === 0) {
+      next.customQuickItems = incomingQuick;
+    }
+  }
+  return next;
+}
+
 export function createSampleTransactions(currency: string): Transaction[] {
   const scale =
     currency === 'INR' ? 1 : currency === 'JPY' ? 1.8 : currency === 'KRW' ? 16 : currency === 'KWD' ? 0.004 : 0.014;
@@ -280,18 +354,7 @@ export function loadAppState(): AppState {
     return {
       transactions,
       reminders: normalizeReminders(parsed.reminders),
-      settings: {
-        ...fallbackSettings,
-        ...rawSettings,
-        monthlyBudget:
-          Number.isFinite(Number(rawSettings.monthlyBudget)) && Number(rawSettings.monthlyBudget) > 0
-            ? Number(rawSettings.monthlyBudget)
-            : 0,
-        voiceRepliesEnabled:
-          typeof rawSettings.voiceRepliesEnabled === 'boolean'
-            ? rawSettings.voiceRepliesEnabled
-            : true,
-      },
+      settings: mergeSafeSettings(fallbackSettings, rawSettings),
       isDemo: Boolean(parsed.isDemo),
     };
   } catch {
@@ -583,18 +646,7 @@ export function parseBackupJSON(raw: string): AppState | null {
     return {
       transactions,
       reminders: normalizeReminders(parsed.reminders),
-      settings: {
-        ...fallback,
-        ...rawSettings,
-        monthlyBudget:
-          Number.isFinite(Number(rawSettings.monthlyBudget)) && Number(rawSettings.monthlyBudget) > 0
-            ? Number(rawSettings.monthlyBudget)
-            : 0,
-        voiceRepliesEnabled:
-          typeof rawSettings.voiceRepliesEnabled === 'boolean'
-            ? rawSettings.voiceRepliesEnabled
-            : true,
-      },
+      settings: mergeSafeSettings(fallback, rawSettings),
       isDemo: false,
     };
   } catch {

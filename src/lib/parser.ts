@@ -1135,7 +1135,8 @@ export function getRememberedSuggestions(
   }
 
   // 2. Personalized quick items & preset items
-  for (const list of Object.values(customQuickItems)) {
+  for (const list of Object.values(customQuickItems ?? {})) {
+    if (!Array.isArray(list)) continue;
     for (const item of list) pushCandidate(item, 8);
   }
   for (const preset of INTEREST_PRESETS) {
