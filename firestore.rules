@@ -84,6 +84,7 @@ service cloud.firestore {
           'hasSeenGuide',
           'accentTheme',
           'selectedInterests',
+          'customQuickItemsJson',
           'updatedAt'
         ])
         && data.uid == userId
@@ -101,6 +102,7 @@ service cloud.firestore {
         && data.hasSeenGuide is bool
         && data.accentTheme is string && data.accentTheme in ['amber', 'blue', 'emerald']
         && isValidInterests(data.selectedInterests)
+        && (!('customQuickItemsJson' in data) || (data.customQuickItemsJson is string && data.customQuickItemsJson.size() <= 4000))
         && data.updatedAt == request.time;
     }
 
@@ -162,6 +164,7 @@ service cloud.firestore {
           'hasSeenGuide',
           'accentTheme',
           'selectedInterests',
+          'customQuickItemsJson',
           'updatedAt'
         ]);
       allow delete: if isVerified() && isValidId(userId) && isOwner(userId);
@@ -169,7 +172,7 @@ service cloud.firestore {
       // Private expense entries subcollection scoped strictly to owner
       match /expenses/{expenseId} {
         allow get: if isValidId(userId) && isValidId(expenseId) && isOwner(userId) && existing().ownerId == request.auth.uid;
-        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow list: if isValidId(userId) && isOwner(userId);
         allow create: if isVerified()
           && isValidId(userId)
           && isValidId(expenseId)

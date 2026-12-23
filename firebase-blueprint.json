@@ -56,6 +56,10 @@
         "selectedInterests": {
           "type": "array"
         },
+        "customQuickItemsJson": {
+          "type": "string",
+          "maxLength": 4000
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time"
