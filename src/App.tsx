@@ -216,7 +216,6 @@ export default function App() {
   } | null>(null);
   const [customQtyInput, setCustomQtyInput] = useState('');
   const [undoEdit, setUndoEdit] = useState<Transaction | null>(null);
-  const [searchVoiceActive, setSearchVoiceActive] = useState(false);
   const [showExportConfirm, setShowExportConfirm] = useState(false);
   const [pendingRestore, setPendingRestore] = useState<AppState | null>(null);
   const [showPersonalizeHighlight, setShowPersonalizeHighlight] = useState(false);
@@ -239,6 +238,8 @@ export default function App() {
   const [deletedStack, setDeletedStack] = useState<Transaction[]>([]);
 
   const [selectedMonth, setSelectedMonth] = useState<string>(() => getMonthPrefix());
+  const [monthSlideDir, setMonthSlideDir] = useState<'prev' | 'next' | null>(null);
+  const [listSlideDir, setListSlideDir] = useState<'prev' | 'next' | 'none'>('none');
   const [activeFilter, setActiveFilter] = useState<string>('All');
   const [selectedPills, setSelectedPills] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -289,7 +290,6 @@ export default function App() {
   const editUndoTimerRef = useRef<number | null>(null);
   const userRef = useRef<User | null>(null);
   const cloudInitializedUidRef = useRef<string | null>(null);
-  const searchVoiceRef = useRef<boolean>(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const lastBackPressRef = useRef<number>(0);
   const closeTopLayerRef = useRef<() => boolean>(() => false);
@@ -322,10 +322,6 @@ export default function App() {
   useEffect(() => {
     userRef.current = user;
   }, [user]);
-
-  useEffect(() => {
-    searchVoiceRef.current = searchVoiceActive;
-  }, [searchVoiceActive]);
 
   // Startup Firestore connectivity check & Auth state listener (optional Google Sign-in)
   useEffect(() => {
@@ -791,15 +787,6 @@ export default function App() {
       const cleaned = rawText.trim();
       if (!cleaned) return;
 
-      // If voice was triggered from inside the Search bar, just fill Search & exit
-      if (searchVoiceRef.current) {
-        setSearchVoiceActive(false);
-        setActiveFilter('All');
-        setSelectedPills([]);
-        setSearchQuery(cleaned);
-        return;
-      }
-
       setOverrideOrbState('processing');
       if (processTimerRef.current !== null) {
         window.clearTimeout(processTimerRef.current);
@@ -997,12 +984,10 @@ export default function App() {
     language: lang,
     onFinalTranscript: processTranscript,
     onNoSpeech: () => {
-      setSearchVoiceActive(false);
       setOverrideOrbState('idle');
       showHint("Didn't hear anything — tap the mic or type below.", 3000);
     },
     onUnavailable: (reason, message) => {
-      setSearchVoiceActive(false);
       setOverrideOrbState('idle');
       showHint(message, 3600);
       if (reason === 'permission' || reason === 'no-mic' || reason === 'unsupported') {
@@ -1885,6 +1870,8 @@ export default function App() {
     const start = listSwipeStartRef.current;
     listSwipeStartRef.current = null;
     if (!start || selectMode || e.changedTouches.length !== 1) return;
+    // Never silently wipe an active search or selected pills on horizontal swipe
+    if (searchQuery.trim() || selectedPills.length > 0) return;
     const dx = e.changedTouches[0].clientX - start.x;
     const dy = e.changedTouches[0].clientY - start.y;
     // Strict dominant horizontal swipe so vertical scrolling never misfires
@@ -1892,8 +1879,7 @@ export default function App() {
     const currentIdx = Math.max(0, visibleFilterTabs.indexOf(activeFilter));
     const nextIdx = dx < 0 ? currentIdx + 1 : currentIdx - 1;
     if (nextIdx >= 0 && nextIdx < visibleFilterTabs.length) {
-      setSelectedPills([]);
-      setSearchQuery('');
+      setListSlideDir(dx < 0 ? 'next' : 'prev');
       setActiveFilter(visibleFilterTabs[nextIdx]);
       triggerHaptic(8);
     }
@@ -1910,17 +1896,59 @@ export default function App() {
     return check.unusual ? check.typical : null;
   }, [pendingVoice, state.transactions]);
 
+  // Sorted unique months that actually have entries (plus currentMonth) — no endless blank months
+  const availableMonths = useMemo(() => {
+    const set = new Set<string>([currentMonth]);
+    for (const tx of state.transactions) {
+      if (tx.date && /^\d{4}-\d{2}/.test(tx.date)) {
+        const prefix = tx.date.slice(0, 7);
+        if (prefix <= currentMonth) set.add(prefix);
+      }
+    }
+    return Array.from(set).sort();
+  }, [currentMonth, state.transactions]);
+
+  const selectedMonthIdx = availableMonths.indexOf(selectedMonth);
+  const canGoPrevMonth =
+    selectedMonthIdx === -1
+      ? availableMonths.some((m) => m < selectedMonth)
+      : selectedMonthIdx > 0;
+  const canGoNextMonth =
+    selectedMonth < currentMonth &&
+    (selectedMonthIdx === -1
+      ? availableMonths.some((m) => m > selectedMonth)
+      : selectedMonthIdx < availableMonths.length - 1);
+
   const handleShiftMonth = useCallback(
     (delta: number) => {
-      setSelectedMonth((prev) => {
-        const next = shiftMonthPrefix(prev, delta);
-        return next > currentMonth ? currentMonth : next;
-      });
+      const idx = availableMonths.indexOf(selectedMonth);
+      let nextMonth: string | null = null;
+      if (delta < 0) {
+        if (idx > 0) {
+          nextMonth = availableMonths[idx - 1];
+        } else if (idx === -1) {
+          const older = availableMonths.filter((m) => m < selectedMonth);
+          nextMonth = older.length > 0 ? older[older.length - 1] : null;
+        }
+      } else if (delta > 0) {
+        if (idx !== -1 && idx < availableMonths.length - 1) {
+          nextMonth = availableMonths[idx + 1];
+        } else if (idx === -1) {
+          const newer = availableMonths.filter((m) => m > selectedMonth);
+          nextMonth = newer.length > 0 ? newer[0] : currentMonth;
+        }
+      }
+      if (!nextMonth || nextMonth === selectedMonth) return;
+      const dir: 'prev' | 'next' = delta < 0 ? 'prev' : 'next';
+      setMonthSlideDir(dir);
+      setListSlideDir(dir);
+      setSelectedMonth(nextMonth);
       if (activeFilter === 'Today' || activeFilter === 'This Week') {
         setActiveFilter('All');
       }
+      triggerHaptic(8);
     },
-    [activeFilter, currentMonth]
+    [activeFilter, availableMonths, currentMonth, selectedMonth]
   );
 
   const handleFilterWheel = (e: React.WheelEvent<HTMLDivElement>) => {
@@ -2193,8 +2221,13 @@ export default function App() {
               language={lang}
               monthPrefix={selectedMonth}
               isCurrentMonth={stats.isCurrentMonth}
+              canGoPrev={canGoPrevMonth}
+              canGoNext={canGoNextMonth}
+              monthSlideDir={monthSlideDir}
               onShiftMonth={handleShiftMonth}
               onJumpToCurrentMonth={() => {
+                setMonthSlideDir('next');
+                setListSlideDir('next');
                 setSelectedMonth(currentMonth);
                 setActiveFilter('All');
               }}
@@ -2305,33 +2338,6 @@ export default function App() {
                       <X className="h-4 w-4" />
                     </button>
                   )}
-                  <button
-                    type="button"
-                    aria-label="Voice search"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => {
-                      if (voice.isActive && searchVoiceActive) {
-                        voice.stop();
-                        setSearchVoiceActive(false);
-                      } else {
-                        setSearchVoiceActive(true);
-                        searchVoiceRef.current = true;
-                        startVoice(false);
-                      }
-                    }}
-                    style={
-                      searchVoiceActive && voice.isActive
-                        ? { backgroundColor: 'var(--accent)', color: '#FFFFFF' }
-                        : undefined
-                    }
-                    className={`flex h-9 w-9 items-center justify-center rounded-full active:scale-95 ${
-                      searchVoiceActive && voice.isActive
-                        ? 'animate-pulse'
-                        : 'bg-white/[0.08] text-[#CBD5E1] hover:bg-white/[0.16] hover:text-white'
-                    }`}
-                  >
-                    <Mic className="h-4 w-4" />
-                  </button>
                 </div>
               </form>
 
@@ -2543,7 +2549,13 @@ export default function App() {
               aria-label="Recent transactions"
               onTouchStart={handleListTouchStart}
               onTouchEnd={handleListTouchEnd}
-              className="animate-filter-slide divide-y divide-white/[0.06] rounded-[24px] border border-white/[0.08] bg-[#10141C]/85 px-2 backdrop-blur-sm"
+              className={`${
+                listSlideDir === 'prev'
+                  ? 'animate-slide-from-left'
+                  : listSlideDir === 'next'
+                    ? 'animate-slide-from-right'
+                    : 'animate-filter-slide'
+              } divide-y divide-white/[0.06] rounded-[24px] border border-white/[0.08] bg-[#10141C]/85 px-2 backdrop-blur-sm`}
             >
               {state.transactions.length === 0 ? (
                 <div className="px-5 py-11 text-center">
@@ -2862,7 +2874,7 @@ export default function App() {
       )}
 
       {/* Unified Calm Bottom Voice Dock — completely hidden whenever searching so results get full screen */}
-      {!searchFocused && !searchQuery.trim() && !searchVoiceActive && (
+      {!searchFocused && !searchQuery.trim() && (
         <VoiceDock
           orbState={orbState}
           language={lang}

@@ -318,6 +318,23 @@ check('Mobile search, VoiceDock hide, Back double-tap exit, and no-zero Today gu
   assert(heroCode.includes('Nothing yet'), 'HeroDashboard must show "Nothing yet" instead of ₹0');
 });
 
+// 11. v11.4.2 Swipe, Search mic removal, highlight sync, and modal scroll-dismiss guardrails
+check('Search mic removed, month swipe skips empty months, and sheets guard scrollTop', () => {
+  const appCode = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+  const heroCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/HeroDashboard.tsx'), 'utf8');
+  const cssCode = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
+  const privacyCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/PrivacyFaqModal.tsx'), 'utf8');
+  const remindersCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/RemindersSheet.tsx'), 'utf8');
+  const importCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/ImportFromAppModal.tsx'), 'utf8');
+  assert(!appCode.includes('searchVoiceRef') && !appCode.includes('searchVoiceActive'), 'Shared search voice flag must stay removed');
+  assert(appCode.includes('availableMonths'), 'Month swipe must skip empty months via availableMonths');
+  assert(heroCode.indexOf('backToThisMonth') < heroCode.indexOf('summary-accordion'), 'Back to this month must stay visible outside collapsed accordion');
+  assert(cssCode.includes('entryHighlightGlow 15s'), 'Highlight glow CSS must match 15s HIGHLIGHT_DURATION_MS');
+  assert(privacyCode.includes('scrollTop'), 'PrivacyFaqModal must check scrollTop before swipe-down close');
+  assert(remindersCode.includes('scrollTop'), 'RemindersSheet must check scrollTop before swipe-down close');
+  assert(importCode.includes('scrollTop'), 'ImportFromAppModal must check scrollTop before swipe-down close');
+});
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed\n`);
 if (failed > 0) {
   process.exit(1);

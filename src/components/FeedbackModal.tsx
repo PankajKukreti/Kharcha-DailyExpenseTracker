@@ -19,7 +19,7 @@ export function FeedbackModal({ onSent, onClose }: FeedbackModalProps) {
   const [submitting, setSubmitting] = useState(false);
   const [sentOk, setSentOk] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const swipeStartYRef = useRef<number | null>(null);
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const challenge = useMemo(() => {
     const a = 2 + Math.floor(Math.random() * 7);
@@ -96,29 +96,36 @@ export function FeedbackModal({ onSent, onClose }: FeedbackModalProps) {
       <div
         className="animate-sheet-up flex w-full max-w-[420px] flex-col rounded-t-[28px] border border-white/[0.1] bg-[#11151E] p-5 pb-[max(22px,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-[28px]"
         onClick={(e) => e.stopPropagation()}
-        onTouchStart={(e) => {
-          swipeStartYRef.current = e.touches[0]?.clientY ?? null;
-        }}
-        onTouchEnd={(e) => {
-          if (swipeStartYRef.current === null) return;
-          const dy = (e.changedTouches[0]?.clientY ?? 0) - swipeStartYRef.current;
-          swipeStartYRef.current = null;
-          if (dy > 80) onClose();
-        }}
       >
-        {/* Subtle drag handle for swipe-down dismiss */}
-        <div aria-hidden="true" className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/[0.18]" />
+        <div
+          className="touch-none"
+          onTouchStart={(e) => {
+            if (e.touches.length !== 1) return;
+            swipeStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+          }}
+          onTouchEnd={(e) => {
+            const start = swipeStartRef.current;
+            swipeStartRef.current = null;
+            if (!start || e.changedTouches.length !== 1) return;
+            const dx = e.changedTouches[0].clientX - start.x;
+            const dy = e.changedTouches[0].clientY - start.y;
+            if (dy > 80 && Math.abs(dy) > Math.abs(dx) * 1.25) onClose();
+          }}
+        >
+          {/* Subtle drag handle for swipe-down dismiss */}
+          <div aria-hidden="true" className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/[0.18]" />
 
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-[18px] font-semibold text-white">Send feedback</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close feedback"
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-[#94A3B8] hover:bg-white/[0.12] hover:text-white"
-          >
-            <X className="h-4.5 w-4.5" />
-          </button>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-[18px] font-semibold text-white">Send feedback</h2>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close feedback"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-[#94A3B8] hover:bg-white/[0.12] hover:text-white"
+            >
+              <X className="h-4.5 w-4.5" />
+            </button>
+          </div>
         </div>
 
         {sentOk ? (

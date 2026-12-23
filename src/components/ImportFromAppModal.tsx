@@ -24,7 +24,27 @@ export function ImportFromAppModal({
   onClose,
 }: ImportFromAppModalProps) {
   const fileRef = useRef<HTMLInputElement | null>(null);
-  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
+  const swipeStartRef = useRef<{ x: number; y: number; canDismiss: boolean } | null>(null);
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>, forceAllow: boolean) => {
+    if (e.touches.length !== 1) return;
+    const atTop = (scrollBodyRef.current?.scrollTop ?? 0) <= 2;
+    swipeStartRef.current = {
+      x: e.touches[0].clientX,
+      y: e.touches[0].clientY,
+      canDismiss: forceAllow || atTop,
+    };
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    const start = swipeStartRef.current;
+    swipeStartRef.current = null;
+    if (!start || !start.canDismiss || e.changedTouches.length !== 1) return;
+    const dx = e.changedTouches[0].clientX - start.x;
+    const dy = e.changedTouches[0].clientY - start.y;
+    if (dy > 75 && Math.abs(dy) > Math.abs(dx) * 1.2) onClose();
+  };
   const [table, setTable] = useState<ParsedCsvTable | null>(null);
   const [mapping, setMapping] = useState<CsvColumnMapping | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -102,23 +122,13 @@ export function ImportFromAppModal({
       <div
         className="animate-sheet-up flex max-h-[88dvh] w-full max-w-[440px] flex-col overflow-hidden rounded-t-[28px] border border-white/[0.1] bg-[#11151E] shadow-2xl sm:rounded-[28px]"
         onClick={(e) => e.stopPropagation()}
-        onTouchStart={(e) => {
-          swipeStartRef.current = {
-            x: e.touches[0]?.clientX ?? 0,
-            y: e.touches[0]?.clientY ?? 0,
-          };
-        }}
-        onTouchEnd={(e) => {
-          const start = swipeStartRef.current;
-          swipeStartRef.current = null;
-          if (!start) return;
-          const dx = (e.changedTouches[0]?.clientX ?? 0) - start.x;
-          const dy = (e.changedTouches[0]?.clientY ?? 0) - start.y;
-          if (dy > 75 && Math.abs(dy) > Math.abs(dx) * 1.2) onClose();
-        }}
       >
         {/* Header */}
-        <div className="shrink-0 border-b border-white/[0.08] px-5 pb-3 pt-3">
+        <div
+          className="shrink-0 touch-none border-b border-white/[0.08] px-5 pb-3 pt-3"
+          onTouchStart={(e) => handleTouchStart(e, true)}
+          onTouchEnd={handleTouchEnd}
+        >
           <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-white/[0.18]" aria-hidden="true" />
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
@@ -141,7 +151,12 @@ export function ImportFromAppModal({
           </div>
         </div>
 
-        <div className="no-scrollbar flex-1 space-y-4 overflow-y-auto px-5 pb-[max(24px,env(safe-area-inset-bottom))] pt-4">
+        <div
+          ref={scrollBodyRef}
+          onTouchStart={(e) => handleTouchStart(e, false)}
+          onTouchEnd={handleTouchEnd}
+          className="no-scrollbar flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 pb-[max(24px,env(safe-area-inset-bottom))] pt-4"
+        >
           <input
             ref={fileRef}
             type="file"

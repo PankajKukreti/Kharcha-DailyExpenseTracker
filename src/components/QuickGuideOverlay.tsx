@@ -16,9 +16,16 @@ export function QuickGuideOverlay({
   onDone,
 }: QuickGuideOverlayProps) {
   const [step, setStep] = useState(0);
+  const [stepDir, setStepDir] = useState<'next' | 'prev' | null>(null);
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const isLast = step === TOTAL_STEPS - 1;
+  const slideClass =
+    stepDir === 'prev'
+      ? 'animate-slide-from-left'
+      : stepDir === 'next'
+        ? 'animate-slide-from-right'
+        : 'animate-fade-in';
 
   return (
     <div
@@ -48,8 +55,14 @@ export function QuickGuideOverlay({
             return;
           }
           if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.3) {
-            if (dx < 0 && step < TOTAL_STEPS - 1) setStep((s) => s + 1);
-            if (dx > 0 && step > 0) setStep((s) => s - 1);
+            if (dx < 0 && step < TOTAL_STEPS - 1) {
+              setStepDir('next');
+              setStep((s) => s + 1);
+            }
+            if (dx > 0 && step > 0) {
+              setStepDir('prev');
+              setStep((s) => s - 1);
+            }
           }
         }}
       >
@@ -70,7 +83,7 @@ export function QuickGuideOverlay({
 
         {/* Step 1 of 3: Language preference FIRST (with search bar!) */}
         {step === 0 && (
-          <div className="animate-filter-slide">
+          <div className={slideClass}>
             <div
               className="mt-4 flex h-12 w-12 items-center justify-center rounded-2xl text-white shadow-lg"
               style={{
@@ -112,7 +125,7 @@ export function QuickGuideOverlay({
 
         {/* Step 2 of 3: Speak or type fast */}
         {step === 1 && (
-          <div className="animate-filter-slide">
+          <div className={slideClass}>
             <div
               className="mt-4 flex h-12 w-12 items-center justify-center rounded-2xl text-white shadow-lg"
               style={{
@@ -133,7 +146,7 @@ export function QuickGuideOverlay({
 
         {/* Step 3 of 3: Swipe & customize */}
         {step === 2 && (
-          <div className="animate-filter-slide">
+          <div className={slideClass}>
             <div
               className="mt-4 flex h-12 w-12 items-center justify-center rounded-2xl text-white shadow-lg"
               style={{
@@ -157,7 +170,7 @@ export function QuickGuideOverlay({
             {[0, 1, 2].map((idx) => (
               <span
                 key={idx}
-                className="h-1.5 rounded-full transition-all duration-500 ease-in-out"
+                className="h-1.5 rounded-full transition-all duration-200 ease-out"
                 style={{
                   width: idx === step ? '22px' : '6px',
                   backgroundColor:
@@ -171,7 +184,10 @@ export function QuickGuideOverlay({
             type="button"
             onClick={() => {
               if (isLast) onDone();
-              else setStep((s) => s + 1);
+              else {
+                setStepDir('next');
+                setStep((s) => s + 1);
+              }
             }}
             className="min-h-[44px] rounded-full px-6 text-[14px] font-semibold text-white transition-opacity hover:opacity-90 active:scale-95"
             style={{ backgroundColor: 'var(--accent)' }}

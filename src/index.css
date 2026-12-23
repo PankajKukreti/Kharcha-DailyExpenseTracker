@@ -90,16 +90,14 @@ body,
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Smooth calm color morph when switching themes (never sudden) */
+/* Crisp responsive transitions on interactive controls */
 #root,
 #root button,
 #root input,
-#root select,
-#root section,
-#root span {
+#root select {
   transition-property: color, background-color, border-color, box-shadow, opacity, transform;
-  transition-duration: 500ms;
-  transition-timing-function: ease-in-out;
+  transition-duration: 180ms;
+  transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .no-scrollbar {
@@ -347,15 +345,19 @@ body,
   animation: voiceWaveBar 0.85s ease-in-out infinite;
 }
 
-/* Theme-aware glow highlight for newly added entries (~2.5s) */
+/* Theme-aware glow highlight for newly added entries (matches 15s HIGHLIGHT_DURATION_MS) */
 @keyframes entryHighlightGlow {
   0% {
     background-color: var(--hl-bg-a);
     box-shadow: inset 0 0 0 1.5px var(--hl-ring-a), 0 0 22px var(--hl-bg-a);
   }
-  45% {
+  16% {
     background-color: var(--hl-bg-b);
-    box-shadow: inset 0 0 0 1.5px var(--hl-ring-b), 0 0 14px var(--hl-bg-b);
+    box-shadow: inset 0 0 0 1px var(--hl-ring-b), 0 0 10px var(--hl-bg-b);
+  }
+  88% {
+    background-color: var(--hl-bg-b);
+    box-shadow: inset 0 0 0 1px var(--hl-ring-b), 0 0 0 transparent;
   }
   100% {
     background-color: transparent;
@@ -364,7 +366,7 @@ body,
 }
 
 .animate-entry-highlight {
-  animation: entryHighlightGlow 2.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: entryHighlightGlow 15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 @keyframes toastPop {
@@ -399,7 +401,66 @@ body,
 
 .animate-filter-slide {
   transform-origin: top center;
-  animation: filterListSlide 540ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: filterListSlide 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Directional horizontal slide when swiping months, filter pills, or guide steps */
+@keyframes slideFromRight {
+  0% {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes slideFromLeft {
+  0% {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes bumpRight {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  40% {
+    transform: translateX(10px);
+  }
+}
+
+@keyframes bumpLeft {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  40% {
+    transform: translateX(-10px);
+  }
+}
+
+.animate-slide-from-right {
+  animation: slideFromRight 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-slide-from-left {
+  animation: slideFromLeft 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-bump-right {
+  animation: bumpRight 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-bump-left {
+  animation: bumpLeft 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Silky squeeze/open accordion for mobile Details card */
@@ -409,9 +470,9 @@ body,
   opacity: 0;
   transform: translateY(-6px);
   transition:
-    grid-template-rows 540ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 500ms ease-in-out,
-    transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+    grid-template-rows 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 300ms ease-in-out,
+    transform 340ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .summary-accordion[data-open='true'] {
   grid-template-rows: 1fr;
@@ -450,7 +511,11 @@ body,
   .animate-edge-wash,
   .animate-voice-wave,
   .animate-entry-highlight,
-  .animate-filter-slide {
+  .animate-filter-slide,
+  .animate-slide-from-right,
+  .animate-slide-from-left,
+  .animate-bump-right,
+  .animate-bump-left {
     animation-duration: 1ms;
     animation-iteration-count: 1;
   }
