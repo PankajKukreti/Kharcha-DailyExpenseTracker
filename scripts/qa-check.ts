@@ -1,0 +1,307 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { sanitizeDiagnosticText } from '../src/lib/diagnostics';
+import { parseVoiceInput } from '../src/lib/parser';
+import {
+  clampDayToMonth,
+  detectFutureOrRecurringCue,
+  normalizeReminders,
+} from '../src/lib/reminders';
+import {
+  applyCsvMapping,
+  guessCsvMapping,
+  parseCsvTable,
+} from '../src/lib/csvImport';
+import {
+  buildSmartSearchSuggestions,
+  createDefaultSettings,
+  mergeSafeSettings,
+  mergeTransactions,
+  parseBackupJSON,
+  parseBackupOrCSV,
+  Transaction,
+} from '../src/lib/store';
+
+let passed = 0;
+let failed = 0;
+
+function check(name: string, fn: () => void): void {
+  try {
+    fn();
+    passed++;
+    console.log(`  PASS  ${name}`);
+  } catch (err) {
+    failed++;
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`  FAIL  ${name} -> ${msg}`);
+  }
+}
+
+function assert(cond: unknown, msg: string): void {
+  if (!cond) throw new Error(msg);
+}
+
+console.log('\nKharcha Pre-Ship Safety & QA Suite\n');
+
+// 1. Cloud settings merge crash protection (prevents v11.3 crash loop!)
+check('Cloud settings with explicit undefined keys never wipe local categories', () => {
+  const base = {
+    ...createDefaultSettings('INR'),
+    selectedInterests: ['commute'],
+    customQuickItems: { Transport: ['Auto', 'Petrol'] },
+  };
+  const legacyCloud = {
+    currency: 'INR',
+    language: 'en' as const,
+    monthlyBudget: 25000,
+    autoListenOnOpen: undefined,
+    soundEnabled: undefined,
+    voiceRepliesEnabled: undefined,
+    hasCompletedOnboarding: true,
+    hasSeenGuide: true,
+    accentTheme: undefined,
+    selectedInterests: undefined,
+    customQuickItems: undefined,
+  };
+  const merged = mergeSafeSettings(base, legacyCloud as Partial<typeof base>);
+  assert(merged.monthlyBudget === 25000, 'Expected cloud budget to apply');
+  assert(merged.selectedInterests[0] === 'commute', 'Local selectedInterests vanished');
+  assert(
+    Object.values(merged.customQuickItems).flat().join(',') === 'Auto,Petrol',
+    'Local customQuickItems vanished'
+  );
+});
+
+check('Cloud settings with null/corrupt fields never throw on Object.values()', () => {
+  const base = {
+    ...createDefaultSettings('INR'),
+    selectedInterests: ['food'],
+    customQuickItems: { Food: ['Tea'] },
+  };
+  const corrupt = {
+    selectedInterests: null,
+    customQuickItems: null,
+    monthlyBudget: Number.NaN,
+    currency: 'invalid',
+  } as unknown as Partial<typeof base>;
+  const merged = mergeSafeSettings(base, corrupt);
+  assert(merged.currency === 'INR', 'Invalid currency overwrote valid currency');
+  assert(merged.monthlyBudget === 0, 'NaN budget survived');
+  assert(Object.values(merged.customQuickItems).flat().join(',') === 'Tea', 'Lost quick items');
+});
+
+check('Empty cloud arrays/objects preserve existing local categories', () => {
+  const base = {
+    ...createDefaultSettings('INR'),
+    selectedInterests: ['commute'],
+    customQuickItems: { Transport: ['Metro'] },
+  };
+  const merged = mergeSafeSettings(base, { selectedInterests: [], customQuickItems: {} });
+  assert(merged.selectedInterests[0] === 'commute', 'Empty cloud wiped selectedInterests');
+  assert(merged.customQuickItems.Transport?.[0] === 'Metro', 'Empty cloud wiped customQuickItems');
+});
+
+// 2. Merge & backup restore safety (zero-loss invariants)
+check('mergeTransactions never deletes existing entries and deduplicates matches', () => {
+  const a: Transaction = {
+    id: 't1',
+    amount: 120,
+    type: 'expense',
+    category: 'Food',
+    note: 'Lunch',
+    date: '2026-12-20',
+    createdAt: 1000,
+  };
+  const b: Transaction = {
+    id: 't2',
+    amount: 500,
+    type: 'expense',
+    category: 'Transport',
+    note: 'Fuel',
+    date: '2026-12-21',
+    createdAt: 2000,
+  };
+  const dupA: Transaction = { ...a, id: 't1_copy' };
+  const { merged, addedCount } = mergeTransactions([a], [dupA, b]);
+  assert(merged.length === 2, `Expected 2 entries, got ${merged.length}`);
+  assert(addedCount === 1, `Expected 1 added entry, got ${addedCount}`);
+});
+
+check('JSON and CSV backup parsers safely reject garbage and keep valid entries', () => {
+  const fallback = createDefaultSettings('INR');
+  assert(parseBackupOrCSV('', fallback) === null, 'Empty input should return null');
+  assert(parseBackupOrCSV('not a backup', fallback) === null, 'Garbage input should return null');
+  const csv = [
+    'Date,Type,Category,Note,Payment Mode,Amount (INR)',
+    '2026-12-20,expense,Food,Lunch,UPI/Online,250.00',
+  ].join('\n');
+  const fromCsv = parseBackupOrCSV(csv, fallback);
+  assert(fromCsv && fromCsv.transactions.length === 1, 'Valid CSV failed to parse');
+  assert(fromCsv!.transactions[0].amount === 250, 'CSV amount mismatch');
+
+  const jsonState = parseBackupJSON(
+    JSON.stringify({
+      transactions: [
+        { id: 'x', amount: 80, category: 'Transport', note: 'Auto', date: '2026-12-22' },
+      ],
+      settings: { currency: 'INR', customQuickItems: null, selectedInterests: null },
+    })
+  );
+  assert(jsonState !== null, 'Valid JSON backup returned null');
+  assert(
+    typeof jsonState!.settings.customQuickItems === 'object' &&
+      jsonState!.settings.customQuickItems !== null,
+    'JSON restore produced unsafe customQuickItems'
+  );
+});
+
+// 3. Voice parser & smart 3-month past vs future date window
+check('Recent past date ("12th December add 500 for lunch") logs as past expense', () => {
+  const text = '12th December add 500 for lunch';
+  const cue = detectFutureOrRecurringCue(text);
+  assert(cue === null, `Expected null cue for past date, got ${JSON.stringify(cue)}`);
+  const res = parseVoiceInput(text, 'INR', []);
+  assert(res.kind === 'transaction', `Expected transaction, got ${res.kind}`);
+  if (res.kind === 'transaction') {
+    assert(res.data.amount === 500, 'Expected amount 500');
+    assert(res.data.note === 'Lunch', `Expected clean note "Lunch", got "${res.data.note}"`);
+  }
+});
+
+check('Hinglish phrase ("Auto ka 80 rupaye diya") parses cleanly', () => {
+  const res = parseVoiceInput('Auto ka 80 rupaye diya', 'INR', []);
+  assert(res.kind === 'transaction', `Expected transaction, got ${res.kind}`);
+  if (res.kind === 'transaction') {
+    assert(res.data.amount === 80, 'Expected amount 80');
+    assert(res.data.category === 'Transport', 'Expected Transport category');
+  }
+});
+
+check('Unit-price "each" prompts for count when missing & multiplies when given', () => {
+  const missingQty = parseVoiceInput('Kinder Joy at rupees 50 each', 'INR', []);
+  assert(missingQty.kind === 'needs_quantity', `Expected needs_quantity, got ${missingQty.kind}`);
+  if (missingQty.kind === 'needs_quantity') {
+    assert(missingQty.unitPrice === 50, 'Expected unitPrice 50');
+  }
+  const withQty = parseVoiceInput('3 Kinder Joy 50 each', 'INR', []);
+  assert(withQty.kind === 'transaction', `Expected transaction, got ${withQty.kind}`);
+  if (withQty.kind === 'transaction') {
+    assert(withQty.data.amount === 150, `Expected 150, got ${withQty.data.amount}`);
+  }
+});
+
+check('Multi-expense sentence splits cleanly into separate items', () => {
+  const res = parseVoiceInput('Paid 300 for petrol and 120 for milk', 'INR', []);
+  assert(res.kind === 'transactions', `Expected transactions, got ${res.kind}`);
+  if (res.kind === 'transactions') {
+    assert(res.items.length === 2, `Expected 2 split items, got ${res.items.length}`);
+  }
+});
+
+check('Future date with explicit year & recurring cue create reminders', () => {
+  const future = detectFutureOrRecurringCue('1 Jan 2027 rent 15000');
+  assert(future && future.dueDate === '2027-01-01' && future.repeat === 'once', 'Future cue failed');
+  const monthly = detectFutureOrRecurringCue('Netflix 649 every month');
+  assert(monthly && monthly.repeat === 'monthly', 'Monthly cue failed');
+});
+
+check('Incomplete / garbage inputs never crash or save 0', () => {
+  const noAmt = parseVoiceInput('Bought movie tickets', 'INR', []);
+  assert(noAmt.kind !== 'transaction', 'Missing amount should not save transaction');
+  const chatter = parseVoiceInput('Hello testing mic', 'INR', []);
+  assert(chatter.kind !== 'transaction', 'Chatter should not save transaction');
+});
+
+// 4. Reminders anchorDay clamping
+check('Reminder anchorDay 31 clamps cleanly to Feb 28 and rejects invalid entries', () => {
+  assert(clampDayToMonth(2027, 1, 31) === '2027-02-28', 'Expected Feb 28 clamp');
+  const normalized = normalizeReminders([
+    { id: 'r1', note: 'Rent', amount: 15000, category: 'Bills', dueDate: '2027-01-31', anchorDay: 31, repeat: 'monthly' },
+    { id: 'bad', note: 'Broken', amount: -5, dueDate: 'not-a-date' },
+  ]);
+  assert(normalized.length === 1, `Expected 1 valid reminder, got ${normalized.length}`);
+});
+
+// 5. Privacy-safe diagnostics sanitizer
+check('Crash diagnostic sanitizer redacts emails, query strings, and long tokens', () => {
+  const clean = sanitizeDiagnosticText(
+    'Failed for user test.person@gmail.com at https://example.com/auth?token=secret123 uid_1234567890123456789012345'
+  );
+  assert(!clean.includes('test.person@gmail.com'), 'Email was not redacted');
+  assert(!clean.includes('secret123'), 'URL query token was not redacted');
+  assert(!clean.includes('uid_1234567890123456789012345'), 'Long token was not redacted');
+});
+
+// 6. Static source guardrails to prevent unsafe raw settings spreads from returning
+check('Source code contains zero unsafe raw cloudSettings/snap.settings spreads', () => {
+  const srcRoot = path.resolve(process.cwd(), 'src');
+  const files: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (/\.(ts|tsx)$/.test(entry.name)) files.push(full);
+    }
+  };
+  walk(srcRoot);
+  for (const file of files) {
+    const content = fs.readFileSync(file, 'utf8');
+    if (/\.\.\.\s*\(?\s*(target\.cloudSettings|snap\.settings)/.test(content)) {
+      throw new Error(`Unsafe raw settings spread found in ${path.relative(process.cwd(), file)}`);
+    }
+  }
+});
+
+// 7. v11.4 Real-data-only Search suggestions (never suggest 0-match terms like UPI)
+check('Smart search suggests only real saved entries and puts learned searches first', () => {
+  const list: Transaction[] = [
+    { id: '1', amount: 600, type: 'expense', category: 'Other', note: 'Diaper Cost', date: '2026-12-22', createdAt: 200 },
+    { id: '2', amount: 180, type: 'expense', category: 'Food', note: 'Lunch', date: '2026-12-20', createdAt: 150 },
+    { id: '3', amount: 900, type: 'expense', category: 'Bills', note: 'Internet Bill', date: '2026-11-15', createdAt: 100 },
+  ];
+  const emptyQuery = buildSmartSearchSuggestions(
+    list,
+    '',
+    [
+      { term: 'UPI', count: 10, lastUsed: 999 }, // should be ignored — 0 matches!
+      { term: 'Internet Bill', count: 3, lastUsed: 500 },
+    ],
+    5
+  );
+  assert(!emptyQuery.includes('UPI'), 'Returned 0-match suggestion "UPI"');
+  assert(emptyQuery[0] === 'Internet Bill', `Expected learned match first, got ${emptyQuery[0]}`);
+  assert(emptyQuery.includes('Diaper Cost'), 'Missing recent real entry');
+});
+
+// 8. v11.4 Year-as-amount guard
+check('Spoken years (2026/2027) never save as an expense amount', () => {
+  const bare = parseVoiceInput('December 2026', 'INR', []);
+  assert(bare.kind !== 'transaction', 'Year 2026 should not save as ₹2,026');
+  const withAmt = parseVoiceInput('12 Dec 2026 lunch 500', 'INR', []);
+  assert(withAmt.kind === 'transaction' && withAmt.data.amount === 500, 'Expected amount 500');
+});
+
+// 9. v11.4 Smart on-device CSV import (bank banner, debit/credit, semicolon, income skip)
+check('Smart CSV import handles bank headers, Debit/Credit, and skips income rows', () => {
+  const messyBankCsv = [
+    'Statement Export - Account XXXX',
+    '',
+    'Txn Date;Description;Debit;Credit;Type',
+    '23/12/2026;Zomato Lunch;350.00;;Debit',
+    '22/12/2026;Salary Credit;;50,000.00;Credit',
+    '21/12/2026;Metro Card;₹1,200.00;;Debit',
+  ].join('\n');
+  const table = parseCsvTable(messyBankCsv);
+  assert(table !== null, 'Failed to parse messy bank CSV');
+  assert(table!.delimiter === ';', `Expected semicolon delimiter, got ${table!.delimiter}`);
+  const mapping = guessCsvMapping(table!);
+  const result = applyCsvMapping(table!, mapping);
+  assert(result.transactions.length === 2, `Expected 2 expenses, got ${result.transactions.length}`);
+  assert(result.skippedIncome >= 1, `Expected credit row skipped, got ${result.skippedIncome}`);
+  assert(result.transactions.some((t) => t.amount === 1200), 'Expected ₹1,200 parsed cleanly');
+});
+
+console.log(`\nSummary: ${passed} passed, ${failed} failed\n`);
+if (failed > 0) {
+  process.exit(1);
+}
