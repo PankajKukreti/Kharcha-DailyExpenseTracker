@@ -230,6 +230,16 @@ export function detectFutureOrRecurringCue(rawText: string): FutureReminderCue |
   let anchorDay: number | null = null;
   let matchedSnippet: string | null = null;
 
+  const explicitRemind = /\b(remind\s+me|reminder|remind)\b/i.test(lower);
+  const PAST_WINDOW_MS = 92 * 24 * 60 * 60 * 1000;
+  const isWithinPast3Months = (iso: string): boolean => {
+    const [yy, mm, dd] = iso.split('-').map(Number);
+    if (!yy || !mm || !dd) return false;
+    const candidateMs = new Date(yy, mm - 1, dd).getTime();
+    const todayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    return candidateMs <= todayMs && todayMs - candidateMs <= PAST_WINDOW_MS;
+  };
+
   // 1. Explicit ISO date: 2027-01-15
   const isoMatch = original.match(/\b(\d{4}-\d{2}-\d{2})\b/);
   if (isoMatch && isoMatch[1] > todayISO) {
@@ -250,6 +260,10 @@ export function detectFutureOrRecurringCue(rawText: string): FutureReminderCue |
       if (month0 !== undefined && day >= 1 && day <= 31) {
         let year = explicitYear ?? now.getFullYear();
         let candidate = clampDayToMonth(year, month0, day);
+        // Without explicit year/remind cue, recent past dates (<= 3 months ago, e.g. Dec 12 on Dec 23) are past expenses!
+        if (!explicitYear && !explicitRemind && !isRecurring && isWithinPast3Months(candidate)) {
+          return null;
+        }
         if (!explicitYear && candidate <= todayISO) {
           year += 1;
           candidate = clampDayToMonth(year, month0, day);
@@ -275,6 +289,9 @@ export function detectFutureOrRecurringCue(rawText: string): FutureReminderCue |
       if (month0 !== undefined && day >= 1 && day <= 31) {
         let year = explicitYear ?? now.getFullYear();
         let candidate = clampDayToMonth(year, month0, day);
+        if (!explicitYear && !explicitRemind && !isRecurring && isWithinPast3Months(candidate)) {
+          return null;
+        }
         if (!explicitYear && candidate <= todayISO) {
           year += 1;
           candidate = clampDayToMonth(year, month0, day);

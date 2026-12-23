@@ -19,6 +19,7 @@ import {
   getFirestore,
   limit,
   onSnapshot,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -255,6 +256,21 @@ export function buildUserProfilePayload(
     updatedAt: serverTimestamp(),
   };
 
+  if (settings.customQuickItems && typeof settings.customQuickItems === 'object') {
+    const cleanedMap: Record<string, string[]> = {};
+    for (const [key, list] of Object.entries(settings.customQuickItems).slice(0, 15)) {
+      if (!Array.isArray(list)) continue;
+      cleanedMap[key.slice(0, 40)] = list
+        .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+        .slice(0, 20)
+        .map((x) => x.trim().slice(0, 40));
+    }
+    const serialized = JSON.stringify(cleanedMap);
+    if (serialized.length <= 4000) {
+      payload.customQuickItemsJson = serialized;
+    }
+  }
+
   if (user.displayName) payload.displayName = user.displayName.slice(0, 120);
   if (user.email) payload.email = user.email.slice(0, 160);
   if (user.photoURL) payload.photoURL = user.photoURL.slice(0, 500);
@@ -292,13 +308,33 @@ export async function deleteExpenseInCloud(uid: string, id: string): Promise<voi
   }
 }
 
-export async function fetchCloudSnapshot(
-  uid: string
-): Promise<{ settings: Partial<AppSettings> | null; transactions: Transaction[] }> {
+function parseQuickItemsJson(raw: unknown): Record<string, string[]> | undefined {
+  if (typeof raw !== 'string' || !raw.trim() || raw.length > 4000) return undefined;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
+    const out: Record<string, string[]> = {};
+    for (const [key, list] of Object.entries(parsed as Record<string, unknown>)) {
+      if (!Array.isArray(list)) continue;
+      out[key] = list.filter((x): x is string => typeof x === 'string' && x.trim().length > 0);
+    }
+    return out;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function fetchCloudSnapshot(uid: string): Promise<{
+  settings: Partial<AppSettings> | null;
+  transactions: Transaction[];
+  reminders: Reminder[];
+}> {
   const profilePath = `users/${uid}`;
   const expPath = `users/${uid}/expenses`;
+  const remPath = `users/${uid}/reminders`;
   let settings: Partial<AppSettings> | null = null;
   const transactions: Transaction[] = [];
+  const reminders: Reminder[] = [];
 
   try {
     const profileSnap = await getDoc(doc(db, 'users', uid));
@@ -326,6 +362,7 @@ export async function fetchCloudSnapshot(
         selectedInterests: Array.isArray(d.selectedInterests)
           ? d.selectedInterests.filter((x): x is string => typeof x === 'string')
           : undefined,
+        customQuickItems: parseQuickItemsJson(d.customQuickItemsJson),
       };
     }
   } catch (error) {
@@ -335,7 +372,7 @@ export async function fetchCloudSnapshot(
   try {
     const q = query(
       collection(db, 'users', uid, 'expenses'),
-      where('ownerId', '==', uid),
+      orderBy('createdAt', 'desc'),
       limit(500)
     );
     const snap = await getDocs(q);
@@ -360,16 +397,55 @@ export async function fetchCloudSnapshot(
     handleFirestoreError(error, OperationType.LIST, expPath);
   }
 
-  return { settings, transactions };
+  try {
+    const remQ = query(
+      collection(db, 'users', uid, 'reminders'),
+      where('ownerId', '==', uid),
+      limit(200)
+    );
+    const remSnap = await getDocs(remQ);
+    remSnap.forEach((docSnap) => {
+      const d = docSnap.data();
+      if (typeof d.amount === 'number' && d.amount > 0 && typeof d.dueDate === 'string') {
+        reminders.push({
+          id: docSnap.id,
+          note: typeof d.note === 'string' ? d.note : 'Reminder',
+          amount: Math.abs(d.amount),
+          category: (VALID_CATEGORIES.has(d.category) ? d.category : 'Other') as CategoryId,
+          dueDate: d.dueDate,
+          anchorDay:
+            typeof d.anchorDay === 'number' && Number.isFinite(d.anchorDay)
+              ? Math.min(31, Math.max(1, Math.round(d.anchorDay)))
+              : 1,
+          repeat: d.repeat === 'monthly' ? 'monthly' : 'once',
+          paused: Boolean(d.paused),
+          lastHandledDate:
+            typeof d.lastHandledDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.lastHandledDate)
+              ? d.lastHandledDate
+              : undefined,
+          createdAt: typeof d.createdAt === 'number' ? d.createdAt : Date.now(),
+        });
+      }
+    });
+    reminders.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.createdAt - b.createdAt);
+  } catch {
+    // Non-blocking: reminders optional on legacy rule state
+    void remPath;
+  }
+
+  return { settings, transactions, reminders };
 }
 
 export async function batchUploadExpensesToCloud(
   uid: string,
-  list: Transaction[]
+  list: Transaction[],
+  onProgress?: (done: number, total: number) => void
 ): Promise<void> {
+  if (list.length === 0) return;
   const path = `users/${uid}/expenses`;
   try {
-    const chunkSize = 400;
+    const chunkSize = 200;
+    let done = 0;
     for (let i = 0; i < list.length; i += chunkSize) {
       const batch = writeBatch(db);
       const chunk = list.slice(i, i + chunkSize);
@@ -378,37 +454,74 @@ export async function batchUploadExpensesToCloud(
         batch.set(doc(db, 'users', uid, 'expenses', id), buildExpensePayload(uid, tx));
       });
       await batch.commit();
+      done += chunk.length;
+      onProgress?.(done, list.length);
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 
+async function deleteCollectionInBatches(uid: string, subcol: 'expenses' | 'reminders'): Promise<void> {
+  const colRef = collection(db, 'users', uid, subcol);
+  for (let round = 0; round < 25; round++) {
+    const snap = await getDocs(
+      subcol === 'expenses'
+        ? query(colRef, limit(400))
+        : query(colRef, where('ownerId', '==', uid), limit(400))
+    );
+    if (snap.empty) break;
+    const batch = writeBatch(db);
+    snap.forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+    if (snap.size < 400) break;
+  }
+}
+
+export async function replaceCloudBackupData(
+  uid: string,
+  nextExpenses: Transaction[],
+  nextReminders: Reminder[],
+  onProgress?: (done: number, total: number) => void
+): Promise<void> {
+  const keepExpIds = new Set(nextExpenses.map((t) => sanitizeDocId(t.id)));
+  const keepRemIds = new Set(nextReminders.map((r) => sanitizeDocId(r.id)));
+
+  // Upload new items first so data is never temporarily empty if network drops
+  const total = nextExpenses.length + nextReminders.length;
+  await batchUploadExpensesToCloud(uid, nextExpenses, (done) => {
+    onProgress?.(done, total);
+  });
+  if (nextReminders.length > 0) {
+    await batchUploadRemindersToCloud(uid, nextReminders);
+    onProgress?.(total, total);
+  }
+
+  // Then remove old cloud docs not present in the backup
+  const expSnap = await getDocs(query(collection(db, 'users', uid, 'expenses'), limit(500)));
+  const staleExps = expSnap.docs.filter((d) => !keepExpIds.has(d.id));
+  for (let i = 0; i < staleExps.length; i += 400) {
+    const batch = writeBatch(db);
+    staleExps.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+  }
+
+  const remSnap = await getDocs(
+    query(collection(db, 'users', uid, 'reminders'), where('ownerId', '==', uid), limit(200))
+  );
+  const staleRems = remSnap.docs.filter((d) => !keepRemIds.has(d.id));
+  if (staleRems.length > 0) {
+    const batch = writeBatch(db);
+    staleRems.forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+  }
+}
+
 export async function deleteAllCloudUserData(uid: string): Promise<void> {
   const expPath = `users/${uid}/expenses`;
   try {
-    const q = query(
-      collection(db, 'users', uid, 'expenses'),
-      where('ownerId', '==', uid),
-      limit(450)
-    );
-    const snap = await getDocs(q);
-    if (!snap.empty) {
-      const batch = writeBatch(db);
-      snap.forEach((d) => batch.delete(d.ref));
-      await batch.commit();
-    }
-    const remQ = query(
-      collection(db, 'users', uid, 'reminders'),
-      where('ownerId', '==', uid),
-      limit(200)
-    );
-    const remSnap = await getDocs(remQ);
-    if (!remSnap.empty) {
-      const remBatch = writeBatch(db);
-      remSnap.forEach((d) => remBatch.delete(d.ref));
-      await remBatch.commit();
-    }
+    await deleteCollectionInBatches(uid, 'expenses');
+    await deleteCollectionInBatches(uid, 'reminders');
     await deleteDoc(doc(db, 'users', uid));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, expPath);
@@ -537,7 +650,7 @@ export function subscribeToCloudExpenses(
   const path = `users/${uid}/expenses`;
   const q = query(
     collection(db, 'users', uid, 'expenses'),
-    where('ownerId', '==', uid),
+    orderBy('createdAt', 'desc'),
     limit(500)
   );
   return onSnapshot(

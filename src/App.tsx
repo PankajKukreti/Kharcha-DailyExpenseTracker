@@ -1,3005 +1,3051 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CalendarHeart,
+  ArrowLeft,
   Check,
-  CheckCircle2,
-  Cloud,
-  Copy,
-  Crosshair,
-  Download,
-  FilePlus2,
-  FileSpreadsheet,
-  GitFork,
-  HelpCircle,
-  Inbox,
-  Menu,
-  MonitorDown,
-  Pencil,
-  Pin,
-  Plus,
-  Printer,
-  Redo2,
-  RotateCcw,
+  CheckCheck,
+  Keyboard,
+  Loader2,
+  Mic,
   Search,
   Settings,
-  Share2,
+  Trash2,
   Undo2,
-  Upload,
-  UserPlus,
+  WifiOff,
   X,
 } from 'lucide-react';
-import { User } from 'firebase/auth';
+import { CategoryId, getCategoryMeta, getSmartEmoji, INTEREST_PRESETS } from './data/categories';
+import { formatMoney, getCurrencySpec } from './lib/currencies';
+import { t } from './lib/i18n';
+import { triggerHaptic } from './lib/haptics';
 import {
-  FamilyTreeData,
-  Gender,
-  RoleMode,
-  Suggestion,
-  TitlePrefix,
-  UnionStatus,
-} from './types/family';
-import { SAMPLE_FAMILY_DATA } from './data/sampleFamily';
+  checkUnusuallyHighAmount,
+  formatReadableDate,
+  getRememberedSuggestions,
+  inferCategoryAndAlias,
+  ParsedTransaction,
+  parseLiveTokens,
+  parseVoiceInput,
+  shiftLocalDateISO,
+  smartSearchMatches,
+  toLocalDateISO,
+} from './lib/parser';
 import {
-  composeTreeTitle,
-  computeBranchThemes,
-  computeGenerations,
-  computeSelectionContext,
-  computeTreeLayout,
-  formatFullName,
-  getParentIds,
-  getSearchRelationHint,
-  getUnionsForPerson,
-  isUnknownName,
-  normalizeSearchName,
-  setCompactCards,
-  BIG_FAMILY_SIZE,
-} from './utils/lineage';
-import { getShortRelationLabel } from './utils/relationships';
+  playListenStartChime,
+  playSaveSuccessChime,
+  playUndoChime,
+  setSoundEnabled,
+} from './lib/sound';
 import {
-  SavedFormDraft,
-  clearFormDraft,
-  clearPrivateStorageKeys,
-  cloneTree,
-  dismissEncouragement,
-  exportTreeJson,
-  generateId,
-  getEarnedEncouragement,
-  incrementEncouragementAction,
-  isValidTreeData,
-  loadFormDraft,
-  loadLastSelectedId,
-  loadRoleMode,
-  loadSuggestions,
-  loadTreeData,
-  sanitizeText,
-  saveFormDraft,
-  saveLastSelectedId,
-  saveRoleMode,
-  saveSuggestions,
-  saveTreeData,
-  trackEncouragementVisit,
-  loadNamesOnly,
-  saveNamesOnly,
-  loadPreparedFor,
-  savePreparedFor,
-  loadPinnedPersonId,
-  savePinnedPersonId,
-  computeTreeSignature,
-  loadShareMeta,
-  saveShareMeta,
-} from './utils/storage';
-import { getOwnerNewInboxCounts, isGenericTreeTitle, listMyShares } from './utils/shareStore';
+  AppSettings,
+  AppState,
+  computeDashboardStats,
+  createDefaultSettings,
+  createTransaction,
+  exportTransactionsCSV,
+  formatMonthLabel,
+  getMonthPrefix,
+  isWithinLast7Days,
+  loadAppState,
+  loadSafetySnapshots,
+  mergeTransactions,
+  parseBackupOrCSV,
+  SafetySnapshot,
+  saveAppState,
+  saveSafetySnapshot,
+  shiftMonthPrefix,
+  Transaction,
+} from './lib/store';
 import {
-  GoogleAuthExpiredError,
-  fetchSpreadsheetMetadata,
-  findAppSpreadsheet,
-  loadSavedSheetLink,
-  loadTreeFromSheetTab,
-  peekTabLastUpdated,
-  saveSheetLink,
-} from './utils/googleSheets';
-import { AppLang, loadAppLang, saveAppLang, t } from './utils/i18n';
-import { CanvasTool, TreeCanvas } from './components/TreeCanvas';
-import { MemberDrawer } from './components/MemberDrawer';
-import {
-  AddChildrenModal,
-  AddParentsModal,
-  AddSpouseModal,
-  ChildDraft,
-  FeedbackModal,
-  MemberFormModal,
-  MemberFormPayload,
-  PrintPreviewModal,
-  SuggestionsModal,
-} from './components/Modals';
-import { GuidePage } from './components/GuidePage';
-import { PWAUpdateBanner } from './components/PWAUpdateBanner';
-import { ShareLinkModal } from './components/ShareLinkModal';
-import { AvatarCircle } from './components/AvatarCircle';
-import { SpreadsheetImportModal } from './components/SpreadsheetImportModal';
-import { ApnaParivarLogo } from './components/ApnaParivarLogo';
-import { GoogleSheetsModal } from './components/GoogleSheetsModal';
-import { QuickAddFromSearchModal, QuickConnectionMode } from './components/QuickAddFromSearchModal';
-import { FamilyToolsModal } from './components/FamilyToolsModal';
-import {
-  clearGoogleAccessToken,
-  initGoogleAuth,
+  auth,
+  batchUploadExpensesToCloud,
+  batchUploadRemindersToCloud,
+  completeRedirectSignIn,
+  deleteAllCloudUserData,
+  deleteExpenseInCloud,
+  fetchCloudSnapshot,
+  getReadableAuthError,
+  onAuthStateChanged,
+  replaceCloudBackupData,
+  saveUserProfileToCloud,
   signInWithGoogle,
-  signOutGoogle,
-} from './utils/googleAuth';
-import { downloadFamilyTreePng } from './utils/pngExport';
-import { downloadFamilyTreePdf } from './utils/pdfExport';
-import { QuickStartModal } from './components/QuickStartModal';
-import { MobileTreeView } from './components/MobileTreeView';
-import { StarterTreeWizardModal } from './components/StarterTreeWizardModal';
-import { MobileMenuDrawer } from './components/MobileMenuDrawer';
+  signInWithGoogleRedirect,
+  signOutFromGoogle,
+  subscribeToCloudExpenses,
+  subscribeToCloudReminders,
+  testConnection,
+  upsertExpenseInCloud,
+  upsertReminderInCloud,
+  deleteReminderInCloud,
+  User,
+} from './lib/firebase';
+import {
+  computeNextMonthlyDate,
+  detectFutureOrRecurringCue,
+  formatReminderDateLabel,
+  getNextDueReminder,
+  makeReminderId,
+  Reminder,
+} from './lib/reminders';
+import { useInstallPrompt } from './lib/useInstallPrompt';
+import { useVoiceRecognition } from './lib/useVoiceRecognition';
+import { speakText, stopSpeaking, tryAnswerInAppQuestion } from './lib/voiceAssistant';
+import { CategoryBar } from './components/CategoryBar';
+import { DueReminderCard } from './components/DueReminderCard';
+import { FeedbackModal } from './components/FeedbackModal';
+import { HeroDashboard } from './components/HeroDashboard';
+import { InterestOnboarding } from './components/InterestOnboarding';
+import { ManualEntryDrawer } from './components/ManualEntryDrawer';
+import { MicHelpModal } from './components/MicHelpModal';
+import { PrivacyFaqModal } from './components/PrivacyFaqModal';
+import { PwaUpdateBanner } from './components/PwaUpdateBanner';
+import { QuickGuideOverlay } from './components/QuickGuideOverlay';
+import { RemindersSheet } from './components/RemindersSheet';
+import { SettingsModal } from './components/SettingsModal';
+import { VoiceConfirmSheet } from './components/VoiceConfirmSheet';
+import { VoiceDock, VoiceOrbState } from './components/VoiceDock';
 
-/** Bump with every release so everyone can see which version is live (shown at the bottom of the ☰ Menu) */
-const APP_VERSION = 'v10.2 · 22 Dec 2026';
-const DEFAULT_DOC_TITLE = 'ApnaParivar: Family Tree Maker — Free & Printable';
+const CATEGORY_FILTER_ORDER: ReadonlyArray<{ tab: string; category: CategoryId }> = [
+  { tab: 'Plans', category: 'Subscriptions' },
+  { tab: 'Food', category: 'Food' },
+  { tab: 'Health', category: 'Health' },
+  { tab: 'Fun', category: 'Entertainment' },
+  { tab: 'Shopping', category: 'Shopping' },
+  { tab: 'Transport', category: 'Transport' },
+  { tab: 'Groceries', category: 'Groceries' },
+  { tab: 'Bills', category: 'Bills' },
+  { tab: 'Other', category: 'Other' },
+] as const;
 
-type ActiveModal =
-  | { type: 'none' }
-  | { type: 'createMember'; draft?: Record<string, unknown> }
-  | { type: 'editMember'; personId: string; draft?: Record<string, unknown> }
-  | { type: 'addParents'; personId: string; draft?: Record<string, unknown> }
-  | { type: 'addSpouse'; personId: string; draft?: Record<string, unknown> }
-  | { type: 'addChildren'; personId: string; draft?: Record<string, unknown> }
-  | { type: 'printPreview'; scope: 'full' | 'direct' }
-  | { type: 'googleSheets' }
-  | { type: 'quickAddSearch'; initialName: string }
-  | { type: 'familyTools'; tab: 'relationship' | 'dates' }
-  | { type: 'suggestions' }
-  | { type: 'spreadsheetImport' }
-  | { type: 'starterWizard' }
-  | { type: 'feedback' }
-  | { type: 'shareLink' };
+const UNDO_WINDOW_MS = 5000;
+const PAGE_SIZE = 12;
+const HIGHLIGHT_DURATION_MS = 6000;
+const MAX_TOTAL_PILLS = 10;
+const FOCUS_SEARCH_CHIPS = ['UPI', 'Cash', 'Over 500', 'Yesterday'] as const;
+
+function isNotFoundPath(): boolean {
+  try {
+    const p = window.location.pathname || '/';
+    return p !== '/' && p !== '/index.html';
+  } catch {
+    return false;
+  }
+}
+
+function hasSpeakShortcutParam(): boolean {
+  try {
+    return new URLSearchParams(window.location.search).get('action') === 'speak';
+  } catch {
+    return false;
+  }
+}
 
 export default function App() {
-  const [data, setData] = useState<FamilyTreeData>(() => loadTreeData());
-  const [past, setPast] = useState<FamilyTreeData[]>([]);
-  const [future, setFuture] = useState<FamilyTreeData[]>([]);
-  const [roleMode, setRoleMode] = useState<RoleMode>(() => loadRoleMode());
-  const [suggestions, setSuggestions] = useState<Suggestion[]>(() => loadSuggestions());
-
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [directLineOnly, setDirectLineOnly] = useState(false);
-  // The whole tree is always open (compact wrapped rows keep big families small)
-  const [collapsedUnionIds, setCollapsedUnionIds] = useState<Set<string>>(() => new Set());
-  // "Names only" compact chips: on by default for big families; the person's own choice is remembered
-  const [namesOnlyChoice, setNamesOnlyChoice] = useState<boolean | null>(() => loadNamesOnly());
-  const [preparedFor, setPreparedFor] = useState<string>(() => loadPreparedFor());
-  const [showBackupReminder, setShowBackupReminder] = useState(false);
-  const [tool, setTool] = useState<CanvasTool>('select');
+  const [state, setState] = useState<AppState>(() => loadAppState());
+  const installStatus = useInstallPrompt();
+  const launchedFromShortcutRef = useRef(hasSpeakShortcutParam());
   const [showGuide, setShowGuide] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [confirmResetInMenu, setConfirmResetInMenu] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [autoFocusBudget, setAutoFocusBudget] = useState(false);
+  const [showFeedback, setShowFeedback] = useState(false);
+  const [showPrivacy, setShowPrivacy] = useState(false);
+  const [showReminders, setShowReminders] = useState(false);
+  const [editingReminder, setEditingReminder] = useState<Reminder | null>(null);
+  const [forceReminderMode, setForceReminderMode] = useState(false);
+  const [micHelpReason, setMicHelpReason] = useState<
+    'permission' | 'no-mic' | 'unsupported' | 'muted' | 'error' | null
+  >(null);
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'offline'>('idle');
+  const [pendingCloudMerge, setPendingCloudMerge] = useState<{
+    user: User;
+    cloudSettings: Partial<AppSettings> | null;
+    cloudTransactions: Transaction[];
+    cloudReminders: Reminder[];
+  } | null>(null);
+  const [cloudUploadText, setCloudUploadText] = useState<string | null>(null);
+  const [safetySnapshots, setSafetySnapshots] = useState<SafetySnapshot[]>(() =>
+    typeof window === 'undefined' ? [] : loadSafetySnapshots()
+  );
+  const [pendingQtyItem, setPendingQtyItem] = useState<{
+    unitPrice: number;
+    note: string;
+    category: CategoryId;
+    paymentMode?: Transaction['paymentMode'];
+    date: string;
+    rawText: string;
+  } | null>(null);
+  const [customQtyInput, setCustomQtyInput] = useState('');
+  const [undoEdit, setUndoEdit] = useState<Transaction | null>(null);
+  const [searchVoiceActive, setSearchVoiceActive] = useState(false);
+  const [showExportConfirm, setShowExportConfirm] = useState(false);
+  const [pendingRestore, setPendingRestore] = useState<AppState | null>(null);
+  const [showPersonalizeHighlight, setShowPersonalizeHighlight] = useState(false);
+  const [mobileSummaryExpanded, setMobileSummaryExpanded] = useState(false);
+  const [manualDraft, setManualDraft] = useState<(Partial<Transaction> & { id?: string }) | null>(
+    null
+  );
+  const [voiceQueue, setVoiceQueue] = useState<ParsedTransaction[]>([]);
+  const [voiceQueueIndex, setVoiceQueueIndex] = useState(0);
+  const [duplicateCandidate, setDuplicateCandidate] = useState<Omit<
+    Transaction,
+    'id' | 'createdAt'
+  > | null>(null);
 
-  // Smooth skeleton transition overlay when switching View only <-> Edit Mode
-  const [modeTransition, setModeTransition] = useState<'toEdit' | 'toView' | null>(null);
+  // Multi-select delete state
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
-  // Unfinished draft resume banner ("Continue where you left off?")
-  const [pendingResumeDraft, setPendingResumeDraft] = useState<SavedFormDraft | null>(() => loadFormDraft());
-  const [pendingResumePersonId, setPendingResumePersonId] = useState<string | null>(() => {
-    if (loadFormDraft()) return null;
-    const lastId = loadLastSelectedId();
-    return lastId && loadTreeData().people[lastId] ? lastId : null;
-  });
+  // Stacked non-flickering Undo queue (keeps ALL recent deletes within 5s window)
+  const [deletedStack, setDeletedStack] = useState<Transaction[]>([]);
 
-  // Removed-person quick Undo notice
-  const [removedToast, setRemovedToast] = useState<string | null>(null);
-
+  const [selectedMonth, setSelectedMonth] = useState<string>(() => getMonthPrefix());
+  const [activeFilter, setActiveFilter] = useState<string>('All');
+  const [selectedPills, setSelectedPills] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [activeModal, setActiveModal] = useState<ActiveModal>({ type: 'none' });
-  const [saveNotice, setSaveNotice] = useState<string | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [desktopProfileOpen, setDesktopProfileOpen] = useState(false);
-  const [focusRequest, setFocusRequest] = useState<{ personId: string | null; nonce: number; withDrawer?: boolean } | null>(null);
-  const [isViewOffCenter, setIsViewOffCenter] = useState(false);
-  const [recenterNonce, setRecenterNonce] = useState(0);
-  const [encouragementState, setEncouragementState] = useState(() => trackEncouragementVisit());
-  const [googleUser, setGoogleUser] = useState<User | null>(null);
-  const [googleToken, setGoogleToken] = useState<string | null>(null);
-  const [confirmBackupInMenu, setConfirmBackupInMenu] = useState(false);
-  const [confirmBlankInMenu, setConfirmBlankInMenu] = useState(false);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [highlightSignIn, setHighlightSignIn] = useState(false);
-  const [showExitConfirm, setShowExitConfirm] = useState(false);
-  const [installAppFn, setInstallAppFn] = useState<(() => void) | null>(null);
-  const [showQuickStart, setShowQuickStart] = useState(() => {
-    try {
-      return !localStorage.getItem('family_tree_v1_quickstart_seen');
-    } catch {
-      return false;
-    }
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const [visibleLimit, setVisibleLimit] = useState<number>(PAGE_SIZE);
+
+  const [overrideOrbState, setOverrideOrbState] = useState<'idle' | 'processing' | 'success'>('idle');
+  const [statusHint, setStatusHint] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<'restoring' | 'clearing' | null>(null);
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine
+  );
+
+  const stateRef = useRef(state);
+  const manualDraftRef = useRef(manualDraft);
+  const hintTimerRef = useRef<number | null>(null);
+  const successTimerRef = useRef<number | null>(null);
+  const processTimerRef = useRef<number | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
+  const busyTimerRef = useRef<number | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressStartRef = useRef<{ x: number; y: number } | null>(null);
+  const longPressFiredRef = useRef(false);
+  const listSwipeStartRef = useRef<{ x: number; y: number } | null>(null);
+  const rowNodesRef = useRef<Record<string, HTMLButtonElement | null>>({});
+  const scrollTimerRef = useRef<number | null>(null);
+  const personalizeBannerTimerRef = useRef<number | null>(null);
+  const returnToRemindersRef = useRef(false);
+  const pendingCloudUpsertsRef = useRef<Map<string, Transaction>>(new Map());
+  const pendingCloudDeletesRef = useRef<Set<string>>(new Set());
+  const pendingCloudRemUpsertsRef = useRef<Map<string, Reminder>>(new Map());
+  const pendingCloudRemDeletesRef = useRef<Set<string>>(new Set());
+  const pendingSettingsSyncRef = useRef<AppSettings | null>(null);
+  const mergeFileInputRef = useRef<HTMLInputElement | null>(null);
+  const holdModeRef = useRef(false);
+  const autoListenAttemptedRef = useRef(false);
+  const guideCheckedRef = useRef(false);
+  const filterStripRef = useRef<HTMLDivElement | null>(null);
+  const filterDragRef = useRef<{ down: boolean; startX: number; scrollLeft: number; moved: boolean }>({
+    down: false,
+    startX: 0,
+    scrollLeft: 0,
+    moved: false,
   });
-  const [pulseSettingsBtn, setPulseSettingsBtn] = useState(false);
-  const [showTapHint, setShowTapHint] = useState(() => {
-    try {
-      return !localStorage.getItem('family_tree_v1_tap_hint_seen');
-    } catch {
-      return true;
-    }
-  });
-  const [isMobileViewport, setIsMobileViewport] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 768 : false
-  );
-  const [lang, setLang] = useState<AppLang>(() => loadAppLang());
-  const [pinnedMeId, setPinnedMeId] = useState<string | null>(() => loadPinnedPersonId('main'));
-  const [pendingPinPersonId, setPendingPinPersonId] = useState<string | null>(null);
-  const [scrollToPersonRequest, setScrollToPersonRequest] = useState<{
-    personId: string;
-    nonce: number;
-  } | null>(null);
-  const [showLineRequest, setShowLineRequest] = useState<{
-    personId: string;
-    mode: 'me' | 'line';
-    nonce: number;
-  } | null>(null);
-  const [mobileSheetMode, setMobileSheetMode] = useState<'peek' | 'full' | null>(null);
-  const [mobileBarHidden, setMobileBarHidden] = useState(false);
-  const [shareInboxCount, setShareInboxCount] = useState(0);
-  const [shareMeta, setShareMeta] = useState(() => loadShareMeta());
-  const [dismissedTreeChanged, setDismissedTreeChanged] = useState(false);
-  const [initialEditShareId, setInitialEditShareId] = useState<string | null>(null);
+  const settingsSyncTimerRef = useRef<number | null>(null);
+  const editUndoTimerRef = useRef<number | null>(null);
+  const userRef = useRef<User | null>(null);
+  const cloudInitializedUidRef = useRef<string | null>(null);
+  const searchVoiceRef = useRef<boolean>(false);
 
-  // Google Sheets sync status (in-memory unsaved indicator, continue prompt, background update check)
-  const [lastGoogleSavedSig, setLastGoogleSavedSig] = useState<string | null>(null);
-  const [lastGoogleSavedAt, setLastGoogleSavedAt] = useState<string | null>(null);
-  const [remoteSheetUpdate, setRemoteSheetUpdate] = useState<{
-    spreadsheetId: string;
-    tabName: string;
-    updatedAt: string;
-  } | null>(null);
-  const [loadingRemoteSheet, setLoadingRemoteSheet] = useState(false);
-  const [dismissedContinueSheet, setDismissedContinueSheet] = useState(false);
-  const [treeResetKey, setTreeResetKey] = useState(0);
-  const [checkingDriveOnSignIn, setCheckingDriveOnSignIn] = useState(false);
-  const [foundDriveSheets, setFoundDriveSheets] = useState<{
-    spreadsheetId: string;
-    tabs: Array<{ sheetId: number; title: string; rowCount: number }>;
-  } | null>(null);
+  const currentMonth = getMonthPrefix();
+  const pendingVoice = voiceQueue[voiceQueueIndex] ?? null;
+  const lang = state.settings.language ?? 'en';
 
-  const searchInputRef = useRef<HTMLInputElement>(null);
-  const settingsRef = useRef<HTMLDivElement>(null);
-  const settingsButtonRef = useRef<HTMLButtonElement>(null);
-  const uploadInputRef = useRef<HTMLInputElement>(null);
-  const noticeTimerRef = useRef<number | null>(null);
-  const removedTimerRef = useRef<number | null>(null);
-  const modeTimerRef = useRef<number | null>(null);
-  const signInHintTimerRef = useRef<number | null>(null);
-  const relayoutTimerRef = useRef<number | null>(null);
-  const skipNextAutoSaveRef = useRef(false);
-  const allowingExitRef = useRef(false);
-  const [isRelayouting, setIsRelayouting] = useState(false);
-  const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
-  const [showStartOwnPrompt, setShowStartOwnPrompt] = useState(false);
-  const [mobileSearchFocused, setMobileSearchFocused] = useState(false);
-  const backGuardRef = useRef({
-    showExitConfirm: false,
-    pendingPinPersonId: null as string | null,
-    hasModal: false,
-    mobileMenuOpen: false,
-    settingsOpen: false,
-    showGuide: false,
-    mobileSheetMode: null as 'peek' | 'full' | null,
-    desktopProfileOpen: false,
-    selectedId: null as string | null,
-  });
-
-  const isEditMode = roleMode === 'master';
-  const peopleCount = Object.keys(data.people).length;
-  const isShowingSampleTree = useMemo(
-    () =>
-      Boolean(
-        data.people['p_harish'] &&
-          data.people['p_kamla'] &&
-          data.treeTitle === SAMPLE_FAMILY_DATA.treeTitle
-      ),
-    [data]
-  );
-  const showDemoBanner = !googleUser && isShowingSampleTree;
-  const savedSheetLink = useMemo(() => loadSavedSheetLink(), [googleUser, lastGoogleSavedAt]);
-  const currentTreeSig = useMemo(() => computeTreeSignature(data), [data]);
-  const hasUnsavedSheetChanges = Boolean(
-    googleUser &&
-      savedSheetLink.spreadsheetId &&
-      lastGoogleSavedSig &&
-      currentTreeSig !== lastGoogleSavedSig
-  );
-  const showContinueSheetPrompt = Boolean(
-    googleUser &&
-      googleToken &&
-      savedSheetLink.spreadsheetId &&
-      savedSheetLink.tabName &&
-      isShowingSampleTree &&
-      !dismissedContinueSheet
-  );
-
-  const showNotice = useCallback((msg: string) => {
-    setSaveNotice(msg);
-    if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
-    noticeTimerRef.current = window.setTimeout(() => setSaveNotice(null), 2800);
-  }, []);
-
-  const triggerHighlightSignIn = useCallback(() => {
-    setHighlightSignIn(true);
-    if (signInHintTimerRef.current) window.clearTimeout(signInHintTimerRef.current);
-    signInHintTimerRef.current = window.setTimeout(() => setHighlightSignIn(false), 2800);
-  }, []);
-
-  // Auto-save every change safely on this device (skip right after Sign out cleanup)
-  const isFirstMount = useRef(true);
   useEffect(() => {
-    if (isFirstMount.current) {
-      isFirstMount.current = false;
-      return;
-    }
-    if (skipNextAutoSaveRef.current) {
-      skipNextAutoSaveRef.current = false;
-      return;
-    }
-    const res = saveTreeData(data);
-    if (res.ok) {
-      setSaveError(null);
-      showNotice('Saved');
-    } else {
-      setSaveError(res.error || 'Could not save your changes right now.');
-    }
-  }, [data, showNotice]);
-
-  // Warn before closing/reloading ONLY when there are unsaved Google Sheets changes
-  useEffect(() => {
-    if (!hasUnsavedSheetChanges) return;
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
     };
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [hasUnsavedSheetChanges]);
+  }, []);
 
   useEffect(() => {
-    saveRoleMode(roleMode);
-  }, [roleMode]);
+    stateRef.current = state;
+    setSoundEnabled(state.settings.soundEnabled);
+    saveAppState(state);
+  }, [state]);
 
   useEffect(() => {
-    saveSuggestions(suggestions);
-  }, [suggestions]);
+    manualDraftRef.current = manualDraft;
+  }, [manualDraft]);
 
   useEffect(() => {
-    saveLastSelectedId(selectedId);
-    if (selectedId && showTapHint) {
-      setShowTapHint(false);
-      try {
-        localStorage.setItem('family_tree_v1_tap_hint_seen', '1');
-      } catch {
-        // ignore
+    userRef.current = user;
+  }, [user]);
+
+  useEffect(() => {
+    searchVoiceRef.current = searchVoiceActive;
+  }, [searchVoiceActive]);
+
+  // Startup Firestore connectivity check & Auth state listener (optional Google Sign-in)
+  useEffect(() => {
+    void testConnection();
+    void completeRedirectSignIn()
+      .then((redirectUser) => {
+        if (redirectUser) {
+          setAuthError(null);
+          showHint('Signed in — syncing your expenses!', 2400);
+        }
+      })
+      .catch((err) => {
+        const msg = getReadableAuthError(err);
+        setAuthError(msg);
+        setShowSettings(true);
+      });
+    const unsub = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+      if (nextUser) setAuthError(null);
+      if (!nextUser) {
+        cloudInitializedUidRef.current = null;
+        setSyncStatus('idle');
+        return;
       }
-    }
-  }, [selectedId, showTapHint]);
+      if (cloudInitializedUidRef.current === nextUser.uid) return;
+      cloudInitializedUidRef.current = nextUser.uid;
+      setSyncStatus('syncing');
+      try {
+        const snap = await fetchCloudSnapshot(nextUser.uid);
+        const localIsReal =
+          !stateRef.current.isDemo &&
+          (stateRef.current.transactions.length > 0 ||
+            (stateRef.current.reminders?.length ?? 0) > 0);
+        const cloudHasData = snap.transactions.length > 0 || snap.reminders.length > 0;
 
-  useEffect(() => {
-    const unsubscribe = initGoogleAuth((session) => {
-      setGoogleUser(session?.user || null);
-      setGoogleToken(session?.accessToken || null);
+        if (localIsReal && cloudHasData) {
+          // Ask user clearly: Merge both, Use cloud only, or Import backup file
+          setPendingCloudMerge({
+            user: nextUser,
+            cloudSettings: snap.settings,
+            cloudTransactions: snap.transactions,
+            cloudReminders: snap.reminders,
+          });
+          setSyncStatus('synced');
+        } else if (cloudHasData) {
+          // Empty or sample local -> auto-load cloud immediately (including exact categories & reminders)
+          setState((prev) => ({
+            ...prev,
+            transactions: snap.transactions,
+            reminders: snap.reminders,
+            settings: {
+              ...prev.settings,
+              ...(snap.settings ?? {}),
+              ...(snap.settings?.customQuickItems
+                ? { customQuickItems: snap.settings.customQuickItems }
+                : {}),
+            },
+            isDemo: false,
+          }));
+          setSyncStatus('synced');
+        } else if (localIsReal) {
+          // Cloud empty, real local entries exist -> upload safely to user's private cloud
+          setCloudUploadText(`Syncing ${stateRef.current.transactions.length} entries to Google…`);
+          await saveUserProfileToCloud(nextUser, stateRef.current.settings);
+          await batchUploadExpensesToCloud(
+            nextUser.uid,
+            stateRef.current.transactions,
+            (done, total) => setCloudUploadText(`Syncing ${done}/${total} entries to Google…`)
+          );
+          if ((stateRef.current.reminders?.length ?? 0) > 0) {
+            await batchUploadRemindersToCloud(nextUser.uid, stateRef.current.reminders ?? []);
+          }
+          setCloudUploadText(null);
+          setSyncStatus('synced');
+        } else {
+          // Both empty/sample -> save initial profile settings
+          await saveUserProfileToCloud(nextUser, stateRef.current.settings);
+          setSyncStatus('synced');
+        }
+      } catch {
+        setCloudUploadText(null);
+        setSyncStatus(navigator.onLine ? 'idle' : 'offline');
+      }
     });
-    return unsubscribe;
+    return unsub;
   }, []);
 
+  // Re-upload pending local changes whenever internet returns
   useEffect(() => {
-    const onResize = () => setIsMobileViewport(window.innerWidth < 768);
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
+    if (!authReady || !user || !isOnline || pendingCloudMerge) return;
+    const uid = user.uid;
+    const pendingTxs = Array.from(pendingCloudUpsertsRef.current.values());
+    const pendingDelTxs = Array.from(pendingCloudDeletesRef.current.values());
+    const pendingRems = Array.from(pendingCloudRemUpsertsRef.current.values());
+    const pendingDelRems = Array.from(pendingCloudRemDeletesRef.current.values());
+    const pendingSettings = pendingSettingsSyncRef.current;
 
-  // Silently check for unread comments & copy requests on the owner's shared links
-  useEffect(() => {
-    if (!googleUser) {
-      setShareInboxCount(0);
+    if (
+      pendingTxs.length === 0 &&
+      pendingDelTxs.length === 0 &&
+      pendingRems.length === 0 &&
+      pendingDelRems.length === 0 &&
+      !pendingSettings
+    ) {
       return;
     }
-    let cancelled = false;
+
     void (async () => {
       try {
-        const shares = await listMyShares();
-        if (cancelled) return;
-        const { totalNew } = await getOwnerNewInboxCounts(
-          shares,
-          loadShareMeta().lastSeenInboxAt ?? 0
-        );
-        if (!cancelled) setShareInboxCount(totalNew);
-      } catch {
-        // Offline or Firestore rules not updated yet — stay quiet
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [googleUser]);
-
-  // Background check when user returns to ApnaParivar: peek Google Sheet timestamp once
-  useEffect(() => {
-    if (!googleToken) return;
-    const checkSheet = async () => {
-      const link = loadSavedSheetLink();
-      if (!link.spreadsheetId || !link.tabName) return;
-      try {
-        const remoteUpdatedAt = await peekTabLastUpdated(
-          googleToken,
-          link.spreadsheetId,
-          link.tabName
-        );
-        if (!remoteUpdatedAt) return;
-        const remoteMs = Date.parse(remoteUpdatedAt);
-        const localBase = lastGoogleSavedAt || dataRef.current.updatedAt || '';
-        const localMs = Date.parse(localBase);
-        if (!Number.isNaN(remoteMs) && (Number.isNaN(localMs) || remoteMs > localMs + 1500)) {
-          setRemoteSheetUpdate({
-            spreadsheetId: link.spreadsheetId,
-            tabName: link.tabName,
-            updatedAt: remoteUpdatedAt,
-          });
-        }
-      } catch (err) {
-        if (err instanceof GoogleAuthExpiredError) {
-          clearGoogleAccessToken();
-          setGoogleToken(null);
-        }
-      }
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        void checkSheet();
-      }
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [googleToken, lastGoogleSavedAt]);
-
-  useEffect(() => {
-    if (!settingsOpen) return;
-    const onPointerDown = (e: PointerEvent) => {
-      if (settingsRef.current && !settingsRef.current.contains(e.target as Node)) {
-        setSettingsOpen(false);
-        setConfirmResetInMenu(false);
-      }
-    };
-    window.addEventListener('pointerdown', onPointerDown);
-    return () => window.removeEventListener('pointerdown', onPointerDown);
-  }, [settingsOpen]);
-
-  const dataRef = useRef(data);
-  dataRef.current = data;
-
-  const switchModeSmoothly = useCallback(
-    (nextMode: RoleMode, afterSwitch?: () => void, customNotice?: string) => {
-      if (modeTimerRef.current) window.clearTimeout(modeTimerRef.current);
-      setModeTransition(nextMode === 'master' ? 'toEdit' : 'toView');
-      modeTimerRef.current = window.setTimeout(() => {
-        setRoleMode(nextMode);
-        setModeTransition(null);
-        // Always recenter neatly when switching between Edit Mode and View only
-        if (!afterSwitch) {
-          setRecenterNonce((n) => n + 1);
-        }
-        showNotice(
-          customNotice || (nextMode === 'master' ? 'You are editing' : 'Switched to View only')
-        );
-        afterSwitch?.();
-      }, 550);
-    },
-    [showNotice]
-  );
-
-  const handleToggleNamesOnly = useCallback((compact: boolean) => {
-    setIsRelayouting(true);
-    if (relayoutTimerRef.current) window.clearTimeout(relayoutTimerRef.current);
-    saveNamesOnly(compact);
-    setNamesOnlyChoice(compact);
-    relayoutTimerRef.current = window.setTimeout(() => setIsRelayouting(false), 380);
-  }, []);
-
-  const performSignOutCleanup = useCallback(async () => {
-    try {
-      await signOutGoogle();
-    } catch {
-      // still clear local state cleanly
-    }
-    if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
-    if (removedTimerRef.current) window.clearTimeout(removedTimerRef.current);
-    clearPrivateStorageKeys();
-    skipNextAutoSaveRef.current = true;
-    setGoogleUser(null);
-    setGoogleToken(null);
-    setLastGoogleSavedSig(null);
-    setLastGoogleSavedAt(null);
-    setRemoteSheetUpdate(null);
-    setDismissedContinueSheet(false);
-    setShareInboxCount(0);
-    setShareMeta({});
-    setPendingResumeDraft(null);
-    setPendingResumePersonId(null);
-    setPinnedMeId(null);
-    setSuggestions([]);
-    setPreparedFor('');
-    setPast([]);
-    setFuture([]);
-    setSelectedId(null);
-    setDirectLineOnly(false);
-    setCollapsedUnionIds(new Set());
-    setSaveError(null);
-    setRemovedToast(null);
-    setRoleMode('guest');
-    setShowSignOutConfirm(false);
-    setFoundDriveSheets(null);
-    setCheckingDriveOnSignIn(false);
-    setFocusRequest(null);
-    setData(cloneTree(SAMPLE_FAMILY_DATA));
-    setTreeResetKey((k) => k + 1);
-    setRecenterNonce((n) => n + 1);
-    showNotice('Signed out · Showing example family');
-  }, [showNotice]);
-
-  const ensureEditModeThen = useCallback(
-    (action: () => void) => {
-      if (roleMode === 'master') {
-        action();
-      } else if (!googleUser && isShowingSampleTree) {
-        setShowStartOwnPrompt(true);
-      } else {
-        switchModeSmoothly('master', action, 'You are editing');
-      }
-    },
-    [roleMode, googleUser, isShowingSampleTree, switchModeSmoothly]
-  );
-
-  const commitChange = useCallback((updater: (draft: FamilyTreeData) => void) => {
-    const prev = dataRef.current;
-    const next = cloneTree(prev);
-    updater(next);
-    setPast((h) => [...h.slice(-24), prev]);
-    setFuture([]);
-    setData(next);
-    setEncouragementState(incrementEncouragementAction());
-  }, []);
-
-  const handleUndo = useCallback(() => {
-    if (past.length === 0) return;
-    const previous = past[past.length - 1];
-    setPast((h) => h.slice(0, -1));
-    setFuture((f) => [data, ...f.slice(0, 24)]);
-    setData(previous);
-    setRemovedToast(null);
-    showNotice('Undid last change');
-  }, [past, data, showNotice]);
-
-  const handleRedo = useCallback(() => {
-    if (future.length === 0) return;
-    const next = future[0];
-    setFuture((f) => f.slice(1));
-    setPast((h) => [...h.slice(-24), data]);
-    setData(next);
-    showNotice('Redid change');
-  }, [future, data, showNotice]);
-
-  const generations = useMemo(() => computeGenerations(data), [data]);
-  const isBigFamily =
-    Object.keys(data.people).length >= BIG_FAMILY_SIZE ||
-    Math.max(0, ...Object.values(generations)) > 4;
-  const namesOnly = namesOnlyChoice ?? isBigFamily;
-  const branchThemes = useMemo(
-    () => computeBranchThemes(data, generations),
-    [data, generations]
-  );
-  const selection = useMemo(
-    () => computeSelectionContext(data, selectedId, generations),
-    [data, selectedId, generations]
-  );
-  // Set card dimensions SYNCHRONOUSLY before computeTreeLayout so render and layout NEVER disagree!
-  const layout = useMemo(() => {
-    setCompactCards(namesOnly, isBigFamily);
-    return computeTreeLayout(
-      data,
-      generations,
-      collapsedUnionIds,
-      directLineOnly,
-      selection,
-      branchThemes
-    );
-  }, [data, generations, collapsedUnionIds, directLineOnly, selection, branchThemes, namesOnly, isBigFamily]);
-
-  useEffect(() => {
-    if (selectedId && !data.people[selectedId]) {
-      setSelectedId(null);
-      setDirectLineOnly(false);
-    }
-  }, [selectedId, data.people]);
-
-  // Smart Search: strips Mr./Mrs./Miss/Late/Dr. and puts names STARTING with query first!
-  const searchResults = useMemo(() => {
-    const qRaw = searchQuery.trim().toLowerCase();
-    if (!qRaw) return [];
-    const q = normalizeSearchName(qRaw) || qRaw;
-    const scored = Object.values(data.people)
-      .map((p) => {
-        const cleanName = normalizeSearchName(p.name);
-        const firstWord = cleanName.split(' ')[0] || '';
-        const nick = (p.nickname || '').toLowerCase();
-        const city = (p.hometown || '').toLowerCase();
-        const full = formatFullName(p).toLowerCase();
-        let score = 0;
-        if (firstWord.startsWith(q)) score = 100;
-        else if (cleanName.startsWith(q)) score = 85;
-        else if (cleanName.split(' ').some((w) => w.startsWith(q))) score = 70;
-        else if (nick.startsWith(q)) score = 60;
-        else if (qRaw === 'late' && p.isLate) score = 55;
-        else if (cleanName.includes(q) || nick.includes(q) || city.includes(q) || full.includes(qRaw)) score = 35;
-        return { p, score };
-      })
-      .filter((x) => x.score > 0)
-      .sort((a, b) => b.score - a.score || a.p.name.localeCompare(b.p.name));
-    return scored.slice(0, 10).map((x) => x.p);
-  }, [data.people, searchQuery]);
-
-  const validPinnedMeId = pinnedMeId && data.people[pinnedMeId] ? pinnedMeId : null;
-  const treeChangedSinceShare = Boolean(
-    googleUser &&
-      shareMeta.lastSharedId &&
-      shareMeta.lastSharedSignature &&
-      !dismissedTreeChanged &&
-      computeTreeSignature(data) !== shareMeta.lastSharedSignature
-  );
-
-  // Clicking a person zooms & highlights; openDrawer=false keeps profile closed on search / "Me" jumps!
-  const focusPerson = useCallback((personId: string | null, openDrawer = true) => {
-    setSelectedId(personId);
-    setDesktopProfileOpen(Boolean(personId) && openDrawer);
-    setFocusRequest({ personId, nonce: Date.now(), withDrawer: Boolean(personId) && openDrawer });
-    if (!personId) {
-      setDirectLineOnly(false);
-      setMobileSheetMode(null);
-    }
-  }, []);
-
-  const deriveFamilyTitleFromSheet = useCallback((nextTree: FamilyTreeData, tabName: string): string => {
-    if (!isGenericTreeTitle(nextTree.treeTitle)) return nextTree.treeTitle;
-    const cleanTab = tabName.trim();
-    if (cleanTab && !isGenericTreeTitle(cleanTab)) {
-      return composeTreeTitle(cleanTab);
-    }
-    const eldest = Object.values(nextTree.people).sort((a, b) => a.birthOrder - b.birthOrder)[0];
-    if (eldest?.name) {
-      const parts = eldest.name.trim().split(/\s+/);
-      const surname = parts[parts.length - 1];
-      if (surname && surname.length >= 2) return composeTreeTitle(surname);
-    }
-    return nextTree.treeTitle || 'Family Tree';
-  }, []);
-
-  const handleLoadRemoteSheetLatest = async (spreadsheetId: string, tabName: string) => {
-    if (!googleToken) {
-      setActiveModal({ type: 'googleSheets' });
-      return;
-    }
-    setLoadingRemoteSheet(true);
-    try {
-      const { tree: loadedTree, updatedAt, notes } = await loadTreeFromSheetTab(
-        googleToken,
-        spreadsheetId,
-        tabName
-      );
-      loadedTree.treeTitle = deriveFamilyTitleFromSheet(loadedTree, tabName);
-      setPast((h) => [...h.slice(-24), dataRef.current]);
-      setFuture([]);
-      setData(loadedTree);
-      setCollapsedUnionIds(new Set());
-      setTreeResetKey((k) => k + 1);
-      setRecenterNonce((n) => n + 1);
-      focusPerson(null);
-      saveSheetLink(spreadsheetId, tabName);
-      setFoundDriveSheets(null);
-      setLastGoogleSavedSig(computeTreeSignature(loadedTree));
-      setLastGoogleSavedAt(updatedAt || loadedTree.updatedAt || new Date().toISOString());
-      setRemoteSheetUpdate(null);
-      setDismissedContinueSheet(true);
-      showNotice(
-        notes.length > 0
-          ? `Loaded “${tabName}” (${notes.length} note${notes.length === 1 ? '' : 's'} checked)`
-          : `Loaded “${tabName}” from Google Sheets`
-      );
-    } catch (err) {
-      if (err instanceof GoogleAuthExpiredError) {
-        clearGoogleAccessToken();
-        setGoogleToken(null);
-      }
-      setActiveModal({ type: 'googleSheets' });
-    } finally {
-      setLoadingRemoteSheet(false);
-    }
-  };
-
-  const applyPinMe = useCallback(
-    (personId: string | null) => {
-      setPinnedMeId(personId);
-      savePinnedPersonId(personId, 'main');
-      setPendingPinPersonId(null);
-      showNotice(personId ? 'Pinned as You — tap Me anytime' : 'Pin removed');
-    },
-    [showNotice]
-  );
-
-  const handleTogglePinMe = useCallback(
-    (personId: string) => {
-      if (pinnedMeId === personId) {
-        applyPinMe(null);
-        return;
-      }
-      // If someone else is already pinned as Me, ask gently before switching!
-      if (pinnedMeId && dataRef.current.people[pinnedMeId]) {
-        setPendingPinPersonId(personId);
-        return;
-      }
-      applyPinMe(personId);
-    },
-    [pinnedMeId, applyPinMe]
-  );
-
-  const handleGoToMe = useCallback(() => {
-    if (!validPinnedMeId) return;
-    setSelectedId(validPinnedMeId);
-    if (isMobileViewport) {
-      setMobileSheetMode('peek');
-      setScrollToPersonRequest({ personId: validPinnedMeId, nonce: Date.now() });
-    } else {
-      setDesktopProfileOpen(false);
-      setFocusRequest({ personId: validPinnedMeId, nonce: Date.now(), withDrawer: false });
-    }
-  }, [validPinnedMeId, isMobileViewport]);
-
-  const handleSelectSearch = (personId: string) => {
-    setSearchOpen(false);
-    setSearchQuery('');
-    setShowGuide(false);
-    // Open only the folded branches on this person's line so they become visible
-    setCollapsedUnionIds((prev) => {
-      if (prev.size === 0) return prev;
-      const next = new Set(prev);
-      let cur: FamilyTreeData['people'][string] | undefined = data.people[personId];
-      // Married into the family: follow their spouse's line instead
-      if (cur && !cur.parentUnionId) {
-        const spouseUnion = Object.values(data.unions).find((u) => u.partnerIds.includes(personId));
-        const spouseId = spouseUnion?.partnerIds.find((pid) => pid !== personId);
-        if (spouseId && data.people[spouseId]) cur = data.people[spouseId];
-      }
-      let guard = 0;
-      while (cur && cur.parentUnionId && guard++ < 60) {
-        next.delete(cur.parentUnionId);
-        const parentId: string | undefined = data.unions[cur.parentUnionId]?.partnerIds.find((pid) => data.people[pid]?.parentUnionId)
-          || data.unions[cur.parentUnionId]?.partnerIds[0];
-        cur = parentId ? data.people[parentId] : undefined;
-      }
-      return next;
-    });
-    if (isMobileViewport) {
-      // Mobile search ONLY scrolls to & highlights the name — never opens the profile sheet!
-      setSelectedId(personId);
-      setMobileSheetMode(null);
-      setScrollToPersonRequest({ personId, nonce: Date.now() });
-    } else {
-      // Desktop search ALSO only highlights & zooms cleanly centered — profile opens ONLY when clicked!
-      focusPerson(personId, false);
-    }
-  };
-
-  // Global keyboard shortcuts (disabled while typing in fields)
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const isTyping =
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable);
-
-      if (e.key === 'Escape') {
-        if (showExitConfirm) {
-          setShowExitConfirm(false);
-        } else if (activeModal.type !== 'none') {
-          // ModalFrame handles its own Esc (including Discard guard!)
-          return;
-        } else if (mobileMenuOpen) {
-          setMobileMenuOpen(false);
-        } else if (settingsOpen) {
-          setSettingsOpen(false);
-          setConfirmResetInMenu(false);
-        } else if (searchOpen) {
-          setSearchOpen(false);
-        } else if (showGuide) {
-          setShowGuide(false);
-        } else if (desktopProfileOpen && !isMobileViewport) {
-          setDesktopProfileOpen(false);
-        } else if (selectedId) {
-          focusPerson(null);
-        }
-        return;
-      }
-
-      if (isTyping) return;
-
-      const key = e.key.toLowerCase();
-      if (e.key === '/') {
-        e.preventDefault();
-        setShowGuide(false);
-        setSearchOpen(true);
-        requestAnimationFrame(() => searchInputRef.current?.focus());
-        return;
-      }
-
-      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
-        if (key === 'v') {
-          setTool('select');
-          return;
-        }
-      }
-
-      if (isEditMode && (e.ctrlKey || e.metaKey) && key === 'z') {
-        e.preventDefault();
-        if (e.shiftKey) handleRedo();
-        else handleUndo();
-      } else if (isEditMode && (e.ctrlKey || e.metaKey) && key === 'y') {
-        e.preventDefault();
-        handleRedo();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showExitConfirm, activeModal.type, mobileMenuOpen, settingsOpen, searchOpen, showGuide, desktopProfileOpen, isMobileViewport, selectedId, isEditMode, handleUndo, handleRedo, focusPerson]);
-
-  // Keep latest UI overlay state accessible inside our single popstate guard listener
-  useEffect(() => {
-    backGuardRef.current = {
-      showExitConfirm,
-      pendingPinPersonId,
-      hasModal: activeModal.type !== 'none',
-      mobileMenuOpen,
-      settingsOpen,
-      showGuide,
-      mobileSheetMode,
-      desktopProfileOpen,
-      selectedId,
-    };
-  }, [showExitConfirm, pendingPinPersonId, activeModal.type, mobileMenuOpen, settingsOpen, showGuide, mobileSheetMode, desktopProfileOpen, selectedId]);
-
-  // Smart phone Back button guard: close overlays step-by-step, then ask before exiting
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const state = window.history.state as { apnaParivarGuard?: boolean } | null;
-    if (!state?.apnaParivarGuard) {
-      window.history.pushState({ apnaParivarGuard: true }, '');
-    }
-
-    const onPopState = () => {
-      if (allowingExitRef.current) return;
-      const snap = backGuardRef.current;
-
-      if (snap.showExitConfirm) {
-        setShowExitConfirm(false);
-      } else if (snap.pendingPinPersonId) {
-        setPendingPinPersonId(null);
-      } else if (snap.hasModal) {
-        setActiveModal({ type: 'none' });
-      } else if (snap.mobileMenuOpen) {
-        setMobileMenuOpen(false);
-      } else if (snap.settingsOpen) {
-        setSettingsOpen(false);
-        setConfirmResetInMenu(false);
-      } else if (snap.showGuide) {
-        setShowGuide(false);
-      } else if (snap.mobileSheetMode === 'full') {
-        setMobileSheetMode('peek');
-      } else if (snap.mobileSheetMode === 'peek') {
-        setMobileSheetMode(null);
-      } else if (snap.selectedId) {
-        focusPerson(null);
-      } else {
-        setShowExitConfirm(true);
-      }
-
-      window.history.pushState({ apnaParivarGuard: true }, '');
-    };
-
-    window.addEventListener('popstate', onPopState);
-    return () => {
-      window.removeEventListener('popstate', onPopState);
-      if (signInHintTimerRef.current) window.clearTimeout(signInHintTimerRef.current);
-    };
-  }, [focusPerson]);
-
-  const openPrintPreview = useCallback(
-    (scope: 'full' | 'direct') => {
-      setActiveModal({ type: 'printPreview', scope });
-    },
-    []
-  );
-
-  // Save unfinished form drafts safely on this device
-  const handleSaveDraft = useCallback(
-    (
-      modalType: SavedFormDraft['modalType'],
-      personId: string | undefined,
-      values: Record<string, unknown>
-    ) => {
-      saveFormDraft({
-        modalType,
-        personId,
-        values,
-        savedAt: new Date().toISOString(),
-      });
-    },
-    []
-  );
-
-  const handleResumeDraft = () => {
-    if (pendingResumeDraft) {
-      const d = pendingResumeDraft;
-      setPendingResumeDraft(null);
-      ensureEditModeThen(() => {
-        if (d.modalType === 'createMember') {
-          setActiveModal({ type: 'createMember', draft: d.values });
-        } else if (d.personId && dataRef.current.people[d.personId]) {
-          focusPerson(d.personId);
-          setActiveModal({ type: d.modalType, personId: d.personId, draft: d.values } as ActiveModal);
-        } else {
-          clearFormDraft();
-        }
-      });
-      return;
-    }
-    if (pendingResumePersonId && data.people[pendingResumePersonId]) {
-      const id = pendingResumePersonId;
-      setPendingResumePersonId(null);
-      focusPerson(id);
-    }
-  };
-
-  // Mutations
-  const handleRenameTreeTitle = (nextTitle: string) => {
-    const clean = composeTreeTitle(sanitizeText(nextTitle, 60));
-    if (clean === dataRef.current.treeTitle) return;
-    commitChange((draft) => {
-      draft.treeTitle = clean;
-    });
-  };
-
-  const handleQuickUpdatePhoto = (personId: string, dataUrl: string) => {
-    ensureEditModeThen(() => {
-      commitChange((draft) => {
-        const p = draft.people[personId];
-        if (!p) return;
-        p.photoUrl = dataUrl;
-      });
-      showNotice('Photo updated');
-    });
-  };
-
-  const handleQuickUpdateCover = (personId: string, dataUrl: string) => {
-    ensureEditModeThen(() => {
-      commitChange((draft) => {
-        const p = draft.people[personId];
-        if (!p) return;
-        p.coverUrl = dataUrl;
-      });
-      showNotice('Cover photo updated');
-    });
-  };
-
-  const handleQuickRename = (personId: string, nextName: string) => {
-    ensureEditModeThen(() => {
-      commitChange((draft) => {
-        const p = draft.people[personId];
-        if (!p) return;
-        p.name = nextName;
-      });
-      showNotice('Name updated');
-    });
-  };
-
-  const handleCreateMember = (payload: MemberFormPayload) => {
-    const newId = generateId('p');
-    commitChange((draft) => {
-      draft.people[newId] = {
-        id: newId,
-        ...payload,
-        nameHi: '',
-        album: [],
-        parentUnionId: null,
-        birthOrder: Object.keys(draft.people).length,
-      };
-    });
-    setActiveModal({ type: 'none' });
-    window.setTimeout(() => focusPerson(newId), 80);
-  };
-
-  const handleEditMember = (personId: string, payload: MemberFormPayload) => {
-    commitChange((draft) => {
-      const existing = draft.people[personId];
-      if (!existing) return;
-      draft.people[personId] = {
-        ...existing,
-        ...payload,
-      };
-    });
-    setActiveModal({ type: 'none' });
-  };
-
-  const handleAddParents = (
-    childId: string,
-    payload: { fatherName: string; fatherLate: boolean; motherName: string; motherLate: boolean }
-  ) => {
-    commitChange((draft) => {
-      const child = draft.people[childId];
-      if (!child || child.parentUnionId) return;
-      const partnerIds: string[] = [];
-      if (payload.fatherName) {
-        const fid = generateId('p');
-        draft.people[fid] = {
-          id: fid,
-          title: 'Mr.',
-          name: payload.fatherName,
-          nameHi: '',
-          nickname: '',
-          gender: 'male',
-          isLate: payload.fatherLate,
-          maritalStatus: payload.motherName ? 'married' : 'widowed',
-          album: [],
-          parentUnionId: null,
-          birthOrder: 0,
-        };
-        partnerIds.push(fid);
-      }
-      if (payload.motherName) {
-        const mid = generateId('p');
-        draft.people[mid] = {
-          id: mid,
-          title: 'Mrs.',
-          name: payload.motherName,
-          nameHi: '',
-          nickname: '',
-          gender: 'female',
-          isLate: payload.motherLate,
-          maritalStatus: payload.fatherName ? 'married' : 'widowed',
-          album: [],
-          parentUnionId: null,
-          birthOrder: 0,
-        };
-        partnerIds.push(mid);
-      }
-      const unionId = generateId('u');
-      draft.unions[unionId] = {
-        id: unionId,
-        partnerIds,
-        order: 1,
-        status: payload.fatherLate || payload.motherLate ? 'widowed' : 'active',
-        childrenIds: [childId],
-      };
-      child.parentUnionId = unionId;
-    });
-    setActiveModal({ type: 'none' });
-    setFocusRequest({ personId: null, nonce: Date.now() });
-    showNotice('Parents added');
-  };
-
-  const handleAddSpouse = (
-    targetId: string,
-    payload: {
-      title: TitlePrefix;
-      name: string;
-      nickname: string;
-      gender: Gender;
-      isLate: boolean;
-      deathYear: string;
-      prevUnionStatus?: UnionStatus;
-    }
-  ) => {
-    commitChange((draft) => {
-      const target = draft.people[targetId];
-      if (!target) return;
-      const existingUnions = getUnionsForPerson(draft, targetId);
-      if (existingUnions.length >= 2) return;
-
-      const spouseId = generateId('p');
-      const unionId = generateId('u');
-      const nextOrder: 1 | 2 = existingUnions.length === 0 ? 1 : 2;
-
-      if (existingUnions.length === 1 && payload.prevUnionStatus) {
-        draft.unions[existingUnions[0].id].status = payload.prevUnionStatus;
-      }
-
-      draft.people[spouseId] = {
-        id: spouseId,
-        title: payload.title,
-        name: payload.name,
-        nameHi: '',
-        nickname: payload.nickname,
-        gender: payload.gender,
-        isLate: payload.isLate,
-        deathYear: payload.deathYear,
-        maritalStatus: payload.prevUnionStatus === 'widowed' ? 'widowed' : 'married',
-        album: [],
-        parentUnionId: null,
-        birthOrder: 0,
-      };
-
-      draft.unions[unionId] = {
-        id: unionId,
-        partnerIds: [targetId, spouseId],
-        order: nextOrder,
-        status: payload.isLate ? 'widowed' : 'active',
-        childrenIds: [],
-      };
-
-      draft.people[targetId].maritalStatus = nextOrder === 2 ? 'married_twice' : 'married';
-    });
-    setActiveModal({ type: 'none' });
-    showNotice('Spouse added');
-  };
-
-  const handleAddChildren = (parentPersonId: string, targetUnionId: string | null, children: ChildDraft[]) => {
-    let resolvedUnionId = targetUnionId;
-    commitChange((draft) => {
-      let unionId = targetUnionId;
-      if (!unionId || !draft.unions[unionId]) {
-        unionId = generateId('u');
-        draft.unions[unionId] = {
-          id: unionId,
-          partnerIds: [parentPersonId],
-          order: 1,
-          status: 'active',
-          childrenIds: [],
-        };
-      }
-      resolvedUnionId = unionId;
-      const union = draft.unions[unionId];
-      const baseIndex = union.childrenIds.length;
-
-      children.forEach((child, idx) => {
-        const cid = generateId('p');
-        const fullName = [child.firstName, child.lastName].filter(Boolean).join(' ');
-        draft.people[cid] = {
-          id: cid,
-          title: child.title,
-          name: fullName,
-          nameHi: '',
-          nickname: child.nickname,
-          gender: child.gender,
-          isLate: false,
-          maritalStatus: 'unmarried',
-          album: [],
-          parentUnionId: unionId,
-          birthOrder: baseIndex + idx,
-        };
-        union.childrenIds.push(cid);
-      });
-    });
-    if (resolvedUnionId) {
-      const idToExpand = resolvedUnionId;
-      setCollapsedUnionIds((prev) => {
-        if (!prev.has(idToExpand)) return prev;
-        const next = new Set(prev);
-        next.delete(idToExpand);
-        return next;
-      });
-    }
-    setActiveModal({ type: 'none' });
-    showNotice(`Added ${children.length} ${children.length === 1 ? 'child' : 'children'}`);
-  };
-
-  const handleDuplicateSibling = (personId: string) => {
-    const source = dataRef.current.people[personId];
-    if (!source) return;
-    const newId = generateId('p');
-    const nameParts = source.name.trim().split(/\s+/);
-    const copiedName = nameParts.length >= 2 ? nameParts[nameParts.length - 1] : `Copy of ${source.name}`;
-
-    commitChange((draft) => {
-      const src = draft.people[personId];
-      if (!src) return;
-      draft.people[newId] = {
-        id: newId,
-        title: src.title,
-        name: copiedName,
-        nameHi: '',
-        nickname: '',
-        gender: src.gender,
-        isLate: false,
-        birthDate: '',
-        deathYear: '',
-        maritalStatus: 'unmarried',
-        hometown: src.hometown || '',
-        notes: '',
-        photoUrl: undefined,
-        album: [],
-        parentUnionId: src.parentUnionId,
-        birthOrder: src.birthOrder + 1,
-      };
-      if (src.parentUnionId && draft.unions[src.parentUnionId]) {
-        const union = draft.unions[src.parentUnionId];
-        const idx = union.childrenIds.indexOf(personId);
-        if (idx >= 0) union.childrenIds.splice(idx + 1, 0, newId);
-        else union.childrenIds.push(newId);
-        union.childrenIds.forEach((cid, i) => {
-          if (draft.people[cid]) draft.people[cid].birthOrder = i;
-        });
-      }
-    });
-
-    if (source.parentUnionId) {
-      const unionToExpand = source.parentUnionId;
-      setCollapsedUnionIds((prev) => {
-        if (!prev.has(unionToExpand)) return prev;
-        const next = new Set(prev);
-        next.delete(unionToExpand);
-        return next;
-      });
-    }
-
-    setSelectedId(newId);
-    setActiveModal({ type: 'editMember', personId: newId });
-    showNotice('Copied — just type their first name');
-  };
-
-  const handleDeletePerson = (personId: string) => {
-    const removedName = dataRef.current.people[personId]
-      ? formatFullName(dataRef.current.people[personId])
-      : 'Person';
-    commitChange((draft) => {
-      const target = draft.people[personId];
-      if (!target) return;
-      if (target.parentUnionId && draft.unions[target.parentUnionId]) {
-        draft.unions[target.parentUnionId].childrenIds = draft.unions[
-          target.parentUnionId
-        ].childrenIds.filter((id) => id !== personId);
-      }
-      for (const u of Object.values(draft.unions)) {
-        if (u.partnerIds.includes(personId)) {
-          u.partnerIds = u.partnerIds.filter((id) => id !== personId);
-          if (u.partnerIds.length === 0 && u.childrenIds.length === 0) {
-            delete draft.unions[u.id];
+        if (pendingSettings) {
+          await saveUserProfileToCloud(user, pendingSettings);
+          if (pendingSettingsSyncRef.current === pendingSettings) {
+            pendingSettingsSyncRef.current = null;
           }
         }
+        if (pendingTxs.length > 0) {
+          await batchUploadExpensesToCloud(uid, pendingTxs);
+          pendingTxs.forEach((tx) => pendingCloudUpsertsRef.current.delete(tx.id));
+        }
+        for (const id of pendingDelTxs) {
+          await deleteExpenseInCloud(uid, id);
+          pendingCloudDeletesRef.current.delete(id);
+        }
+        if (pendingRems.length > 0) {
+          await batchUploadRemindersToCloud(uid, pendingRems);
+          pendingRems.forEach((r) => pendingCloudRemUpsertsRef.current.delete(r.id));
+        }
+        for (const id of pendingDelRems) {
+          await deleteReminderInCloud(uid, id);
+          pendingCloudRemDeletesRef.current.delete(id);
+        }
+        setSyncStatus('synced');
+      } catch {
+        setSyncStatus('offline');
       }
-      delete draft.people[personId];
-    });
-    focusPerson(null);
-    setRemovedToast(removedName);
-    if (removedTimerRef.current) window.clearTimeout(removedTimerRef.current);
-    removedTimerRef.current = window.setTimeout(() => setRemovedToast(null), 6500);
-  };
+    })();
+  }, [authReady, isOnline, pendingCloudMerge, user]);
 
-  const handleAddAlbumPhoto = (personId: string, dataUrl: string, caption: string, year: string) => {
-    commitChange((draft) => {
-      const p = draft.people[personId];
-      if (!p) return;
-      p.album.push({ id: generateId('ph'), dataUrl, caption, year });
-    });
-  };
+  // Simultaneous real-time mobile <-> laptop expense & reminder sync (protects in-flight local writes!)
+  useEffect(() => {
+    if (!authReady || !user || pendingCloudMerge) return;
+    if (!isOnline) {
+      setSyncStatus('offline');
+      return;
+    }
+    const uid = user.uid;
+    const unsubExpenses = subscribeToCloudExpenses(
+      uid,
+      (cloudTxs, meta) => {
+        setSyncStatus(meta.fromCache && !navigator.onLine ? 'offline' : 'synced');
+        // Never wipe local entries from an empty offline cache
+        if (cloudTxs.length === 0 && meta.fromCache) return;
 
-  const handleRemoveAlbumPhoto = (personId: string, photoId: string) => {
-    commitChange((draft) => {
-      const p = draft.people[personId];
-      if (!p) return;
-      p.album = p.album.filter((item) => item.id !== photoId);
-    });
-  };
+        // Reconcile cloud snapshot while preserving any pending/unsynced local writes and honoring pending deletes
+        const pendingUpserts = pendingCloudUpsertsRef.current;
+        const pendingDeletes = pendingCloudDeletesRef.current;
+        const mergedMap = new Map<string, Transaction>();
+        for (const tx of cloudTxs) {
+          if (!pendingDeletes.has(tx.id)) {
+            mergedMap.set(tx.id, tx);
+          }
+        }
+        for (const [id, localTx] of pendingUpserts.entries()) {
+          if (!pendingDeletes.has(id)) {
+            mergedMap.set(id, localTx);
+          }
+        }
+        const reconciled = Array.from(mergedMap.values()).sort(
+          (a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt
+        );
 
-  const handleSubmitSuggestion = (personId: string, author: string, message: string) => {
-    const p = data.people[personId];
-    if (!p) return;
-    const item: Suggestion = {
-      id: generateId('sug'),
-      personId,
-      personName: formatFullName(p),
-      author,
-      message,
-      createdAt: new Date().toISOString(),
-      status: 'open',
+        setState((prev) => {
+          const sameLen = prev.transactions.length === reconciled.length && !prev.isDemo;
+          if (sameLen) {
+            const sig = (list: Transaction[]) =>
+              list
+                .map(
+                  (t) =>
+                    `${t.id}:${t.amount}:${t.note}:${t.category}:${t.date}:${t.paymentMode ?? ''}`
+                )
+                .sort()
+                .join('|');
+            if (sig(prev.transactions) === sig(reconciled)) return prev;
+          }
+          return {
+            ...prev,
+            transactions: reconciled,
+            isDemo: false,
+          };
+        });
+      },
+      () => {
+        setSyncStatus('offline');
+      }
+    );
+    const unsubReminders = subscribeToCloudReminders(
+      uid,
+      (cloudRems, meta) => {
+        if (cloudRems.length === 0 && meta.fromCache) return;
+        const pendingUpserts = pendingCloudRemUpsertsRef.current;
+        const pendingDeletes = pendingCloudRemDeletesRef.current;
+        const mergedMap = new Map<string, Reminder>();
+        for (const r of cloudRems) {
+          if (!pendingDeletes.has(r.id)) {
+            mergedMap.set(r.id, r);
+          }
+        }
+        for (const [id, localRem] of pendingUpserts.entries()) {
+          if (!pendingDeletes.has(id)) {
+            mergedMap.set(id, localRem);
+          }
+        }
+        const reconciled = Array.from(mergedMap.values()).sort(
+          (a, b) => a.dueDate.localeCompare(b.dueDate) || a.createdAt - b.createdAt
+        );
+        setState((prev) => {
+          const cur = prev.reminders ?? [];
+          const sig = (list: Reminder[]) =>
+            list
+              .map(
+                (r) =>
+                  `${r.id}:${r.note}:${r.amount}:${r.category}:${r.dueDate}:${r.repeat}:${r.paused ? 1 : 0}:${r.lastHandledDate ?? ''}`
+              )
+              .sort()
+              .join('|');
+          if (sig(cur) === sig(reconciled)) return prev;
+          return { ...prev, reminders: reconciled };
+        });
+      },
+      () => {
+        // Quietly keep local reminders if rules/network unavailable
+      }
+    );
+    return () => {
+      unsubExpenses();
+      unsubReminders();
     };
-    setSuggestions((prev) => [item, ...prev]);
-  };
+  }, [authReady, isOnline, pendingCloudMerge, user]);
 
-  const handleApproveSuggestion = (id: string) => {
-    const found = suggestions.find((s) => s.id === id);
-    if (!found) return;
-    commitChange((draft) => {
-      const p = draft.people[found.personId];
-      if (p) {
-        const line = `${found.message} (noted by ${found.author})`;
-        p.notes = p.notes ? `${p.notes}\n${line}` : line;
+  const currencySpec = getCurrencySpec(state.settings.currency);
+
+  const showHint = useCallback((msg: string, ms = 3200) => {
+    if (hintTimerRef.current !== null) {
+      window.clearTimeout(hintTimerRef.current);
+    }
+    setStatusHint(msg);
+    if (ms > 0) {
+      hintTimerRef.current = window.setTimeout(() => {
+        hintTimerRef.current = null;
+        setStatusHint(null);
+      }, ms);
+    }
+  }, []);
+
+  const flashSuccess = useCallback(
+    (msg: string, isIncome = false) => {
+      setOverrideOrbState('success');
+      playSaveSuccessChime(isIncome);
+      triggerHaptic([12, 26, 12]);
+      showHint(msg, 3000);
+      if (successTimerRef.current !== null) {
+        window.clearTimeout(successTimerRef.current);
       }
+      successTimerRef.current = window.setTimeout(() => {
+        setOverrideOrbState('idle');
+      }, 950);
+    },
+    [showHint]
+  );
+
+  const highlightNewEntry = useCallback((id: string) => {
+    setActiveFilter('All');
+    setSelectedPills([]);
+    setSearchQuery('');
+    setSelectedMonth(getMonthPrefix());
+    setVisibleLimit(PAGE_SIZE);
+    setHighlightedId(id);
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+    }
+    highlightTimerRef.current = window.setTimeout(() => {
+      highlightTimerRef.current = null;
+      setHighlightedId(null);
+    }, HIGHLIGHT_DURATION_MS);
+
+    if (scrollTimerRef.current !== null) {
+      window.clearTimeout(scrollTimerRef.current);
+    }
+    scrollTimerRef.current = window.setTimeout(() => {
+      scrollTimerRef.current = null;
+      const node = rowNodesRef.current[id];
+      if (node) {
+        node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    }, 120);
+  }, []);
+
+  // Reset pagination back to 12 whenever filter, selected pills, search, or month changes
+  useEffect(() => {
+    setVisibleLimit(PAGE_SIZE);
+  }, [activeFilter, searchQuery, selectedMonth, selectedPills]);
+
+  // Smoothly scroll pill bar back to start when returning to "All" so "All" is never stuck half-clipped
+  useEffect(() => {
+    if (activeFilter === 'All' && selectedPills.length === 0 && !searchQuery.trim()) {
+      filterStripRef.current?.scrollTo({ left: 0, behavior: 'smooth' });
+    }
+  }, [activeFilter, searchQuery, selectedPills.length]);
+
+  const queueDeletedEntries = useCallback((entries: Transaction[]) => {
+    if (entries.length === 0) return;
+    setDeletedStack((prev) => {
+      const existingIds = new Set(prev.map((t) => t.id));
+      const fresh = entries.filter((t) => !existingIds.has(t.id));
+      return [...prev, ...fresh];
     });
-    setSuggestions((prev) => prev.map((s) => (s.id === id ? { ...s, status: 'approved' } : s)));
-  };
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current);
+    }
+    undoTimerRef.current = window.setTimeout(() => {
+      undoTimerRef.current = null;
+      setDeletedStack([]);
+    }, UNDO_WINDOW_MS);
+  }, []);
 
-  const handleDismissSuggestion = (id: string) => {
-    setSuggestions((prev) => prev.map((s) => (s.id === id ? { ...s, status: 'dismissed' } : s)));
-  };
+  const handleUndoDelete = useCallback(() => {
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    const toRestore = deletedStack;
+    if (toRestore.length === 0) return;
+    setDeletedStack([]);
+    setState((cur) => {
+      const existingIds = new Set(cur.transactions.map((t) => t.id));
+      const restored = toRestore.filter((t) => !existingIds.has(t.id));
+      return {
+        ...cur,
+        transactions: [...restored, ...cur.transactions],
+      };
+    });
+    // Re-upload restored entries to Google Cloud so live sync never deletes them again
+    toRestore.forEach((tx) => {
+      pendingCloudDeletesRef.current.delete(tx.id);
+      pendingCloudUpsertsRef.current.set(tx.id, tx);
+    });
+    if (userRef.current) {
+      const uid = userRef.current.uid;
+      setSyncStatus('syncing');
+      void batchUploadExpensesToCloud(uid, toRestore)
+        .then(() => {
+          toRestore.forEach((tx) => pendingCloudUpsertsRef.current.delete(tx.id));
+          setSyncStatus('synced');
+        })
+        .catch(() => setSyncStatus('offline'));
+    }
+    showHint(
+      toRestore.length === 1
+        ? `Restored ${toRestore[0].note}.`
+        : `Restored ${toRestore.length} entries.`,
+      2400
+    );
+  }, [deletedStack, showHint]);
 
-  const handleImportTree = async (file: File) => {
-    try {
-      const text = await file.text();
-      const parsed: unknown = JSON.parse(text);
-      if (!isValidTreeData(parsed)) {
-        setSaveError('This file does not look like a saved copy from this app.');
+  const commitNewTransaction = useCallback(
+    (payload: Omit<Transaction, 'id' | 'createdAt'>) => {
+      const tx = createTransaction(payload);
+      pendingCloudDeletesRef.current.delete(tx.id);
+      pendingCloudUpsertsRef.current.set(tx.id, tx);
+      setState((prev) => ({
+        ...prev,
+        isDemo: false,
+        transactions: prev.isDemo ? [tx] : [tx, ...prev.transactions],
+      }));
+      if (userRef.current) {
+        setSyncStatus('syncing');
+        void upsertExpenseInCloud(userRef.current.uid, tx)
+          .then(() => {
+            pendingCloudUpsertsRef.current.delete(tx.id);
+            setSyncStatus('synced');
+          })
+          .catch(() => {
+            setSyncStatus('offline');
+            showHint('Saved on device — will sync to Google when online.', 3200);
+          });
+      }
+      highlightNewEntry(tx.id);
+      const formattedAmt = formatMoney(tx.amount, stateRef.current.settings.currency, {
+        compact: true,
+      });
+      const isBackdated = tx.date !== toLocalDateISO();
+      flashSuccess(
+        isBackdated
+          ? `Saved ${tx.note} · ${formattedAmt} (${formatReadableDate(tx.date)})`
+          : `Saved ${tx.note} · ${formattedAmt}`,
+        tx.type === 'income'
+      );
+      if (stateRef.current.settings.voiceRepliesEnabled ?? true) {
+        speakText(
+          `Saved ${tx.note}, ${formattedAmt}.`,
+          stateRef.current.settings.language ?? 'en',
+          stateRef.current.settings.currency
+        );
+      }
+    },
+    [flashSuccess, highlightNewEntry, showHint]
+  );
+
+  const isRecentDuplicate = useCallback((payload: Omit<Transaction, 'id' | 'createdAt'>): boolean => {
+    if (stateRef.current.isDemo) return false;
+    const now = Date.now();
+    const normNote = payload.note.trim().toLowerCase();
+    return stateRef.current.transactions.some(
+      (tx) =>
+        now - tx.createdAt <= 15_000 &&
+        tx.type === payload.type &&
+        tx.amount === payload.amount &&
+        tx.note.trim().toLowerCase() === normNote
+    );
+  }, []);
+
+  const saveOrGuardDuplicate = useCallback(
+    (payload: Omit<Transaction, 'id' | 'createdAt'>) => {
+      if (isRecentDuplicate(payload)) {
+        setDuplicateCandidate(payload);
         return;
       }
-      setPast((h) => [...h.slice(-24), data]);
-      setFuture([]);
-      setData(parsed);
-      setTreeResetKey((k) => k + 1);
-      setRecenterNonce((n) => n + 1);
-      focusPerson(null);
-      setSaveError(null);
-      showNotice('Saved copy restored');
-    } catch {
-      setSaveError('Could not open that file. Only use a backup file downloaded from this app.');
-    }
-  };
+      commitNewTransaction(payload);
+    },
+    [commitNewTransaction, isRecentDuplicate]
+  );
 
-  const handleImportSpreadsheetTree = (nextTree: FamilyTreeData) => {
-    setPast((h) => [...h.slice(-24), data]);
-    setFuture([]);
-    setData(nextTree);
-    // Big family imported: remind once to keep a backup (the tree lives only in this browser)
-    if (Object.keys(nextTree.people).length >= BIG_FAMILY_SIZE) setShowBackupReminder(true);
-    setCollapsedUnionIds(new Set());
-    setTreeResetKey((k) => k + 1);
-    setRecenterNonce((n) => n + 1);
-    focusPerson(null);
-    setSaveError(null);
-    if (roleMode !== 'master') {
-      setRoleMode('master');
-    }
-    showNotice('Spreadsheet imported — Undo anytime');
-  };
+  const processTranscript = useCallback(
+    (rawText: string) => {
+      const cleaned = rawText.trim();
+      if (!cleaned) return;
 
-  const handleCreateStarterTree = (nextTree: FamilyTreeData) => {
-    setPast((h) => [...h.slice(-24), data]);
-    setFuture([]);
-    setData(nextTree);
-    setCollapsedUnionIds(new Set());
-    setTreeResetKey((k) => k + 1);
-    focusPerson(null);
-    setSaveError(null);
-    setRoleMode('master');
-    setRecenterNonce((n) => n + 1);
-    setActiveModal({ type: 'none' });
-    showNotice('Starter tree created — tap + to add more!');
-  };
+      // If voice was triggered from inside the Search bar, just fill Search & exit
+      if (searchVoiceRef.current) {
+        setSearchVoiceActive(false);
+        setActiveFilter('All');
+        setSelectedPills([]);
+        setSearchQuery(cleaned);
+        return;
+      }
 
-  const handleMakeOwnCopy = () => {
-    exportTreeJson({
-      ...cloneTree(data),
-      treeTitle: `${data.treeTitle} Copy`,
-    });
-    showNotice('Editable backup copy downloaded');
-  };
+      setOverrideOrbState('processing');
+      if (processTimerRef.current !== null) {
+        window.clearTimeout(processTimerRef.current);
+      }
 
-  const handleQuickAddFromSearch = (payload: {
-    name: string;
-    title: TitlePrefix;
-    gender: Gender;
-    nickname: string;
-    connection: QuickConnectionMode;
-    targetId: string;
-  }) => {
-    const newId = generateId('p');
-    commitChange((draft) => {
-      draft.people[newId] = {
-        id: newId,
-        title: payload.title,
-        name: payload.name,
-        nameHi: '',
-        nickname: payload.nickname,
-        gender: payload.gender,
-        isLate: false,
-        maritalStatus: payload.connection === 'spouseOf' ? 'married' : 'unmarried',
-        album: [],
-        parentUnionId: null,
-        birthOrder: Object.keys(draft.people).length,
-      };
+      processTimerRef.current = window.setTimeout(() => {
+        processTimerRef.current = null;
+        // Detect future date / monthly recurring voice input before saving as today's expense
+        const futureCue = detectFutureOrRecurringCue(cleaned);
+        if (futureCue) {
+          const parsedForReminder = parseVoiceInput(
+            futureCue.cleanedText,
+            stateRef.current.settings.currency,
+            stateRef.current.transactions
+          );
+          if (
+            parsedForReminder.kind === 'transaction' &&
+            parsedForReminder.data.amount > 0
+          ) {
+            const newRem: Reminder = {
+              id: makeReminderId(),
+              note: (parsedForReminder.data.note || parsedForReminder.data.category).slice(0, 60),
+              amount: Math.abs(parsedForReminder.data.amount),
+              category:
+                parsedForReminder.data.category === 'Income'
+                  ? 'Other'
+                  : parsedForReminder.data.category,
+              dueDate: futureCue.dueDate,
+              anchorDay: futureCue.anchorDay,
+              repeat: futureCue.repeat,
+              paused: false,
+              createdAt: Date.now(),
+            };
+            pendingCloudRemDeletesRef.current.delete(newRem.id);
+            pendingCloudRemUpsertsRef.current.set(newRem.id, newRem);
+            setState((prev) => ({
+              ...prev,
+              reminders: [...(prev.reminders ?? []), newRem].sort(
+                (a, b) => a.dueDate.localeCompare(b.dueDate) || a.createdAt - b.createdAt
+              ),
+            }));
+            if (userRef.current) {
+              void upsertReminderInCloud(userRef.current.uid, newRem)
+                .then(() => pendingCloudRemUpsertsRef.current.delete(newRem.id))
+                .catch(() => setSyncStatus('offline'));
+            }
+            const label = formatReminderDateLabel(newRem.dueDate);
+            const msg = `Reminder set: ${newRem.note} (${newRem.repeat === 'monthly' ? 'Monthly · ' : ''}${label})`;
+            flashSuccess(msg, false);
+            if (stateRef.current.settings.voiceRepliesEnabled ?? true) {
+              speakText(
+                `Reminder set for ${newRem.note}, ${label}.`,
+                stateRef.current.settings.language,
+                stateRef.current.settings.currency
+              );
+            }
+            return;
+          }
+        }
+        const result = parseVoiceInput(
+          cleaned,
+          stateRef.current.settings.currency,
+          stateRef.current.transactions
+        );
 
-      if (payload.connection === 'childOfUnion' && payload.targetId && draft.unions[payload.targetId]) {
-        const union = draft.unions[payload.targetId];
-        union.childrenIds.push(newId);
-        draft.people[newId].parentUnionId = union.id;
-        draft.people[newId].birthOrder = union.childrenIds.length - 1;
-      } else if (payload.connection === 'spouseOf' && payload.targetId && draft.people[payload.targetId]) {
-        const uid = generateId('u');
-        const existingUnions = getUnionsForPerson(draft, payload.targetId);
-        draft.unions[uid] = {
-          id: uid,
-          partnerIds: [payload.targetId, newId],
-          order: existingUnions.length >= 1 ? 2 : 1,
-          status: 'active',
-          childrenIds: [],
-        };
-        draft.people[payload.targetId].maritalStatus = existingUnions.length >= 1 ? 'married_twice' : 'married';
-      } else if (payload.connection === 'parentOf' && payload.targetId && draft.people[payload.targetId]) {
-        const child = draft.people[payload.targetId];
-        if (!child.parentUnionId) {
-          const uid = generateId('u');
-          draft.unions[uid] = {
-            id: uid,
-            partnerIds: [newId],
-            order: 1,
-            status: 'active',
-            childrenIds: [child.id],
-          };
-          child.parentUnionId = uid;
+        if (result.kind === 'command_delete_last') {
+          const sorted = [...stateRef.current.transactions].sort(
+            (a, b) => b.createdAt - a.createdAt
+          );
+          if (sorted.length === 0) {
+            setOverrideOrbState('idle');
+            showHint('No recent entry to delete.', 2600);
+            return;
+          }
+          const target = sorted[0];
+          pendingCloudUpsertsRef.current.delete(target.id);
+          pendingCloudDeletesRef.current.add(target.id);
+          setState((prev) => ({
+            ...prev,
+            transactions: prev.transactions.filter((t) => t.id !== target.id),
+          }));
+          if (userRef.current) {
+            void deleteExpenseInCloud(userRef.current.uid, target.id)
+              .then(() => pendingCloudDeletesRef.current.delete(target.id))
+              .catch(() => setSyncStatus('offline'));
+          }
+          queueDeletedEntries([target]);
+          playUndoChime();
+          triggerHaptic(12);
+          setOverrideOrbState('idle');
+          return;
+        }
+
+        if (result.kind === 'command_update_amount') {
+          const sorted = [...stateRef.current.transactions].sort(
+            (a, b) => b.createdAt - a.createdAt
+          );
+          if (sorted.length === 0) {
+            setOverrideOrbState('idle');
+            showHint('No recent entry to update.', 2600);
+            return;
+          }
+          const target = sorted[0];
+          const updated = { ...target, amount: result.amount };
+          pendingCloudDeletesRef.current.delete(target.id);
+          pendingCloudUpsertsRef.current.set(target.id, updated);
+          setState((prev) => ({
+            ...prev,
+            transactions: prev.transactions.map((t) => (t.id === target.id ? updated : t)),
+          }));
+          if (userRef.current) {
+            void upsertExpenseInCloud(userRef.current.uid, updated)
+              .then(() => pendingCloudUpsertsRef.current.delete(target.id))
+              .catch(() => setSyncStatus('offline'));
+          }
+          highlightNewEntry(target.id);
+          flashSuccess(
+            `Updated ${target.note} to ${formatMoney(result.amount, stateRef.current.settings.currency, { compact: true })}`,
+            false
+          );
+          return;
+        }
+
+        if (result.kind === 'transactions') {
+          setOverrideOrbState('idle');
+          setVoiceQueue(result.items);
+          setVoiceQueueIndex(0);
+          return;
+        }
+
+        if (result.kind === 'needs_quantity') {
+          setOverrideOrbState('idle');
+          setCustomQtyInput('');
+          setPendingQtyItem({
+            unitPrice: result.unitPrice,
+            note: result.note,
+            category: result.category,
+            paymentMode: result.paymentMode,
+            date: result.date,
+            rawText: result.rawText,
+          });
+          return;
+        }
+
+        if (result.kind === 'transaction') {
+          setOverrideOrbState('idle');
+          setVoiceQueue([result.data]);
+          setVoiceQueueIndex(0);
+          return;
+        }
+
+        // Check local zero-API in-app Q&A & calm wise voice replies!
+        const liveStats = computeDashboardStats(
+          stateRef.current.transactions,
+          stateRef.current.settings.monthlyBudget,
+          getMonthPrefix()
+        );
+        const qa = tryAnswerInAppQuestion(
+          cleaned,
+          {
+            spentToday: liveStats.spentToday,
+            spentThisMonth: liveStats.spentThisMonth,
+            monthlyBudget: stateRef.current.settings.monthlyBudget,
+            remainingBalance: liveStats.remainingBalance,
+            daysLeft: liveStats.daysLeft,
+            breakdown: liveStats.breakdown,
+          },
+          stateRef.current.transactions,
+          stateRef.current.settings.currency
+        );
+        setOverrideOrbState('idle');
+        if (qa) {
+          if (qa.shouldExpandSummary) {
+            setMobileSummaryExpanded(true);
+          }
+          showHint(qa.answer, 4800);
+          if (stateRef.current.settings.voiceRepliesEnabled ?? true) {
+            speakText(
+              qa.answer,
+              stateRef.current.settings.language ?? 'en',
+              stateRef.current.settings.currency
+            );
+          }
+          return;
+        }
+
+        showHint('Try saying “Tea 20” or “What is my monthly spend?”.', 3800);
+      }, 200);
+    },
+    [flashSuccess, highlightNewEntry, queueDeletedEntries, showHint]
+  );
+
+  const voice = useVoiceRecognition({
+    currencyCode: state.settings.currency,
+    language: lang,
+    onFinalTranscript: processTranscript,
+    onNoSpeech: () => {
+      setSearchVoiceActive(false);
+      setOverrideOrbState('idle');
+      showHint("Didn't hear anything — tap the mic or type below.", 3000);
+    },
+    onUnavailable: (reason, message) => {
+      setSearchVoiceActive(false);
+      setOverrideOrbState('idle');
+      showHint(message, 3600);
+      if (reason === 'permission' || reason === 'no-mic' || reason === 'unsupported') {
+        setMicHelpReason(reason);
+      } else {
+        window.setTimeout(() => {
+          if (!manualDraftRef.current) {
+            setManualDraft({});
+          }
+        }, 320);
+      }
+    },
+  });
+
+  const startVoiceRef = useRef<((fromHold?: boolean) => boolean) | null>(null);
+
+  const startVoice = useCallback(
+    (fromHold = false): boolean => {
+      setVoiceQueue([]);
+      setVoiceQueueIndex(0);
+      setManualDraft(null);
+      setSelectMode(false);
+      setSelectedIds([]);
+      holdModeRef.current = fromHold;
+      const started = voice.start(fromHold);
+      if (started) {
+        playListenStartChime();
+        triggerHaptic(8);
+      }
+      return started;
+    },
+    [voice]
+  );
+
+  useEffect(() => {
+    startVoiceRef.current = startVoice;
+  }, [startVoice]);
+
+  const orbState: VoiceOrbState = voice.isStarting
+    ? 'starting'
+    : voice.isListening
+      ? 'listening'
+      : overrideOrbState;
+
+  // Single-shot Auto-listen on open OR home-screen shortcut /?action=speak
+  useEffect(() => {
+    const shouldAutoListen = launchedFromShortcutRef.current || state.settings.autoListenOnOpen;
+    if (shouldAutoListen && !autoListenAttemptedRef.current) {
+      autoListenAttemptedRef.current = true;
+      if (launchedFromShortcutRef.current) {
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.delete('action');
+          window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+        } catch {
+          // Ignore history error
         }
       }
-    });
-    setActiveModal({ type: 'none' });
-    setSearchQuery('');
-    setSearchOpen(false);
-    window.setTimeout(() => focusPerson(newId), 100);
-    showNotice(`Added ${payload.name} — Undo anytime`);
-  };
+      const t = window.setTimeout(() => {
+        startVoiceRef.current?.(false);
+      }, 280);
+      return () => window.clearTimeout(t);
+    }
+  }, [state.settings.autoListenOnOpen]);
 
-  const handleShareApp = async () => {
-    const shareUrl = window.location.href;
+  // Show 3-step quick guide once ever for brand-new users
+  useEffect(() => {
+    if (guideCheckedRef.current) return;
+    guideCheckedRef.current = true;
+    if (
+      !stateRef.current.settings.hasSeenGuide &&
+      !launchedFromShortcutRef.current &&
+      !stateRef.current.settings.autoListenOnOpen
+    ) {
+      const t = window.setTimeout(() => setShowGuide(true), 240);
+      return () => window.clearTimeout(t);
+    }
+  }, []);
+
+  // Escape closes open overlays cleanly
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (showGuide) {
+        setShowGuide(false);
+        setState((prev) => ({ ...prev, settings: { ...prev.settings, hasSeenGuide: true } }));
+      } else if (pendingQtyItem) setPendingQtyItem(null);
+      else if (pendingRestore) setPendingRestore(null);
+      else if (duplicateCandidate) setDuplicateCandidate(null);
+      else if (showExportConfirm) setShowExportConfirm(false);
+      else if (pendingVoice) {
+        setVoiceQueue([]);
+        setVoiceQueueIndex(0);
+      } else if (manualDraft || editingReminder) {
+        const shouldReturn = returnToRemindersRef.current;
+        returnToRemindersRef.current = false;
+        setManualDraft(null);
+        setEditingReminder(null);
+        setForceReminderMode(false);
+        if (shouldReturn) setShowReminders(true);
+      } else if (micHelpReason) setMicHelpReason(null);
+      else if (showReminders) setShowReminders(false);
+      else if (showPrivacy) setShowPrivacy(false);
+      else if (showFeedback) setShowFeedback(false);
+      else if (showSettings) setShowSettings(false);
+      else if (showOnboarding) setShowOnboarding(false);
+      else if (selectMode) {
+        setSelectMode(false);
+        setSelectedIds([]);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [
+    duplicateCandidate,
+    editingReminder,
+    manualDraft,
+    micHelpReason,
+    pendingQtyItem,
+    pendingRestore,
+    pendingVoice,
+    selectMode,
+    showExportConfirm,
+    showFeedback,
+    showGuide,
+    showOnboarding,
+    showPrivacy,
+    showReminders,
+    showSettings,
+  ]);
+
+  // Cleanup timers on unmount
+  useEffect(() => {
+    return () => {
+      if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current);
+      if (successTimerRef.current !== null) window.clearTimeout(successTimerRef.current);
+      if (processTimerRef.current !== null) window.clearTimeout(processTimerRef.current);
+      if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
+      if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current);
+      if (busyTimerRef.current !== null) window.clearTimeout(busyTimerRef.current);
+      if (longPressTimerRef.current !== null) window.clearTimeout(longPressTimerRef.current);
+      if (scrollTimerRef.current !== null) window.clearTimeout(scrollTimerRef.current);
+      if (personalizeBannerTimerRef.current !== null) {
+        window.clearTimeout(personalizeBannerTimerRef.current);
+      }
+    };
+  }, []);
+
+  const runWithBusyOverlay = useCallback(
+    (action: 'restoring' | 'clearing', durationMs: number, work: () => void) => {
+      if (busyTimerRef.current !== null) {
+        window.clearTimeout(busyTimerRef.current);
+      }
+      setBusyAction(action);
+      work();
+      busyTimerRef.current = window.setTimeout(() => {
+        busyTimerRef.current = null;
+        setBusyAction(null);
+      }, durationMs);
+    },
+    []
+  );
+
+  const advanceVoiceQueue = useCallback(() => {
+    setVoiceQueue((prev) => {
+      if (voiceQueueIndex + 1 < prev.length) {
+        setVoiceQueueIndex((i) => i + 1);
+        return prev;
+      }
+      setVoiceQueueIndex(0);
+      return [];
+    });
+  }, [voiceQueueIndex]);
+
+  const handleConfirmVoiceEntry = useCallback(
+    (entry: ParsedTransaction) => {
+      advanceVoiceQueue();
+      saveOrGuardDuplicate({
+        amount: entry.amount,
+        type: entry.type,
+        category: entry.category,
+        paymentMode: entry.paymentMode,
+        note: entry.note,
+        date: entry.date,
+      });
+    },
+    [advanceVoiceQueue, saveOrGuardDuplicate]
+  );
+
+  const handleSaveManual = useCallback(
+    (payload: Omit<Transaction, 'id' | 'createdAt'>, existingId?: string) => {
+      setManualDraft(null);
+      if (existingId) {
+        const previous = stateRef.current.transactions.find((t) => t.id === existingId) ?? null;
+        const updatedTx = previous ? { ...previous, ...payload } : null;
+        setState((prev) => ({
+          ...prev,
+          transactions: prev.transactions.map((t) =>
+            t.id === existingId ? { ...t, ...payload } : t
+          ),
+        }));
+        if (updatedTx && userRef.current) {
+          pendingCloudUpsertsRef.current.set(updatedTx.id, updatedTx);
+          void upsertExpenseInCloud(userRef.current.uid, updatedTx)
+            .then(() => pendingCloudUpsertsRef.current.delete(updatedTx.id))
+            .catch(() => setSyncStatus('offline'));
+        }
+        if (previous) {
+          if (editUndoTimerRef.current !== null) window.clearTimeout(editUndoTimerRef.current);
+          setUndoEdit(previous);
+          editUndoTimerRef.current = window.setTimeout(() => {
+            setUndoEdit(null);
+          }, UNDO_WINDOW_MS);
+        }
+        highlightNewEntry(existingId);
+        flashSuccess('Entry updated', false);
+        return;
+      }
+      saveOrGuardDuplicate(payload);
+    },
+    [flashSuccess, highlightNewEntry, saveOrGuardDuplicate]
+  );
+
+  const handleDeleteEntry = useCallback(
+    (id: string) => {
+      const target = stateRef.current.transactions.find((t) => t.id === id) ?? null;
+      setManualDraft(null);
+      pendingCloudUpsertsRef.current.delete(id);
+      pendingCloudDeletesRef.current.add(id);
+      setState((prev) => ({
+        ...prev,
+        transactions: prev.transactions.filter((t) => t.id !== id),
+      }));
+      if (userRef.current) {
+        void deleteExpenseInCloud(userRef.current.uid, id)
+          .then(() => pendingCloudDeletesRef.current.delete(id))
+          .catch(() => setSyncStatus('offline'));
+      }
+      if (target) queueDeletedEntries([target]);
+      playUndoChime();
+      triggerHaptic(10);
+    },
+    [queueDeletedEntries]
+  );
+
+  const handleDeleteSelected = useCallback(() => {
+    if (selectedIds.length === 0) return;
+    const idSet = new Set(selectedIds);
+    const removed = stateRef.current.transactions.filter((t) => idSet.has(t.id));
+    removed.forEach((tx) => {
+      pendingCloudUpsertsRef.current.delete(tx.id);
+      pendingCloudDeletesRef.current.add(tx.id);
+    });
+    setState((prev) => ({
+      ...prev,
+      transactions: prev.transactions.filter((t) => !idSet.has(t.id)),
+    }));
+    if (userRef.current) {
+      const uid = userRef.current.uid;
+      removed.forEach((tx) => {
+        void deleteExpenseInCloud(uid, tx.id)
+          .then(() => pendingCloudDeletesRef.current.delete(tx.id))
+          .catch(() => setSyncStatus('offline'));
+      });
+    }
+    setSelectMode(false);
+    setSelectedIds([]);
+    queueDeletedEntries(removed);
+    playUndoChime();
+    triggerHaptic(12);
+  }, [queueDeletedEntries, selectedIds]);
+
+  const handleUpdateSettings = useCallback((patch: Partial<AppSettings>) => {
+    const nextSettings = { ...stateRef.current.settings, ...patch };
+    setState((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, ...patch },
+    }));
+    if (userRef.current) {
+      pendingSettingsSyncRef.current = nextSettings;
+      if (settingsSyncTimerRef.current !== null) {
+        window.clearTimeout(settingsSyncTimerRef.current);
+      }
+      const activeUser = userRef.current;
+      settingsSyncTimerRef.current = window.setTimeout(() => {
+        void saveUserProfileToCloud(activeUser, nextSettings)
+          .then(() => {
+            if (pendingSettingsSyncRef.current === nextSettings) {
+              pendingSettingsSyncRef.current = null;
+            }
+          })
+          .catch(() => setSyncStatus('offline'));
+      }, 800);
+    }
+  }, []);
+
+  const handleShare = useCallback(async () => {
+    const shareUrl = 'https://kharchatracker.pages.dev/';
     const shareData = {
-      title: 'ApnaParivar: Family Tree Maker',
-      text: 'Build, explore, and print your family tree easily with ApnaParivar (free & private)!',
+      title: 'Kharcha — Daily Expense Tracker',
+      text: 'Simple voice-first daily expense tracker that works privately on your phone.',
       url: shareUrl,
     };
-    if (typeof navigator !== 'undefined' && navigator.share) {
+    if (navigator.share) {
       try {
         await navigator.share(shareData);
         return;
       } catch (err) {
-        if ((err as Error)?.name === 'AbortError') return;
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        // Share failed or unsupported payload — fall back quietly to clipboard
       }
     }
     try {
-      await navigator.clipboard.writeText(shareUrl);
-      showNotice('Link copied — paste anywhere to share!');
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        showHint('Link copied — share with friends!', 2600);
+        return;
+      }
     } catch {
-      showNotice('Copy the link from your browser address bar to share');
+      // Fall through to gentle copy hint
+    }
+    showHint('Share this link: kharchatracker.pages.dev', 3200);
+  }, [showHint]);
+
+  const syncBackupToCloud = useCallback(
+    async (
+      mode: 'merge' | 'replace',
+      txs: Transaction[],
+      rems: Reminder[],
+      settingsToSave?: AppSettings
+    ) => {
+      const activeUser = userRef.current;
+      if (!activeUser) return;
+      txs.forEach((tx) => {
+        pendingCloudDeletesRef.current.delete(tx.id);
+        pendingCloudUpsertsRef.current.set(tx.id, tx);
+      });
+      rems.forEach((r) => {
+        pendingCloudRemDeletesRef.current.delete(r.id);
+        pendingCloudRemUpsertsRef.current.set(r.id, r);
+      });
+      setSyncStatus('syncing');
+      const total = txs.length + rems.length;
+      setCloudUploadText(`Syncing ${total} ${total === 1 ? 'item' : 'items'} to Google…`);
+      try {
+        if (settingsToSave) {
+          await saveUserProfileToCloud(activeUser, settingsToSave);
+        }
+        if (mode === 'replace') {
+          await replaceCloudBackupData(activeUser.uid, txs, rems, (done, all) => {
+            setCloudUploadText(`Syncing ${done}/${all} items to Google…`);
+          });
+        } else {
+          await batchUploadExpensesToCloud(activeUser.uid, txs, (done, all) => {
+            setCloudUploadText(`Syncing ${done}/${all} entries to Google…`);
+          });
+          if (rems.length > 0) {
+            await batchUploadRemindersToCloud(activeUser.uid, rems);
+          }
+        }
+        txs.forEach((tx) => pendingCloudUpsertsRef.current.delete(tx.id));
+        rems.forEach((r) => pendingCloudRemUpsertsRef.current.delete(r.id));
+        setCloudUploadText(null);
+        setSyncStatus('synced');
+        showHint(`Synced ${txs.length} entries to Google.`, 2600);
+      } catch {
+        setCloudUploadText(null);
+        setSyncStatus('offline');
+        showHint('Saved on device — cloud sync will retry when online.', 3400);
+      }
+    },
+    [showHint]
+  );
+
+  const handleRestoreFile = useCallback(
+    (raw: string) => {
+      const restored = parseBackupOrCSV(raw, stateRef.current.settings);
+      if (!restored) {
+        showHint("Couldn't read that file. Use a Kharcha Download (.csv) or backup.", 3600);
+        return;
+      }
+      setShowSettings(false);
+      // If a sign-in merge modal is open, merge backup directly into current flow cleanly
+      if (pendingCloudMerge) {
+        const target = pendingCloudMerge;
+        setPendingCloudMerge(null);
+        saveSafetySnapshot('Before backup import', stateRef.current);
+        setSafetySnapshots(loadSafetySnapshots());
+        const { merged } = mergeTransactions(target.cloudTransactions, restored.transactions);
+        const remMap = new Map<string, Reminder>();
+        target.cloudReminders.forEach((r) => remMap.set(r.id, r));
+        (restored.reminders ?? []).forEach((r) => remMap.set(r.id, r));
+        const mergedRems = Array.from(remMap.values());
+        const nextSettings = {
+          ...stateRef.current.settings,
+          ...(target.cloudSettings ?? {}),
+        };
+        setState({ transactions: merged, reminders: mergedRems, settings: nextSettings, isDemo: false });
+        void syncBackupToCloud('merge', merged, mergedRems, nextSettings);
+        showHint(`Imported & merged ${restored.transactions.length} entries.`, 2800);
+        return;
+      }
+      // If empty or only sample data, restore cleanly and upload to Google if signed in
+      if (stateRef.current.isDemo || stateRef.current.transactions.length === 0) {
+        saveSafetySnapshot('Before backup restore', stateRef.current);
+        setSafetySnapshots(loadSafetySnapshots());
+        runWithBusyOverlay('restoring', 650, () => {
+          setState(restored);
+        });
+        void syncBackupToCloud(
+          'merge',
+          restored.transactions,
+          restored.reminders ?? [],
+          restored.settings
+        );
+        showHint(`Restored ${restored.transactions.length} entries.`, 2800);
+        return;
+      }
+      setPendingRestore(restored);
+    },
+    [pendingCloudMerge, runWithBusyOverlay, showHint, syncBackupToCloud]
+  );
+
+  const stats = useMemo(
+    () => computeDashboardStats(state.transactions, state.settings.monthlyBudget, selectedMonth),
+    [selectedMonth, state.settings.monthlyBudget, state.transactions]
+  );
+
+  const spentLastMonth = useMemo(() => {
+    if (!stats.isCurrentMonth) return 0;
+    const prevPrefix = shiftMonthPrefix(currentMonth, -1);
+    return computeDashboardStats(state.transactions, 0, prevPrefix).spentThisMonth;
+  }, [currentMonth, state.transactions, stats.isCurrentMonth]);
+
+  const activeReminders = state.reminders ?? [];
+  const dueReminder = useMemo(() => getNextDueReminder(activeReminders), [activeReminders]);
+
+  const handleSaveReminder = useCallback(
+    (payload: Omit<Reminder, 'id' | 'createdAt'>, existingId?: string) => {
+      const now = Date.now();
+      const prevList = stateRef.current.reminders ?? [];
+      const prevItem = existingId ? prevList.find((r) => r.id === existingId) : undefined;
+      const saved: Reminder = existingId
+        ? { ...payload, id: existingId, createdAt: prevItem?.createdAt ?? now }
+        : { ...payload, id: makeReminderId(), createdAt: now };
+
+      pendingCloudRemDeletesRef.current.delete(saved.id);
+      pendingCloudRemUpsertsRef.current.set(saved.id, saved);
+      setState((prev) => {
+        const list = prev.reminders ?? [];
+        const nextList = existingId
+          ? list.map((r) => (r.id === existingId ? saved : r))
+          : [...list, saved];
+        return {
+          ...prev,
+          reminders: nextList.sort(
+            (a, b) => a.dueDate.localeCompare(b.dueDate) || a.createdAt - b.createdAt
+          ),
+        };
+      });
+      if (userRef.current) {
+        void upsertReminderInCloud(userRef.current.uid, saved)
+          .then(() => pendingCloudRemUpsertsRef.current.delete(saved.id))
+          .catch(() => setSyncStatus('offline'));
+      }
+      const shouldReturn = returnToRemindersRef.current;
+      returnToRemindersRef.current = false;
+      setManualDraft(null);
+      setEditingReminder(null);
+      setForceReminderMode(false);
+      if (shouldReturn) setShowReminders(true);
+      flashSuccess(
+        existingId
+          ? 'Reminder updated'
+          : `Reminder set for ${formatReminderDateLabel(payload.dueDate)}`,
+        false
+      );
+    },
+    [flashSuccess]
+  );
+
+  const handleDeleteReminder = useCallback(
+    (id: string) => {
+      pendingCloudRemUpsertsRef.current.delete(id);
+      pendingCloudRemDeletesRef.current.add(id);
+      setState((prev) => ({
+        ...prev,
+        reminders: (prev.reminders ?? []).filter((r) => r.id !== id),
+      }));
+      if (userRef.current) {
+        void deleteReminderInCloud(userRef.current.uid, id)
+          .then(() => pendingCloudRemDeletesRef.current.delete(id))
+          .catch(() => setSyncStatus('offline'));
+      }
+      const shouldReturn = returnToRemindersRef.current;
+      returnToRemindersRef.current = false;
+      setEditingReminder(null);
+      setForceReminderMode(false);
+      if (shouldReturn) setShowReminders(true);
+      showHint('Reminder removed.', 2200);
+    },
+    [showHint]
+  );
+
+  const handleTogglePauseReminder = useCallback((id: string) => {
+    const existing = (stateRef.current.reminders ?? []).find((r) => r.id === id);
+    if (!existing) return;
+    const updated: Reminder = { ...existing, paused: !existing.paused };
+    pendingCloudRemDeletesRef.current.delete(id);
+    pendingCloudRemUpsertsRef.current.set(id, updated);
+    setState((prev) => ({
+      ...prev,
+      reminders: (prev.reminders ?? []).map((r) => (r.id === id ? updated : r)),
+    }));
+    if (userRef.current) {
+      void upsertReminderInCloud(userRef.current.uid, updated)
+        .then(() => pendingCloudRemUpsertsRef.current.delete(id))
+        .catch(() => setSyncStatus('offline'));
+    }
+  }, []);
+
+  const handleConfirmDueReminder = useCallback(
+    (rem: Reminder, finalAmount: number, keepAsUsual: boolean) => {
+      const todayISO = toLocalDateISO();
+      // Deterministic ID prevents duplicate logs if tapped on phone & laptop simultaneously
+      const txId = `rem_${rem.id}_${rem.dueDate}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const newTx: Transaction = {
+        id: txId,
+        amount: Math.abs(finalAmount),
+        type: 'expense',
+        category: rem.category,
+        note: rem.note,
+        date: todayISO,
+        createdAt: Date.now(),
+      };
+      const nextDueDate =
+        rem.repeat === 'monthly'
+          ? computeNextMonthlyDate(rem.dueDate, rem.anchorDay, todayISO)
+          : rem.dueDate;
+      const updatedRem: Reminder | null =
+        rem.repeat === 'monthly'
+          ? {
+              ...rem,
+              amount: keepAsUsual ? Math.abs(finalAmount) : rem.amount,
+              dueDate: nextDueDate,
+              lastHandledDate: rem.dueDate,
+            }
+          : null;
+
+      setState((prev) => {
+        const exists = prev.transactions.some((t) => t.id === txId);
+        const nextTxs = exists ? prev.transactions : [newTx, ...prev.transactions];
+        const nextRems = updatedRem
+          ? (prev.reminders ?? [])
+              .map((r) => (r.id === rem.id ? updatedRem : r))
+              .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.createdAt - b.createdAt)
+          : (prev.reminders ?? []).filter((r) => r.id !== rem.id);
+        return {
+          ...prev,
+          transactions: nextTxs,
+          reminders: nextRems,
+          isDemo: false,
+        };
+      });
+
+      pendingCloudDeletesRef.current.delete(newTx.id);
+      pendingCloudUpsertsRef.current.set(newTx.id, newTx);
+      if (updatedRem) {
+        pendingCloudRemDeletesRef.current.delete(updatedRem.id);
+        pendingCloudRemUpsertsRef.current.set(updatedRem.id, updatedRem);
+      } else {
+        pendingCloudRemUpsertsRef.current.delete(rem.id);
+        pendingCloudRemDeletesRef.current.add(rem.id);
+      }
+      if (userRef.current) {
+        void upsertExpenseInCloud(userRef.current.uid, newTx)
+          .then(() => pendingCloudUpsertsRef.current.delete(newTx.id))
+          .catch(() => setSyncStatus('offline'));
+        if (updatedRem) {
+          void upsertReminderInCloud(userRef.current.uid, updatedRem)
+            .then(() => pendingCloudRemUpsertsRef.current.delete(updatedRem.id))
+            .catch(() => setSyncStatus('offline'));
+        } else {
+          void deleteReminderInCloud(userRef.current.uid, rem.id)
+            .then(() => pendingCloudRemDeletesRef.current.delete(rem.id))
+            .catch(() => setSyncStatus('offline'));
+        }
+      }
+      highlightNewEntry(txId);
+      flashSuccess(`Added ${rem.note}`, false);
+      triggerHaptic(12);
+    },
+    [flashSuccess, highlightNewEntry]
+  );
+
+  const handleSnoozeReminder = useCallback(
+    (rem: Reminder) => {
+      const updated: Reminder = { ...rem, dueDate: shiftLocalDateISO(1) };
+      pendingCloudRemDeletesRef.current.delete(rem.id);
+      pendingCloudRemUpsertsRef.current.set(rem.id, updated);
+      setState((prev) => ({
+        ...prev,
+        reminders: (prev.reminders ?? [])
+          .map((r) => (r.id === rem.id ? updated : r))
+          .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.createdAt - b.createdAt),
+      }));
+      if (userRef.current) {
+        void upsertReminderInCloud(userRef.current.uid, updated)
+          .then(() => pendingCloudRemUpsertsRef.current.delete(rem.id))
+          .catch(() => setSyncStatus('offline'));
+      }
+      showHint('Reminder moved to tomorrow.', 2200);
+    },
+    [showHint]
+  );
+
+  const handleSkipReminder = useCallback(
+    (rem: Reminder) => {
+      const todayISO = toLocalDateISO();
+      const updated: Reminder | null =
+        rem.repeat === 'monthly'
+          ? {
+              ...rem,
+              dueDate: computeNextMonthlyDate(rem.dueDate, rem.anchorDay, todayISO),
+              lastHandledDate: rem.dueDate,
+            }
+          : null;
+      if (updated) {
+        pendingCloudRemDeletesRef.current.delete(rem.id);
+        pendingCloudRemUpsertsRef.current.set(rem.id, updated);
+      } else {
+        pendingCloudRemUpsertsRef.current.delete(rem.id);
+        pendingCloudRemDeletesRef.current.add(rem.id);
+      }
+      setState((prev) => ({
+        ...prev,
+        reminders: updated
+          ? (prev.reminders ?? [])
+              .map((r) => (r.id === rem.id ? updated : r))
+              .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.createdAt - b.createdAt)
+          : (prev.reminders ?? []).filter((r) => r.id !== rem.id),
+      }));
+      if (userRef.current) {
+        if (updated) {
+          void upsertReminderInCloud(userRef.current.uid, updated)
+            .then(() => pendingCloudRemUpsertsRef.current.delete(rem.id))
+            .catch(() => setSyncStatus('offline'));
+        } else {
+          void deleteReminderInCloud(userRef.current.uid, rem.id)
+            .then(() => pendingCloudRemDeletesRef.current.delete(rem.id))
+            .catch(() => setSyncStatus('offline'));
+        }
+      }
+      showHint(
+        rem.repeat === 'monthly' ? 'Skipped — reminded next month.' : 'Reminder skipped.',
+        2400
+      );
+    },
+    [showHint]
+  );
+
+  const livePills = useMemo(
+    () => parseLiveTokens(voice.interimText, currencySpec.symbol, state.settings.currency),
+    [currencySpec.symbol, state.settings.currency, voice.interimText]
+  );
+
+  const detectedVoiceType: 'expense' = 'expense';
+
+  // Smart personalized filter tabs:
+  // If user chose specific interests in Personalize (e.g. Commute only), show ONLY All / Today / This Week + those exact categories!
+  const visibleFilterTabs = useMemo(() => {
+    const allowedCategories = new Set<CategoryId>();
+    if (state.settings.selectedInterests.length > 0) {
+      for (const preset of INTEREST_PRESETS) {
+        if (state.settings.selectedInterests.includes(preset.id)) {
+          allowedCategories.add(preset.category);
+        }
+      }
+    } else {
+      for (const tx of state.transactions) {
+        if (tx.category !== 'Income') {
+          allowedCategories.add(tx.category as CategoryId);
+        }
+      }
+    }
+    const tabs: string[] = ['All', 'Today', 'This Week'];
+    for (const item of CATEGORY_FILTER_ORDER) {
+      if (tabs.length >= MAX_TOTAL_PILLS) break;
+      if (allowedCategories.has(item.category)) {
+        tabs.push(item.tab);
+      }
+    }
+    return tabs;
+  }, [state.settings.selectedInterests, state.transactions]);
+
+  // If user narrows Personalize (e.g. only Subscriptions) and old tab vanishes, snap cleanly back to All
+  useEffect(() => {
+    if (!visibleFilterTabs.includes(activeFilter)) {
+      setActiveFilter('All');
+    }
+  }, [activeFilter, visibleFilterTabs]);
+
+  // Cap personalized item pills so TOTAL pills in the row NEVER exceed 10 (no endless horizontal scroll!)
+  const personalizedChips = useMemo(() => {
+    const remainingSlots = Math.max(0, MAX_TOTAL_PILLS - visibleFilterTabs.length);
+    if (remainingSlots === 0) return [];
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const items of Object.values(state.settings.customQuickItems)) {
+      for (const item of items) {
+        const key = item.trim().toLowerCase();
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        out.push(item.trim());
+        if (out.length >= remainingSlots) return out;
+      }
+    }
+    return out;
+  }, [state.settings.customQuickItems, visibleFilterTabs.length]);
+
+  // Smart remembered suggestions under the Search box
+  const searchSuggestions = useMemo(() => {
+    if (!searchFocused || !searchQuery.trim()) return [];
+    return getRememberedSuggestions(
+      searchQuery,
+      state.transactions,
+      state.settings.customQuickItems,
+      5
+    );
+  }, [searchFocused, searchQuery, state.settings.customQuickItems, state.transactions]);
+
+  const filteredTransactions = useMemo(() => {
+    const todayISO = toLocalDateISO();
+    const isViewingPastMonth = selectedMonth !== currentMonth;
+    const trimmedQuery = searchQuery.trim();
+
+    return [...state.transactions]
+      .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)
+      .filter((tx) => {
+        if (isViewingPastMonth && !tx.date.startsWith(selectedMonth)) return false;
+        if (trimmedQuery) {
+          if (selectedPills.length > 0) {
+            const matchesAnyPill = selectedPills.some((pill) => smartSearchMatches(tx, pill));
+            if (!matchesAnyPill) return false;
+          }
+          return smartSearchMatches(tx, trimmedQuery);
+        }
+        if (!isViewingPastMonth && activeFilter === 'Today' && tx.date !== todayISO) return false;
+        if (!isViewingPastMonth && activeFilter === 'This Week' && !isWithinLast7Days(tx.date)) {
+          return false;
+        }
+        if (
+          activeFilter !== 'All' &&
+          activeFilter !== 'Today' &&
+          activeFilter !== 'This Week'
+        ) {
+          const filterMatch =
+            activeFilter === 'Fun'
+              ? tx.category === 'Entertainment'
+              : activeFilter === 'Plans'
+                ? tx.category === 'Subscriptions'
+                : tx.category === activeFilter;
+          if (!filterMatch) return false;
+        }
+        if (selectedPills.length > 0) {
+          const matchesAnyPill = selectedPills.some((pill) => smartSearchMatches(tx, pill));
+          if (!matchesAnyPill) return false;
+        }
+        return true;
+      });
+  }, [activeFilter, currentMonth, searchQuery, selectedMonth, selectedPills, state.transactions]);
+
+  const remainingEntries = filteredTransactions.length - visibleLimit;
+  const effectiveLimit =
+    remainingEntries > 0 && remainingEntries <= 3 ? filteredTransactions.length : visibleLimit;
+
+  const isFilterActive =
+    activeFilter !== 'All' || selectedPills.length > 0 || Boolean(searchQuery.trim());
+
+  const filteredTotal = useMemo(
+    () => filteredTransactions.reduce((sum, tx) => sum + Math.abs(tx.amount), 0),
+    [filteredTransactions]
+  );
+
+  const handleListTouchStart = (e: React.TouchEvent<HTMLElement>) => {
+    if (selectMode || e.touches.length !== 1) return;
+    listSwipeStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  };
+
+  const handleListTouchEnd = (e: React.TouchEvent<HTMLElement>) => {
+    const start = listSwipeStartRef.current;
+    listSwipeStartRef.current = null;
+    if (!start || selectMode || e.changedTouches.length !== 1) return;
+    const dx = e.changedTouches[0].clientX - start.x;
+    const dy = e.changedTouches[0].clientY - start.y;
+    // Strict dominant horizontal swipe so vertical scrolling never misfires
+    if (Math.abs(dx) < 65 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    const currentIdx = Math.max(0, visibleFilterTabs.indexOf(activeFilter));
+    const nextIdx = dx < 0 ? currentIdx + 1 : currentIdx - 1;
+    if (nextIdx >= 0 && nextIdx < visibleFilterTabs.length) {
+      setSelectedPills([]);
+      setSearchQuery('');
+      setActiveFilter(visibleFilterTabs[nextIdx]);
+      triggerHaptic(8);
     }
   };
 
-  const handleResetSample = () => {
-    setPast((h) => [...h.slice(-24), data]);
-    setFuture([]);
-    setData(cloneTree(SAMPLE_FAMILY_DATA));
-    setCollapsedUnionIds(new Set());
-    setTreeResetKey((k) => k + 1);
-    setRecenterNonce((n) => n + 1);
-    focusPerson(null);
-    showNotice('Example family restored');
+  const pendingTypoWarning = useMemo(() => {
+    if (!pendingVoice || pendingVoice.type !== 'expense') return null;
+    const check = checkUnusuallyHighAmount(
+      pendingVoice.note,
+      pendingVoice.category,
+      pendingVoice.amount,
+      state.transactions
+    );
+    return check.unusual ? check.typical : null;
+  }, [pendingVoice, state.transactions]);
+
+  const handleShiftMonth = useCallback(
+    (delta: number) => {
+      setSelectedMonth((prev) => {
+        const next = shiftMonthPrefix(prev, delta);
+        return next > currentMonth ? currentMonth : next;
+      });
+      if (activeFilter === 'Today' || activeFilter === 'This Week') {
+        setActiveFilter('All');
+      }
+    },
+    [activeFilter, currentMonth]
+  );
+
+  const handleFilterWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    const el = filterStripRef.current;
+    if (!el || el.scrollWidth <= el.clientWidth) return;
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      el.scrollLeft += e.deltaY;
+    }
   };
 
-  const toggleCollapse = (unionId: string) => {
-    setCollapsedUnionIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(unionId)) next.delete(unionId);
-      else next.add(unionId);
+  const handleRemovePill = useCallback((item: string) => {
+    const key = item.trim().toLowerCase();
+    setSelectedPills((prev) => prev.filter((p) => p.trim().toLowerCase() !== key));
+    setState((prev) => {
+      const nextCustom: Record<string, string[]> = {};
+      for (const [cat, items] of Object.entries(prev.settings.customQuickItems)) {
+        nextCustom[cat] = items.filter((entry) => entry.trim().toLowerCase() !== key);
+      }
+      return {
+        ...prev,
+        settings: {
+          ...prev.settings,
+          customQuickItems: nextCustom,
+        },
+      };
+    });
+  }, []);
+
+  const openQuickChip = (itemName: string) => {
+    const inferred = inferCategoryAndAlias(itemName, state.settings.currency, state.transactions);
+    setManualDraft({
+      note: itemName,
+      category: inferred.category ?? 'Other',
+      type: 'expense',
+    });
+  };
+
+  const toggleSelectRow = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+      if (next.length === 0) {
+        setSelectMode(false);
+      }
       return next;
     });
   };
 
-  const openSuggestionsCount = suggestions.filter((s) => s.status === 'open').length;
-  const encouragement = getEarnedEncouragement(encouragementState);
+  const toggleSelectAll = () => {
+    const visibleIds = filteredTransactions.map((t) => t.id);
+    if (visibleIds.length === 0) return;
+    const allSelected = visibleIds.every((id) => selectedIds.includes(id));
+    if (allSelected) {
+      setSelectedIds([]);
+      setSelectMode(false);
+    } else {
+      setSelectedIds(visibleIds);
+      setSelectMode(true);
+    }
+  };
+
+  const cancelRowLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    longPressStartRef.current = null;
+  };
+
+  const startRowLongPress = (id: string, clientX: number, clientY: number) => {
+    if (selectMode) return;
+    cancelRowLongPress();
+    longPressFiredRef.current = false;
+    longPressStartRef.current = { x: clientX, y: clientY };
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTimerRef.current = null;
+      longPressStartRef.current = null;
+      longPressFiredRef.current = true;
+      triggerHaptic(18);
+      setSelectMode(true);
+      setSelectedIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+    }, 480);
+  };
+
+  const moveRowLongPress = (clientX: number, clientY: number) => {
+    const start = longPressStartRef.current;
+    if (!start) return;
+    if (Math.hypot(clientX - start.x, clientY - start.y) > 10) {
+      cancelRowLongPress();
+    }
+  };
+
+  // Clean 404 Page Not Found if someone opens an invalid route
+  if (isNotFoundPath()) {
+    return (
+      <div
+        data-theme={state.settings.accentTheme ?? 'amber'}
+        className="relative flex min-h-[100dvh] w-full items-center justify-center bg-[#080A0E] px-6 text-center text-[#F1F5F9]"
+      >
+        <div className="w-full max-w-[360px] rounded-[28px] border border-white/[0.1] bg-[#121620] p-6 shadow-2xl">
+          <p className="text-[42px] font-bold tracking-tight text-white/90 tabular-nums">404</p>
+          <h1 className="mt-1 text-[20px] font-semibold text-white">{t(lang, 'pageNotFound')}</h1>
+          <p className="mt-2 text-[14px] leading-relaxed text-[#94A3B8]">
+            {t(lang, 'pageNotFoundDesc')}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              window.location.href = '/';
+            }}
+            style={{ backgroundColor: 'var(--accent)' }}
+            className="mt-5 min-h-[48px] w-full rounded-2xl text-[15px] font-semibold text-white transition-opacity hover:opacity-90"
+          >
+            {t(lang, 'backToKharcha')}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="min-h-screen bg-[#F7F7F5] text-[#1C1917]">
-      {/* Hidden file input for Restore Saved Copy */}
-      <input
-        ref={uploadInputRef}
-        type="file"
-        accept="application/json,.json"
-        className="hidden"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) handleImportTree(file);
-          if (uploadInputRef.current) uploadInputRef.current.value = '';
+    <div
+      data-theme={state.settings.accentTheme ?? 'amber'}
+      className="relative min-h-[100dvh] w-full bg-[#080A0E] text-[#F1F5F9]"
+    >
+      {/* Calm full-width ambient edge wash synced to selected theme color */}
+      <div
+        aria-hidden="true"
+        className="animate-edge-wash pointer-events-none fixed inset-0 z-0 transition-all duration-700"
+        style={{
+          background:
+            voice.isStarting || voice.isListening
+              ? 'linear-gradient(to top, var(--wash-live) 0%, rgba(15,23,42,0.28) 32%, #080A0E 70%)'
+              : 'linear-gradient(to top, var(--wash-accent) 0%, rgba(15,23,42,0.18) 26%, #080A0E 58%)',
         }}
       />
 
-      {/* Smooth 550ms Skeleton Loading Overlay when switching View only <-> Edit Mode */}
-      {modeTransition && (
+      <PwaUpdateBanner />
+
+      {/* Quiet offline notice — shown ONLY when internet drops */}
+      {!isOnline && (
         <div
           role="status"
-          aria-live="polite"
-          className="fixed inset-0 z-50 bg-[#F7F7F5]/92 backdrop-blur-[3px] flex flex-col items-center justify-center gap-6 px-6 smooth-500 no-print"
+          className="relative z-20 flex w-full items-center justify-center gap-1.5 border-b border-white/[0.1] bg-[#1E293B]/90 px-4 py-1.5 text-center text-[12px] font-medium text-[#E2E8F0]"
         >
-          <p className="font-display text-xl font-semibold text-[#14532D]">
-            {modeTransition === 'toEdit' ? 'Switching to Edit Mode...' : 'Switching to View only...'}
-          </p>
-          <div className="flex flex-col items-center gap-5 w-full max-w-md">
-            <div className="flex gap-4">
-              <div className="w-28 h-28 rounded-2xl skeleton-shimmer" />
-              <div className="w-28 h-28 rounded-2xl skeleton-shimmer" />
-            </div>
-            <div className="w-40 h-1 rounded-full skeleton-shimmer" />
-            <div className="flex gap-3">
-              <div className="w-24 h-24 rounded-2xl skeleton-shimmer" />
-              <div className="w-24 h-24 rounded-2xl skeleton-shimmer" />
-              <div className="w-24 h-24 rounded-2xl skeleton-shimmer" />
-            </div>
-          </div>
+          <WifiOff className="h-3.5 w-3.5 shrink-0 text-[#FDBA74]" />
+          <span>{t(lang, 'offlineNotice')}</span>
         </div>
       )}
 
-      {showGuide ? (
-        <GuidePage onBack={() => setShowGuide(false)} />
-      ) : (
-        <>
-          {/* Desktop Interactive Dot-Grid Canvas (>= 768px) */}
-          <div className="hidden md:block">
-            <TreeCanvas
-              data={data}
-              layout={layout}
-              selection={selection}
-              branchThemes={branchThemes}
-              collapsedUnionIds={collapsedUnionIds}
-              tool={tool}
-              isEditMode={isEditMode}
-              onRenameTreeTitle={handleRenameTreeTitle}
-              onSelectPerson={(id) => focusPerson(id)}
-              onQuickAddParents={(id) => ensureEditModeThen(() => setActiveModal({ type: 'addParents', personId: id }))}
-              onQuickAddSpouse={(id) => ensureEditModeThen(() => setActiveModal({ type: 'addSpouse', personId: id }))}
-              onQuickAddSibling={(id) => ensureEditModeThen(() => handleDuplicateSibling(id))}
-              onQuickAddChild={(id) => ensureEditModeThen(() => setActiveModal({ type: 'addChildren', personId: id }))}
-              onToggleCollapse={toggleCollapse}
-              onOpenGuide={() => setShowGuide(true)}
-              onOpenQuickStart={() => setShowQuickStart(true)}
-              hideHelp
-              onRenameSubtitle={(text) => {
-                const clean = sanitizeText(text, 120);
-                if (clean === (dataRef.current.treeSubtitle || '')) return;
-                commitChange((draft) => {
-                  draft.treeSubtitle = clean || undefined;
-                });
-              }}
-              preparedFor={preparedFor}
-              onChangePreparedFor={(text) => {
-                setPreparedFor(text);
-                savePreparedFor(text);
-              }}
-              onOffCenterChange={setIsViewOffCenter}
-              recenterNonce={recenterNonce}
-              focusRequestId={focusRequest}
-              pinnedMeId={validPinnedMeId}
-              namesOnly={namesOnly}
-              onToggleNamesOnly={handleToggleNamesOnly}
-              isRelayouting={isRelayouting}
-              treeResetKey={treeResetKey}
-            />
+      {/* Non-blocking cloud upload indicator when syncing restored/merged backups */}
+      {cloudUploadText && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="relative z-20 flex w-full items-center justify-center gap-2 border-b border-white/[0.1] bg-[#111827]/95 px-4 py-1.5 text-center text-[12px] font-medium text-[#E2E8F0]"
+        >
+          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--accent-text)]" />
+          <span>{cloudUploadText}</span>
+        </div>
+      )}
 
-            {/* Calm Centered Empty-Tree Welcome Card on Desktop */}
-            {peopleCount === 0 && (
-              <div className="fixed inset-0 z-10 flex items-center justify-center p-6 pointer-events-none no-print">
-                <div className="pointer-events-auto w-full max-w-sm bg-white/96 backdrop-blur-[6px] rounded-3xl border border-[#E5E5E0] shadow-xl p-6 text-center space-y-4">
-                  <h2 className="font-display text-2xl font-semibold text-[#1C1917]">
-                    Your family tree is empty
-                  </h2>
-                  <p className="text-xs text-[#66635E] leading-relaxed">
-                    Start fresh by adding yourself or a grandparent, or fill our Excel template to load everyone at once.
-                  </p>
-                  <div className="space-y-2">
-                    <button
-                      type="button"
-                      onClick={() => setActiveModal({ type: 'starterWizard' })}
-                      className="w-full min-h-[44px] rounded-xl bg-[#14532D] hover:bg-[#166534] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <Plus className="w-4 h-4" />
-                      Start 3-Step Family Wizard
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => ensureEditModeThen(() => setActiveModal({ type: 'createMember' }))}
-                      className="w-full min-h-[42px] rounded-xl border border-[#D4D4CE] bg-white hover:bg-[#F7F7F4] text-xs font-semibold text-[#1C1917] inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      Add First Person Manually
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveModal({ type: 'spreadsheetImport' })}
-                      className="w-full min-h-[42px] rounded-xl border border-[#D4D4CE] bg-white hover:bg-[#F7F7F4] text-xs font-semibold text-[#1C1917] inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <FileSpreadsheet className="w-4 h-4 text-[#14532D]" />
-                      Upload Spreadsheet (.csv)
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
+      {/* Thin subtle yellow hairline ONLY while viewing sample data */}
+      {state.isDemo && (
+        <div
+          role="status"
+          className="relative z-20 w-full border-b border-[#F59E0B]/25 bg-[#F59E0B]/12 px-4 py-1 text-center text-[11.5px] font-medium text-[#FDE68A]"
+        >
+          {t(lang, 'sampleBanner')}
+        </div>
+      )}
 
-          {/* Razor-thin soft-yellow Demo Data strip on Desktop + Mobile when viewing sample data signed out */}
-          {showDemoBanner && (
+      <div className="relative z-10 mx-auto flex min-h-[100dvh] w-full max-w-5xl flex-col px-4 pb-[184px] pt-[max(14px,env(safe-area-inset-top))] sm:px-6 lg:pb-[168px]">
+        {/* Clean Minimal Top Bar — swaps into WhatsApp-style contextual action bar while selecting */}
+        {selectMode ? (
+          <header className="animate-fade-in sticky top-[max(8px,env(safe-area-inset-top))] z-30 mb-4 flex min-h-[52px] items-center justify-between gap-2 rounded-2xl border border-white/[0.14] bg-[#161B26]/95 px-2.5 shadow-[0_10px_28px_rgba(0,0,0,0.5)] backdrop-blur-md">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectMode(false);
+                  setSelectedIds([]);
+                }}
+                aria-label="Cancel selection"
+                className="flex h-10 w-10 items-center justify-center rounded-full text-[#E2E8F0] transition-colors hover:bg-white/[0.1] active:scale-95"
+              >
+                <ArrowLeft className="h-5 w-5" />
+              </button>
+              <span className="min-w-[20px] text-[18px] font-semibold text-white tabular-nums">
+                {selectedIds.length}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={toggleSelectAll}
+                aria-label={
+                  filteredTransactions.length > 0 &&
+                  filteredTransactions.every((t) => selectedIds.includes(t.id))
+                    ? 'Deselect all'
+                    : 'Select all'
+                }
+                title="Select all"
+                style={
+                  filteredTransactions.length > 0 &&
+                  filteredTransactions.every((t) => selectedIds.includes(t.id))
+                    ? { color: 'var(--accent-text)', backgroundColor: 'var(--accent-soft)' }
+                    : undefined
+                }
+                className="flex h-10 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium text-[#E2E8F0] transition-colors hover:bg-white/[0.1] active:scale-95"
+              >
+                <CheckCheck className="h-[18px] w-[18px]" />
+                <span>All</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={selectedIds.length === 0}
+                onClick={handleDeleteSelected}
+                aria-label={`Delete ${selectedIds.length} selected`}
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-[#DC2626]/18 text-[#FB7185] transition-colors hover:bg-[#DC2626] hover:text-white active:scale-95 disabled:opacity-35"
+              >
+                <Trash2 className="h-[18px] w-[18px]" />
+              </button>
+            </div>
+          </header>
+        ) : (
+          <header className="mb-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <img
+                src="/pwa-192x192.png"
+                alt=""
+                className="h-8 w-8 rounded-[10px] border border-white/[0.18] shadow-md"
+              />
+              <h1 className="text-[18px] font-semibold tracking-[-0.02em] text-white">
+                {t(lang, 'appName')}
+              </h1>
+            </div>
+
             <button
               type="button"
               onClick={() => {
-                triggerHighlightSignIn();
-                if (typeof window !== 'undefined' && window.innerWidth < 768) {
-                  setMobileMenuOpen(true);
-                } else {
-                  setActiveModal({ type: 'googleSheets' });
-                }
+                setAutoFocusBudget(false);
+                setShowSettings(true);
               }}
-              className="no-print fixed top-0 left-0 right-0 z-40 h-6 bg-[#FEF3C7] border-b border-[#FDE68A] text-[#92400E] text-[10.5px] font-medium flex items-center justify-center px-3 truncate cursor-pointer"
-              title="Tap to sign in or replace with your own family tree"
+              aria-label="Open settings"
+              className="flex h-10 items-center justify-center gap-2 rounded-full border border-white/[0.1] bg-[#121620]/90 text-[#CBD5E1] hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 px-1.5"
             >
-              <span className="md:hidden truncate">Demo data · Tap ☰ to sign in or start yours</span>
-              <span className="hidden md:inline truncate">
-                Viewing demo family data · Click Edit Mode or Connect Google Sheets to add your own
-              </span>
-            </button>
-          )}
-
-          {/* Purpose-Built Mobile Vertical Family Thread Layout (< 768px) */}
-          <MobileTreeView
-            data={data}
-            generations={generations}
-            selection={selection}
-            isEditMode={isEditMode}
-            showDemoBanner={showDemoBanner}
-            topOffsetPx={showDemoBanner ? 84 : 60}
-            pinnedMeId={validPinnedMeId}
-            lang={lang}
-            preparedFor={preparedFor}
-            onChangePreparedFor={(text) => {
-              setPreparedFor(text);
-              savePreparedFor(text);
-            }}
-            onRenameTreeTitle={handleRenameTreeTitle}
-            onRenameSubtitle={(text) => {
-              const clean = sanitizeText(text, 120);
-              if (clean === (dataRef.current.treeSubtitle || '')) return;
-              commitChange((draft) => {
-                draft.treeSubtitle = clean || undefined;
-              });
-            }}
-            onClearSelection={() => focusPerson(null)}
-            onScrollDirectionChange={(dir) => setMobileBarHidden(dir === 'down')}
-            showLineRequest={showLineRequest}
-            scrollToPersonRequest={scrollToPersonRequest}
-            onHighlightOnly={(id) => {
-              setSelectedId(id);
-              setMobileSheetMode('peek');
-            }}
-            onSelectPerson={(id) => {
-              setSelectedId(id);
-              setMobileSheetMode('peek');
-            }}
-            onQuickAddParents={(id) => ensureEditModeThen(() => setActiveModal({ type: 'addParents', personId: id }))}
-            onQuickAddSpouse={(id) => ensureEditModeThen(() => setActiveModal({ type: 'addSpouse', personId: id }))}
-            onQuickAddChild={(id) => ensureEditModeThen(() => setActiveModal({ type: 'addChildren', personId: id }))}
-            onStartBlankAdd={() => ensureEditModeThen(() => setActiveModal({ type: 'createMember' }))}
-            onOpenSpreadsheet={() => setActiveModal({ type: 'spreadsheetImport' })}
-            onOpenMenu={() => setMobileMenuOpen(true)}
-          />
-
-          {/* Solid Opaque Single-Row Mobile Top Bar (< 768px): flush with sticky generation chips */}
-          <div
-            className={`no-print md:hidden fixed left-0 right-0 z-30 flex items-center gap-2 px-3 pt-2 pb-2 select-none smooth-500 ${
-              isEditMode ? 'bg-[#EFECE5]' : 'bg-[#F7F7F5]'
-            } ${showDemoBanner ? 'top-6' : 'top-0'}`}
-          >
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              aria-label="Open menu"
-              className="relative floating-pill w-11 h-11 rounded-full flex items-center justify-center text-[#1C1917] shrink-0 cursor-pointer"
-            >
-              <Menu className="w-5 h-5" />
-              {(shareInboxCount > 0 || hasUnsavedSheetChanges) && (
-                <span
-                  className={`absolute -top-0.5 -right-0.5 rounded-full flex items-center justify-center tabular-nums ${
-                    shareInboxCount > 0
-                      ? 'min-w-[18px] h-[18px] px-1 bg-[#14532D] text-white text-[10px] font-bold'
-                      : 'w-2.5 h-2.5 bg-[#D97706] ring-2 ring-white'
-                  }`}
-                >
-                  {shareInboxCount > 0 ? shareInboxCount : ''}
-                </span>
+              {user?.photoURL ? (
+                <img
+                  src={user.photoURL}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  className="h-7 w-7 rounded-full object-cover"
+                />
+              ) : (
+                <Settings className="h-[18px] w-[18px] mx-1" />
               )}
             </button>
+          </header>
+        )}
 
-            <div className="relative flex-1 min-w-0">
-              <div className="floating-pill rounded-full flex items-center px-3.5 h-11 gap-1.5">
-                <Search className="w-4 h-4 text-[#66635E] shrink-0" />
+        {/* Responsive Content Grid */}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)] lg:items-start lg:gap-8">
+          <div className="min-w-0 lg:sticky lg:top-6">
+            {/* Single unified summary card (no stacked Hide details + Spent boxes!) */}
+            <HeroDashboard
+              currency={state.settings.currency}
+              language={lang}
+              monthPrefix={selectedMonth}
+              isCurrentMonth={stats.isCurrentMonth}
+              onShiftMonth={handleShiftMonth}
+              onJumpToCurrentMonth={() => {
+                setSelectedMonth(currentMonth);
+                setActiveFilter('All');
+              }}
+              onEditBudget={() => {
+                setAutoFocusBudget(true);
+                setShowSettings(true);
+              }}
+              spentToday={stats.spentToday}
+              spentThisMonth={stats.spentThisMonth}
+              spentLastMonth={spentLastMonth}
+              monthlyBudget={state.settings.monthlyBudget}
+              remainingBalance={stats.remainingBalance}
+              mobileExpanded={mobileSummaryExpanded}
+              onToggleMobileExpand={() => setMobileSummaryExpanded((v) => !v)}
+              categoryBarSlot={
+                <CategoryBar
+                  breakdown={stats.breakdown}
+                  currency={state.settings.currency}
+                  activeCategory={activeFilter}
+                  onSelectCategory={(cat) => {
+                    setSelectedPills([]);
+                    setActiveFilter(cat);
+                  }}
+                />
+              }
+            />
+            {dueReminder && stats.isCurrentMonth && (
+              <div className="mt-3">
+                <DueReminderCard
+                  reminder={dueReminder}
+                  currency={state.settings.currency}
+                  onConfirmAdd={handleConfirmDueReminder}
+                  onSnoozeTomorrow={handleSnoozeReminder}
+                  onSkip={handleSkipReminder}
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Right column: min-w-0 ensures horizontal filter strip scrolls smoothly */}
+          <div className="min-w-0 space-y-3.5">
+            {/* Bigger Search bar with built-in Voice Search mic & Google-style dropdown */}
+            <div className="relative z-20">
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute left-4 top-1/2 h-[19px] w-[19px] -translate-y-1/2 text-[#94A3B8]"
+                  aria-hidden="true"
+                />
                 <input
                   type="text"
-                  role="searchbox"
-                  inputMode="search"
                   enterKeyHint="search"
-                  autoComplete="off"
-                  autoCorrect="off"
-                  autoCapitalize="off"
-                  spellCheck={false}
-                  name="apnaparivar-q-m"
-                  data-lpignore="true"
-                  data-1p-ignore="true"
-                  data-bwignore="true"
-                  data-form-type="other"
                   value={searchQuery}
-                  onFocus={() => {
-                    setSearchOpen(true);
-                    setMobileSearchFocused(true);
-                  }}
-                  onBlur={() =>
-                    window.setTimeout(() => {
-                      setSearchOpen(false);
-                      setMobileSearchFocused(false);
-                    }, 180)
-                  }
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    setSearchOpen(true);
-                  }}
+                  onFocus={() => setSearchFocused(true)}
+                  onBlur={() => window.setTimeout(() => setSearchFocused(false), 160)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
-                      e.preventDefault();
-                      if (searchResults.length > 0) {
-                        handleSelectSearch(searchResults[0].id);
-                      } else if (searchQuery.trim().length > 0) {
-                        const typed = searchQuery.trim();
-                        setSearchOpen(false);
-                        ensureEditModeThen(() => setActiveModal({ type: 'quickAddSearch', initialName: typed }));
-                      }
-                      (e.currentTarget as HTMLInputElement).blur();
+                      e.currentTarget.blur();
                     }
                   }}
+                  onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={t(lang, 'searchPlaceholder')}
-                  aria-label="Filter family members"
-                  className="w-full min-w-0 bg-transparent text-[13.5px] text-[#1C1917] placeholder:text-[#8C8276] focus:outline-none select-text"
+                  aria-label="Search transactions"
+                  className={`w-full rounded-2xl border bg-[#161B26] pl-12 pr-20 font-medium text-white shadow-[0_8px_24px_rgba(0,0,0,0.34)] placeholder:text-[#94A3B8]/80 focus:outline-none ${
+                    searchFocused || searchQuery
+                      ? 'min-h-[54px] border-[var(--accent-bright)] text-[16px] ring-2 ring-[var(--accent-soft)]'
+                      : 'min-h-[48px] border-white/[0.16] text-[14.5px]'
+                  }`}
                 />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => {
-                      setSearchQuery('');
-                      setSearchOpen(false);
-                    }}
-                    aria-label="Clear search"
-                    className="w-6 h-6 rounded-full flex items-center justify-center text-[#78746E] hover:bg-[#F4F0E8] shrink-0 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-
-              {searchOpen && searchQuery.trim().length > 0 && (
-                <div className="floating-pill absolute left-0 right-0 top-[50px] rounded-2xl overflow-hidden shadow-xl z-40">
-                  {searchResults.length === 0 ? (
-                    <div className="p-3.5 space-y-2.5 text-center">
-                      <p className="text-xs text-[#66635E]">
-                        No one named <strong className="text-[#1C1917]">“{searchQuery.trim()}”</strong> found.
-                      </p>
-                      <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          const typed = searchQuery.trim();
-                          setSearchOpen(false);
-                          ensureEditModeThen(() => setActiveModal({ type: 'quickAddSearch', initialName: typed }));
-                        }}
-                        className="w-full min-h-[40px] px-4 rounded-xl bg-[#14532D] hover:bg-[#166534] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <UserPlus className="w-4 h-4" />
-                        Add “{searchQuery.trim()}” to the tree
-                      </button>
-                    </div>
-                  ) : (
-                    <ul role="listbox" className="divide-y divide-[#F4F0E8] max-h-72 overflow-y-auto p-1.5">
-                      {searchResults.map((p) => {
-                        const cleanKey = normalizeSearchName(p.name);
-                        const hasSameName =
-                          Boolean(cleanKey) &&
-                          searchResults.filter((other) => normalizeSearchName(other.name) === cleanKey).length > 1;
-                        const relHint = getSearchRelationHint(data, p.id);
-                        const subParts = [relHint, p.nickname ? `“${p.nickname}”` : '', p.hometown || ''].filter(Boolean);
-                        return (
-                          <li key={p.id}>
-                            <button
-                              type="button"
-                              onMouseDown={(e) => e.preventDefault()}
-                              onClick={() => handleSelectSearch(p.id)}
-                              className="w-full min-h-[48px] px-3 py-1.5 rounded-xl text-left hover:bg-[#F2F8F4] flex items-center gap-2.5 cursor-pointer"
-                            >
-                              <AvatarCircle person={p} size="xs" />
-                              <span className="min-w-0 flex-1">
-                                <span className="text-[13px] font-medium text-[#1C1917] flex items-center gap-1.5 truncate">
-                                  {p.isLate && (
-                                    <span
-                                      className="inline-block w-1.5 h-1.5 rounded-full bg-[#B95A5A] shrink-0"
-                                      aria-hidden="true"
-                                    />
-                                  )}
-                                  <span className="truncate">{formatFullName(p)}</span>
-                                </span>
-                                {subParts.length > 0 && (
-                                  <span
-                                    className={`block text-[11px] truncate ${
-                                      hasSameName && relHint ? 'text-[#14532D] font-medium' : 'text-[#78746E]'
-                                    }`}
-                                  >
-                                    {subParts.join(' · ')}
-                                  </span>
-                                )}
-                              </span>
-                            </button>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {validPinnedMeId && (
-              <button
-                type="button"
-                onClick={handleGoToMe}
-                aria-label="Jump to yourself"
-                title="Jump to yourself"
-                className="floating-pill h-11 px-3 rounded-full text-xs font-semibold text-[#14532D] inline-flex items-center gap-1 shrink-0 cursor-pointer"
-              >
-                <Pin className="w-3.5 h-3.5" />
-                <span>Me</span>
-              </button>
-            )}
-          </div>
-
-          {/* Mobile Floating Bottom Bar (< 768px): auto-hides on scroll down, includes Undo/Redo in Edit Mode */}
-          <div
-            className={`no-print md:hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-2 select-none transition-transform duration-300 ${
-              mobileSearchFocused || (mobileBarHidden && !removedToast && !saveNotice)
-                ? 'translate-y-28 pointer-events-none opacity-0'
-                : 'translate-y-0 opacity-100'
-            }`}
-          >
-            {removedToast && (
-              <div className="floating-pill rounded-full pl-3.5 pr-2 py-1.5 text-xs font-medium text-[#1C1917] flex items-center gap-2 shadow-md whitespace-nowrap">
-                <span>Removed {removedToast}</span>
-                <button
-                  type="button"
-                  onClick={handleUndo}
-                  className="px-2.5 py-0.5 rounded-full bg-[#14532D] text-white text-[11px] font-semibold cursor-pointer"
-                >
-                  {t(lang, 'undo')}
-                </button>
-              </div>
-            )}
-
-            {saveNotice && !removedToast && (
-              <div className="floating-pill rounded-full px-3.5 py-1.5 text-xs font-medium text-[#14532D] inline-flex items-center gap-1.5 shadow-sm whitespace-nowrap">
-                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                <span>{saveNotice}</span>
-              </div>
-            )}
-
-            <div className="floating-pill rounded-full h-12 px-2 flex items-center gap-1 shadow-lg">
-              {isEditMode && (
-                <>
-                  <button
-                    type="button"
-                    onClick={handleUndo}
-                    disabled={past.length === 0}
-                    aria-label={t(lang, 'undo')}
-                    className="w-9 h-9 rounded-full flex items-center justify-center text-[#44403C] hover:bg-[#F4F0E8] disabled:opacity-30 cursor-pointer"
-                  >
-                    <Undo2 className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleRedo}
-                    disabled={future.length === 0}
-                    aria-label={t(lang, 'redo')}
-                    className="w-9 h-9 rounded-full flex items-center justify-center text-[#44403C] hover:bg-[#F4F0E8] disabled:opacity-30 cursor-pointer"
-                  >
-                    <Redo2 className="w-4 h-4" />
-                  </button>
-                  <span className="h-5 w-px bg-[#E5E5E0] mx-0.5" aria-hidden="true" />
-                </>
-              )}
-
-              <button
-                type="button"
-                onClick={() => openPrintPreview(selectedId ? 'direct' : 'full')}
-                className="h-9 px-3 rounded-full text-xs font-semibold text-[#1C1917] hover:bg-[#F4F0E8] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-              >
-                <Download className="w-4 h-4 text-[#44403C]" />
-                <span>{t(lang, 'download')}</span>
-              </button>
-
-              <span className="h-5 w-px bg-[#E5E5E0] mx-0.5" aria-hidden="true" />
-
-              {peopleCount === 0 ? (
-                <button
-                  type="button"
-                  onClick={() => ensureEditModeThen(() => setActiveModal({ type: 'createMember' }))}
-                  className="h-9 px-4 rounded-full bg-[#14532D] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>{t(lang, 'addFirst')}</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => switchModeSmoothly(isEditMode ? 'guest' : 'master')}
-                  className={`h-9 px-4 rounded-full text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer smooth-500 ${
-                    isEditMode
-                      ? 'bg-[#1C1917] text-white'
-                      : 'bg-[#14532D] text-white'
-                  }`}
-                >
-                  {isEditMode ? (
-                    <>
-                      <Check className="w-3.5 h-3.5" />
-                      <span>{t(lang, 'done')}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Pencil className="w-3.5 h-3.5" />
-                      <span>{t(lang, 'editMode')}</span>
-                    </>
-                  )}
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Desktop Top Bar (unchanged design, hidden on mobile!) */}
-          <header
-            className={`no-print hidden md:flex fixed left-4 right-4 z-30 flex-nowrap items-start justify-between gap-2.5 pointer-events-none select-none ${
-              showDemoBanner ? 'top-9' : 'top-3.5'
-            }`}
-          >
-            {/* Top-Left Pill: ☰ Menu on the left (matching mobile, view-only links & drawer slide side!) */}
-            <div className="flex flex-col items-start gap-2 pointer-events-auto min-w-0">
-              <div
-                className={`floating-pill rounded-full pl-1.5 pr-4 h-11 flex items-center gap-2 max-w-[calc(100vw-2rem)] ${
-                  isEditMode ? 'border-[#14532D]/40' : ''
-                }`}
-              >
-                <button
-                  ref={settingsButtonRef}
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(true);
-                    setSettingsOpen(false);
-                    setPulseSettingsBtn(false);
-                  }}
-                  aria-label="Open menu"
-                  aria-expanded={mobileMenuOpen}
-                  title="Menu"
-                  className={`relative w-8 h-8 rounded-full flex items-center justify-center text-[#1C1917] hover:bg-[#F4F0E8] shrink-0 cursor-pointer ${
-                    pulseSettingsBtn ? 'settings-landing-pulse' : ''
-                  }`}
-                >
-                  <Menu className="w-4 h-4" />
-                  {(shareInboxCount > 0 || (isEditMode && openSuggestionsCount > 0) || hasUnsavedSheetChanges) && (
-                    <span
-                      className={`absolute -top-0.5 -right-0.5 rounded-full flex items-center justify-center leading-none tabular-nums ${
-                        shareInboxCount > 0 || (isEditMode && openSuggestionsCount > 0)
-                          ? 'min-w-[16px] h-[16px] px-1 bg-[#14532D] text-white text-[9px] font-bold'
-                          : 'w-2.5 h-2.5 bg-[#D97706] ring-2 ring-white'
-                      }`}
-                    >
-                      {shareInboxCount > 0 ? shareInboxCount : isEditMode && openSuggestionsCount > 0 ? openSuggestionsCount : ''}
-                    </span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => focusPerson(null)}
-                  className="whitespace-nowrap shrink-0 cursor-pointer flex items-center"
-                  title="Show whole family tree"
-                >
-                  <ApnaParivarLogo />
-                </button>
-                <span className="h-4 w-px bg-[#E5E5E0] shrink-0" aria-hidden="true" />
-                {selectedId ? (
-                  <div className="flex items-center gap-1 min-w-0 max-w-[160px] lg:max-w-[210px]">
-                    <span className="text-xs font-medium text-[#14532D] truncate">
-                      {selection.headerTitle}
-                    </span>
+                <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1">
+                  {searchQuery && (
                     <button
                       type="button"
-                      onClick={() => focusPerson(null)}
-                      aria-label="Clear selection"
-                      className="w-6 h-6 rounded-full flex items-center justify-center text-[#66635E] hover:bg-[#F4F0E8] shrink-0 cursor-pointer"
+                      aria-label="Clear search"
+                      onClick={() => setSearchQuery('')}
+                      className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.1] text-[#CBD5E1] hover:bg-white/[0.18] hover:text-white"
                     >
-                      <X className="w-3.5 h-3.5" />
+                      <X className="h-4 w-4" />
                     </button>
-                  </div>
-                ) : (
-                  <span className="text-xs font-medium text-[#78746E] whitespace-nowrap shrink-0 tabular-nums">
-                    {data.treeTitle && data.treeTitle !== 'Family Tree' && (
-                      <span className="font-semibold text-[#1C1917]">{data.treeTitle} · </span>
-                    )}
-                    {peopleCount} {peopleCount === 1 ? 'person' : 'people'}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {/* Top-Center Always-Visible Search Pill (exact 44px height + photo results + Enter jump!) */}
-            <div className="pointer-events-auto relative order-3 md:order-2 w-full md:w-auto md:flex-1 md:max-w-sm lg:max-w-md">
-              <div className="floating-pill rounded-full flex items-center px-4 h-11">
-                <Search className="w-4 h-4 text-[#66635E] shrink-0 mr-2.5" />
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  role="searchbox"
-                  inputMode="search"
-                  enterKeyHint="search"
-                  autoComplete="off"
-                  autoCorrect="off"
-                  autoCapitalize="off"
-                  spellCheck={false}
-                  name="apnaparivar-q-d"
-                  data-lpignore="true"
-                  data-1p-ignore="true"
-                  data-bwignore="true"
-                  data-form-type="other"
-                  value={searchQuery}
-                  onFocus={() => setSearchOpen(true)}
-                  onBlur={() => window.setTimeout(() => setSearchOpen(false), 180)}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    setSearchOpen(true);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      if (searchResults.length > 0) {
-                        handleSelectSearch(searchResults[0].id);
-                      } else if (searchQuery.trim().length > 0) {
-                        const typed = searchQuery.trim();
-                        setSearchOpen(false);
-                        ensureEditModeThen(() => setActiveModal({ type: 'quickAddSearch', initialName: typed }));
-                      }
-                      searchInputRef.current?.blur();
-                    }
-                  }}
-                  placeholder={t(lang, 'searchPlaceholder')}
-                  aria-label="Filter family members"
-                  className="w-full bg-transparent text-[13.5px] text-[#1C1917] placeholder:text-[#8C8276] focus:outline-none select-text"
-                />
-                {searchQuery && (
+                  )}
                   <button
                     type="button"
+                    aria-label="Voice search"
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => {
-                      setSearchQuery('');
-                      setSearchOpen(false);
+                      if (voice.isActive && searchVoiceActive) {
+                        voice.stop();
+                        setSearchVoiceActive(false);
+                      } else {
+                        setSearchVoiceActive(true);
+                        searchVoiceRef.current = true;
+                        startVoice(false);
+                      }
                     }}
-                    aria-label="Clear search"
-                    className="w-6 h-6 rounded-full flex items-center justify-center text-[#78746E] hover:bg-[#F4F0E8] shrink-0 cursor-pointer"
+                    style={
+                      searchVoiceActive && voice.isActive
+                        ? { backgroundColor: 'var(--accent)', color: '#FFFFFF' }
+                        : undefined
+                    }
+                    className={`flex h-9 w-9 items-center justify-center rounded-full active:scale-95 ${
+                      searchVoiceActive && voice.isActive
+                        ? 'animate-pulse'
+                        : 'bg-white/[0.08] text-[#CBD5E1] hover:bg-white/[0.16] hover:text-white'
+                    }`}
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <Mic className="h-4 w-4" />
                   </button>
-                )}
+                </div>
               </div>
 
-              {searchOpen && searchQuery.trim().length > 0 && (
-                <div className="floating-pill absolute left-0 right-0 top-[50px] rounded-2xl overflow-hidden shadow-xl z-40">
-                  {searchResults.length === 0 ? (
-                    <div className="p-3.5 space-y-2.5 text-center">
-                      <p className="text-xs text-[#66635E]">
-                        No one named <strong className="text-[#1C1917]">“{searchQuery.trim()}”</strong> found.
-                      </p>
+              {/* Google-style dropdown suggestion list attached directly under Search */}
+              {searchFocused && (
+                <div
+                  role="listbox"
+                  aria-label="Search suggestions"
+                  className="animate-fade-in absolute inset-x-0 top-full mt-1.5 overflow-hidden rounded-2xl border border-white/[0.12] bg-[#131823] shadow-[0_18px_40px_rgba(0,0,0,0.6)]"
+                >
+                  {(searchQuery.trim() ? searchSuggestions : [...FOCUS_SEARCH_CHIPS]).map(
+                    (item) => (
                       <button
+                        key={item}
                         type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          const typed = searchQuery.trim();
-                          setSearchOpen(false);
-                          ensureEditModeThen(() => setActiveModal({ type: 'quickAddSearch', initialName: typed }));
+                        role="option"
+                        aria-selected={false}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setActiveFilter('All');
+                          setSelectedPills([]);
+                          setSearchQuery(item);
+                          setSearchFocused(false);
                         }}
-                        className="w-full min-h-[40px] px-4 rounded-xl bg-[#14532D] hover:bg-[#166534] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        className="flex min-h-[44px] w-full items-center gap-3 border-b border-white/[0.05] px-4 text-left text-[14px] font-medium text-[#E2E8F0] last:border-b-0 hover:bg-white/[0.07]"
                       >
-                        <UserPlus className="w-4 h-4" />
-                        Add “{searchQuery.trim()}” to the tree
+                        <Search className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
+                        <span className="truncate">{item}</span>
                       </button>
-                    </div>
-                  ) : (
-                    <ul role="listbox" className="divide-y divide-[#F4F0E8] max-h-72 overflow-y-auto p-1.5">
-                      {searchResults.map((p) => {
-                        const cleanKey = normalizeSearchName(p.name);
-                        const hasSameName =
-                          Boolean(cleanKey) &&
-                          searchResults.filter((other) => normalizeSearchName(other.name) === cleanKey).length > 1;
-                        const relHint = getSearchRelationHint(data, p.id);
-                        const subParts = [relHint, p.nickname ? `“${p.nickname}”` : '', p.hometown || ''].filter(Boolean);
-                        return (
-                          <li key={p.id}>
-                            <button
-                              type="button"
-                              onMouseDown={(e) => e.preventDefault()}
-                              onClick={() => handleSelectSearch(p.id)}
-                              className="w-full min-h-[48px] px-3 py-1.5 rounded-xl text-left hover:bg-[#F2F8F4] flex items-center justify-between gap-2.5 cursor-pointer"
-                            >
-                              <span className="flex items-center gap-2.5 min-w-0">
-                                <AvatarCircle person={p} size="xs" />
-                                <span className="min-w-0">
-                                  <span className="text-[13px] font-medium text-[#1C1917] flex items-center gap-1.5 truncate">
-                                    {p.isLate && (
-                                      <span
-                                        className="inline-block w-1.5 h-1.5 rounded-full bg-[#B95A5A] shrink-0"
-                                        aria-hidden="true"
-                                      />
-                                    )}
-                                    <span className="truncate">{formatFullName(p)}</span>
-                                  </span>
-                                  {subParts.length > 0 && (
-                                    <span
-                                      className={`block text-[11px] truncate ${
-                                        hasSameName && relHint ? 'text-[#14532D] font-medium' : 'text-[#78746E]'
-                                      }`}
-                                    >
-                                      {subParts.join(' · ')}
-                                    </span>
-                                  )}
-                                </span>
-                              </span>
-                              <span className="text-[10.5px] text-[#8C8276] shrink-0 hidden sm:inline">
-                                Enter
-                              </span>
-                            </button>
-                          </li>
-                        );
-                      })}
-                    </ul>
+                    )
+                  )}
+                  {searchQuery.trim() && searchSuggestions.length === 0 && (
+                    <p className="px-4 py-3 text-[13px] text-[#94A3B8]">
+                      Press Enter to search &ldquo;{searchQuery.trim()}&rdquo;
+                    </p>
                   )}
                 </div>
               )}
             </div>
 
-            {/* Top-Right Pill: Exact 44px height & matching 16px icons */}
-            <div ref={settingsRef} className="pointer-events-auto relative order-2 md:order-3 shrink-0">
-              <div className="floating-pill rounded-full h-11 px-1.5 flex items-center gap-1">
-                {installAppFn && (
-                  <button
-                    type="button"
-                    onClick={() => installAppFn()}
-                    title="Install ApnaParivar on this device"
-                    aria-label="Install app"
-                    className="h-9 px-3 rounded-full text-xs font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-                  >
-                    <MonitorDown className="w-4 h-4 text-[#14532D]" />
-                    <span className="hidden lg:inline">Install app</span>
-                  </button>
-                )}
-
-                {/* One button: preview first, then Download PDF, Save image or Print inside */}
-                <button
-                  type="button"
-                  onClick={() => openPrintPreview(selectedId ? 'direct' : 'full')}
-                  title="Preview, then download or print"
-                  aria-label="Download or print"
-                  className="h-9 px-3 rounded-full text-xs font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-                >
-                  <Download className="w-4 h-4 text-[#44403C]" />
-                  <span className="hidden lg:inline">Download / Print</span>
-                </button>
-
-                <span className="h-4 w-px bg-[#E5E5E0] mx-0.5" aria-hidden="true" />
-
-                {peopleCount === 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => ensureEditModeThen(() => setActiveModal({ type: 'createMember' }))}
-                    className="h-9 px-3.5 rounded-full bg-[#14532D] text-white text-xs font-medium hover:bg-[#166534] flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4" />
-                    Add First Person
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => switchModeSmoothly(isEditMode ? 'guest' : 'master')}
-                    className={`h-9 px-3.5 rounded-full text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer smooth-500 ${
-                      isEditMode
-                        ? 'bg-[#1C1917] text-white hover:bg-[#292524]'
-                        : 'bg-[#14532D] text-white hover:bg-[#166534]'
-                    }`}
-                  >
-                    {isEditMode ? (
-                      <>
-                        <Check className="w-3.5 h-3.5" />
-                        <span>Done Editing</span>
-                      </>
-                    ) : (
-                      <>
-                        <Pencil className="w-3.5 h-3.5" />
-                        <span>Edit Mode</span>
-                      </>
-                    )}
-                  </button>
-                )}
-
-                {validPinnedMeId && (
-                  <button
-                    type="button"
-                    onClick={handleGoToMe}
-                    title="Jump to yourself"
-                    aria-label="Jump to yourself"
-                    className="h-9 px-2.5 rounded-full text-xs font-semibold text-[#14532D] hover:bg-[#EEF5F0] flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                  >
-                    <Pin className="w-3.5 h-3.5" />
-                    <span>{t(lang, 'me')}</span>
-                  </button>
-                )}
-              </div>
-
-            </div>
-          </header>
-
-          {/* One-tap Continue saved Google Sheet prompt when showing demo data */}
-          {showContinueSheetPrompt && savedSheetLink.spreadsheetId && savedSheetLink.tabName && (
-            <div className="no-print fixed top-[68px] md:top-20 left-1/2 -translate-x-1/2 z-30 w-[min(94vw,470px)] floating-pill rounded-2xl px-4 py-2.5 shadow-lg flex flex-wrap items-center gap-2.5 border border-[#14532D]/20 bg-white">
-              <p className="flex-1 min-w-[180px] text-xs text-[#1C1917] leading-snug">
-                Continue <strong className="font-semibold">{savedSheetLink.tabName}</strong> from Google Sheets?
-              </p>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={loadingRemoteSheet}
-                  onClick={() =>
-                    void handleLoadRemoteSheetLatest(savedSheetLink.spreadsheetId!, savedSheetLink.tabName!)
-                  }
-                  className="h-8 px-3 rounded-full bg-[#14532D] hover:bg-[#166534] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-                >
-                  {loadingRemoteSheet ? 'Opening…' : 'Open'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDismissedContinueSheet(true)}
-                  className="h-8 px-2.5 rounded-full text-xs font-medium text-[#57544F] hover:bg-[#F4F0E8] cursor-pointer"
-                >
-                  Later
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Calm banner when background check spots newer edits in Google Sheets */}
-          {remoteSheetUpdate && !showContinueSheetPrompt && (
-            <div className="no-print fixed top-[68px] md:top-20 left-1/2 -translate-x-1/2 z-30 w-[min(94vw,470px)] floating-pill rounded-2xl px-4 py-2.5 shadow-lg flex flex-wrap items-center gap-2.5 border border-[#D97706]/30 bg-white">
-              <p className="flex-1 min-w-[180px] text-xs text-[#1C1917] leading-snug">
-                Your Google Sheet has newer changes — Load latest?
-              </p>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={loadingRemoteSheet}
-                  onClick={() =>
-                    void handleLoadRemoteSheetLatest(remoteSheetUpdate.spreadsheetId, remoteSheetUpdate.tabName)
-                  }
-                  className="h-8 px-3 rounded-full bg-[#14532D] hover:bg-[#166534] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-                >
-                  {loadingRemoteSheet ? 'Loading…' : 'Load'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLastGoogleSavedAt(remoteSheetUpdate.updatedAt);
-                    setRemoteSheetUpdate(null);
-                  }}
-                  className="h-8 px-2.5 rounded-full text-xs font-medium text-[#57544F] hover:bg-[#F4F0E8] cursor-pointer"
-                >
-                  Later
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Quiet banner when the tree changed since the owner last updated a shared link */}
-          {treeChangedSinceShare && !showContinueSheetPrompt && !remoteSheetUpdate && (
-            <div className="no-print fixed top-[68px] md:top-20 left-1/2 -translate-x-1/2 z-30 w-[min(94vw,470px)] floating-pill rounded-2xl px-4 py-2.5 shadow-lg flex flex-wrap items-center gap-2.5 border border-[#14532D]/20 bg-white">
-              <p className="flex-1 min-w-[180px] text-xs text-[#1C1917] leading-snug">
-                Your tree has changed. Update the shared link?
-              </p>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setInitialEditShareId(shareMeta.lastSharedId ?? null);
-                    setActiveModal({ type: 'shareLink' });
-                  }}
-                  className="h-8 px-3 rounded-full bg-[#14532D] hover:bg-[#166534] text-white text-xs font-semibold cursor-pointer"
-                >
-                  Update link
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDismissedTreeChanged(true)}
-                  className="h-8 px-2.5 rounded-full text-xs font-medium text-[#57544F] hover:bg-[#F4F0E8] cursor-pointer"
-                >
-                  Later
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* One-time backup reminder after a big import */}
-          {showBackupReminder && (
-            <div className="no-print fixed top-20 left-1/2 -translate-x-1/2 z-40 w-[min(92vw,460px)] floating-pill rounded-2xl px-4 py-3 shadow-lg flex flex-wrap items-center gap-3">
-              <p className="flex-1 min-w-[200px] text-xs text-[#1C1917] leading-snug">
-                This tree is saved only in this browser. Keep a backup copy so it is never lost.
-              </p>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    exportTreeJson(data);
-                    setShowBackupReminder(false);
-                    showNotice('Backup copy saved');
-                  }}
-                  className="h-9 px-3.5 rounded-full bg-[#14532D] hover:bg-[#166534] text-white text-xs font-semibold cursor-pointer"
-                >
-                  Save backup copy
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowBackupReminder(false)}
-                  className="h-9 px-3 rounded-full text-xs font-medium text-[#57544F] hover:bg-[#F4F0E8] cursor-pointer"
-                >
-                  Not now
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Bottom-Center Contextual Notices & Floating Tool Dock — Desktop only (minimal eye travel!) */}
-          <div className="no-print hidden md:flex fixed bottom-4 left-1/2 -translate-x-1/2 z-30 flex-col items-center gap-2 select-none pointer-events-none">
-            {saveError && (
-              <div className="pointer-events-auto rounded-2xl px-3.5 py-2 bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B] shadow-md flex items-center gap-2 max-w-md">
-                <span>{saveError}</span>
-                <button
-                  type="button"
-                  onClick={() => setSaveError(null)}
-                  aria-label="Dismiss error"
-                  className="p-0.5 text-[#991B1B]/70 shrink-0 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
-            {(pendingResumeDraft || pendingResumePersonId) && (
-              <div className="pointer-events-auto floating-pill rounded-2xl pl-3.5 pr-2 py-2 text-xs text-[#1C1917] flex items-center gap-2 shadow-md">
-                <span className="font-medium">Continue where you left off?</span>
-                <button
-                  type="button"
-                  onClick={handleResumeDraft}
-                  className="px-2.5 py-1 rounded-lg bg-[#14532D] text-white text-[11px] font-semibold cursor-pointer"
-                >
-                  Resume
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    clearFormDraft();
-                    setPendingResumeDraft(null);
-                    setPendingResumePersonId(null);
-                  }}
-                  className="px-2 py-1 rounded-lg text-[#66635E] hover:bg-[#F4F0E8] text-[11px] cursor-pointer"
-                >
-                  Discard
-                </button>
-              </div>
-            )}
-            {removedToast && (
-              <div className="pointer-events-auto floating-pill rounded-full pl-3.5 pr-2 py-1.5 text-xs font-medium text-[#1C1917] flex items-center gap-2 shadow-md smooth-500">
-                <span>Removed {removedToast}</span>
-                <button
-                  type="button"
-                  onClick={handleUndo}
-                  className="px-2.5 py-0.5 rounded-full bg-[#14532D] text-white text-[11px] font-semibold cursor-pointer"
-                >
-                  {t(lang, 'undo')}
-                </button>
-              </div>
-            )}
-            {!removedToast && saveNotice && (
-              <div className="pointer-events-auto floating-pill rounded-full px-3.5 py-1.5 text-xs font-medium text-[#14532D] inline-flex items-center gap-1.5 shadow-sm smooth-500">
-                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                <span>{saveNotice}</span>
-              </div>
-            )}
-            {!removedToast && !saveNotice && encouragement && (
-              <div className="pointer-events-auto floating-pill rounded-full pl-3.5 pr-2 py-1.5 text-xs font-medium text-[#14532D] flex items-center gap-2 shadow-sm smooth-500">
-                <span>{encouragement.text}</span>
-                <button
-                  type="button"
-                  onClick={() => setEncouragementState(dismissEncouragement(encouragement.id))}
-                  aria-label="Dismiss message"
-                  className="w-6 h-6 rounded-full flex items-center justify-center text-[#14532D]/70 hover:bg-[#ECFDF5] cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
-            <nav
-              aria-label="Canvas tools"
-              className="pointer-events-auto floating-pill h-11 rounded-full px-1.5 flex items-center gap-1"
+            {/* Filter pills (full width — no crowded Select pill clipping Plans) */}
+            <div
+              ref={filterStripRef}
+              role="tablist"
+              aria-label="Filter transactions"
+              onWheel={handleFilterWheel}
+              onPointerDown={(e) => {
+                const el = filterStripRef.current;
+                if (!el) return;
+                filterDragRef.current = {
+                  down: true,
+                  startX: e.clientX,
+                  scrollLeft: el.scrollLeft,
+                  moved: false,
+                };
+              }}
+              onPointerMove={(e) => {
+                const el = filterStripRef.current;
+                if (!el || !filterDragRef.current.down) return;
+                const dx = e.clientX - filterDragRef.current.startX;
+                if (Math.abs(dx) > 5) {
+                  filterDragRef.current.moved = true;
+                  el.scrollLeft = filterDragRef.current.scrollLeft - dx;
+                }
+              }}
+              onPointerUp={() => {
+                filterDragRef.current.down = false;
+              }}
+              onPointerCancel={() => {
+                filterDragRef.current.down = false;
+              }}
+              className="no-scrollbar flex w-full min-w-0 touch-pan-x overscroll-x-contain items-center gap-1.5 overflow-x-auto pb-0.5 [-webkit-overflow-scrolling:touch]"
             >
-              {/* Center Recenter button — automatically highlights gently when zoomed or panned away! */}
-              <button
-                type="button"
-                onClick={() => {
-                  if (selectedId) focusPerson(null);
-                  setRecenterNonce((n) => n + 1);
-                }}
-                title="Recenter whole family tree"
-                aria-label="Recenter tree"
-                className={`h-9 px-3.5 rounded-full flex items-center justify-center gap-1.5 text-xs font-medium cursor-pointer smooth-500 whitespace-nowrap ${
-                  isViewOffCenter
-                    ? 'bg-[#EAF3EE] border border-[#14532D]/30 text-[#14532D] shadow-2xs'
-                    : 'text-[#57544F] border border-transparent hover:bg-[#F4F0E8]'
-                }`}
-              >
-                <Crosshair className="w-4 h-4" />
-                <span>Recenter</span>
-              </button>
-
-
-              {selectedId && (
-                <>
-                  <span className="h-4 w-px bg-[#E5E5E0] mx-0.5" aria-hidden="true" />
+              {visibleFilterTabs.map((tab) => {
+                const active =
+                  activeFilter === tab && !searchQuery.trim() && selectedPills.length === 0;
+                const display =
+                  tab === 'All'
+                    ? t(lang, 'all')
+                    : tab === 'Today'
+                      ? t(lang, 'today')
+                      : tab === 'This Week'
+                        ? t(lang, 'thisWeek')
+                        : tab === 'Entertainment'
+                          ? 'Fun'
+                          : tab === 'Subscriptions'
+                            ? 'Plans'
+                            : tab;
+                return (
                   <button
+                    key={tab}
+                    role="tab"
                     type="button"
-                    onClick={() => setDirectLineOnly((v) => !v)}
-                    title="Show only this person's family line"
-                    aria-pressed={directLineOnly}
-                    className={`h-9 px-3 rounded-full flex items-center gap-1.5 text-xs font-medium whitespace-nowrap cursor-pointer smooth-500 ${
-                      directLineOnly
-                        ? 'bg-[#14532D] text-white'
-                        : 'text-[#1C1917] hover:bg-[#F4F0E8]'
+                    aria-selected={active}
+                    onClick={() => {
+                      if (filterDragRef.current.moved) return;
+                      setSearchQuery('');
+                      setSelectedPills([]);
+                      setActiveFilter(tab);
+                    }}
+                    className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-full px-3.5 text-[13px] font-medium transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
+                      active
+                        ? 'bg-white text-[#0F172A]'
+                        : 'bg-white/[0.06] text-[#94A3B8] hover:bg-white/[0.11] hover:text-white'
                     }`}
                   >
-                    <GitFork className="w-4 h-4" />
-                    <span className="hidden sm:inline">Only This Line</span>
+                    {display}
                   </button>
-                </>
-              )}
+                );
+              })}
 
-              {isEditMode && (
-                <>
-                  <span className="h-4 w-px bg-[#E5E5E0] mx-0.5" aria-hidden="true" />
-                  <button
-                    type="button"
-                    onClick={handleUndo}
-                    disabled={past.length === 0}
-                    title="Undo (Ctrl+Z)"
-                    aria-label="Undo last change"
-                    className="w-9 h-9 rounded-full flex items-center justify-center text-[#44403C] hover:bg-[#F4F0E8] disabled:opacity-35 cursor-pointer"
+              {/* Personalized item pills: tap 1 or many to filter together, or tap × to remove */}
+              {personalizedChips.map((item) => {
+                const active = selectedPills.some(
+                  (p) => p.trim().toLowerCase() === item.toLowerCase()
+                );
+                return (
+                  <div
+                    key={`chip:${item}`}
+                    style={
+                      active
+                        ? {
+                            backgroundColor: 'var(--accent)',
+                            color: '#FFFFFF',
+                          }
+                        : {
+                            boxShadow: 'inset 0 0 0 1px var(--accent-soft)',
+                            color: 'var(--accent-text)',
+                          }
+                    }
+                    className={`inline-flex min-h-[36px] shrink-0 items-center whitespace-nowrap rounded-full transition-all ${
+                      active ? '' : 'bg-white/[0.04] hover:bg-white/[0.1]'
+                    }`}
                   >
-                    <Undo2 className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleRedo}
-                    disabled={future.length === 0}
-                    title="Redo (Ctrl+Y)"
-                    aria-label="Redo change"
-                    className="w-9 h-9 rounded-full flex items-center justify-center text-[#44403C] hover:bg-[#F4F0E8] disabled:opacity-35 cursor-pointer"
-                  >
-                    <Redo2 className="w-4 h-4" />
-                  </button>
-                </>
+                    <button
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        if (filterDragRef.current.moved) return;
+                        setActiveFilter('All');
+                        setSearchQuery('');
+                        setSelectedPills((prev) =>
+                          prev.some((p) => p.trim().toLowerCase() === item.toLowerCase())
+                            ? prev.filter((p) => p.trim().toLowerCase() !== item.toLowerCase())
+                            : [...prev, item]
+                        );
+                      }}
+                      className="min-h-[36px] rounded-l-full pl-3.5 pr-1 text-[13px] font-medium transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                    >
+                      {item}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${item}`}
+                      title={`Remove ${item}`}
+                      onClick={() => {
+                        if (filterDragRef.current.moved) return;
+                        handleRemovePill(item);
+                      }}
+                      className={`mr-1 flex h-6 w-6 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
+                        active
+                          ? 'text-white/80 hover:bg-white/20 hover:text-white'
+                          : 'text-[#94A3B8] hover:bg-white/[0.14] hover:text-white'
+                      }`}
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
+
+              {selectedPills.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (filterDragRef.current.moved) return;
+                    setSelectedPills([]);
+                  }}
+                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-white/[0.12] bg-white/[0.06] px-3 text-[12.5px] font-medium text-[#CBD5E1] transition-colors hover:bg-white/[0.12] hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  <span>
+                    {t(lang, 'clear')}{selectedPills.length > 1 ? ` (${selectedPills.length})` : ''}
+                  </span>
+                </button>
               )}
-            </nav>
+            </div>
+
+            {/* Tiny inline filtered total when searching or filtering */}
+            {isFilterActive && filteredTransactions.length > 0 && (
+              <div className="flex items-center justify-end px-2 text-[12px] font-medium text-[#94A3B8] tabular-nums">
+                <span>
+                  {filteredTransactions.length}{' '}
+                  {filteredTransactions.length === 1
+                    ? t(lang, 'entrySingular')
+                    : t(lang, 'entries')}{' '}
+                  ·{' '}
+                  <strong className="text-white">
+                    {formatMoney(filteredTotal, state.settings.currency, { compact: true })}
+                  </strong>
+                </span>
+              </div>
+            )}
+
+            {/* Main Transaction List (supports left/right swipe across filter views) */}
+            <section
+              key={`${activeFilter}|${selectedMonth}|${selectedPills.join(',')}`}
+              aria-label="Recent transactions"
+              onTouchStart={handleListTouchStart}
+              onTouchEnd={handleListTouchEnd}
+              className="animate-filter-slide divide-y divide-white/[0.06] rounded-[24px] border border-white/[0.08] bg-[#10141C]/85 px-2 backdrop-blur-sm"
+            >
+              {state.transactions.length === 0 ? (
+                <div className="px-5 py-11 text-center">
+                  <div
+                    className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl text-white"
+                    style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-text)' }}
+                  >
+                    <Mic className="h-5 w-5" />
+                  </div>
+                  <p className="mt-3 text-[16px] font-semibold text-white">
+                    {t(lang, 'startTracking')}
+                  </p>
+                  <p className="mx-auto mt-1.5 max-w-[290px] text-[13px] leading-relaxed text-[#94A3B8]">
+                    Tap the glowing mic below and say <strong className="text-white">&ldquo;Tea 20&rdquo;</strong>, or tap the keyboard button to type manually.
+                  </p>
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => startVoice(false)}
+                      style={{ backgroundColor: 'var(--accent)' }}
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-4 text-[13px] font-semibold text-white transition-opacity hover:opacity-90"
+                    >
+                      <Mic className="h-3.5 w-3.5" />
+                      <span>{t(lang, 'speakFirst')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setManualDraft({})}
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-white/[0.08] px-4 text-[13px] font-medium text-[#E2E8F0] hover:bg-white/[0.14]"
+                    >
+                      <Keyboard className="h-3.5 w-3.5" />
+                      <span>{t(lang, 'typeManually')}</span>
+                    </button>
+                  </div>
+                </div>
+              ) : filteredTransactions.length === 0 ? (
+                <div className="px-4 py-10 text-center">
+                  <p className="text-[15px] font-medium text-[#CBD5E1]">
+                    {!stats.isCurrentMonth
+                      ? `No entries in ${formatMonthLabel(selectedMonth)}`
+                      : searchQuery.trim()
+                        ? `0 of ${state.transactions.length} entries match “${searchQuery.trim()}”`
+                        : selectedPills.length > 0
+                          ? `0 of ${state.transactions.length} entries match ${selectedPills.join(', ')}`
+                          : t(lang, 'noMatching')}
+                  </p>
+                  <p className="mt-1 text-[13px] text-[#64748B]">
+                    {stats.isCurrentMonth
+                      ? `All ${state.transactions.length} saved entries are safe — clear the filter to see them.`
+                      : 'Jump straight back to this month to see your latest entries.'}
+                  </p>
+                  <div className="mt-4 flex justify-center gap-2">
+                    {stats.isCurrentMonth ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveFilter('All');
+                          setSelectedPills([]);
+                          setSearchQuery('');
+                        }}
+                        style={{ backgroundColor: 'var(--accent)' }}
+                        className="inline-flex min-h-[40px] items-center justify-center rounded-full px-5 text-[13px] font-semibold text-white transition-opacity hover:opacity-90 active:scale-95"
+                      >
+                        {searchQuery.trim() || selectedPills.length > 0
+                          ? 'Clear search'
+                          : t(lang, 'showAll')}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedMonth(currentMonth);
+                          setActiveFilter('All');
+                        }}
+                        style={{ backgroundColor: 'var(--accent)' }}
+                        className="inline-flex min-h-[40px] items-center justify-center rounded-full px-5 text-[13px] font-semibold text-white transition-opacity hover:opacity-90 active:scale-95"
+                      >
+                        {t(lang, 'backToThisMonth')}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                filteredTransactions.slice(0, effectiveLimit).map((tx, idx, list) => {
+                  const meta = getCategoryMeta(tx.category as CategoryId);
+                  const smartEmoji = getSmartEmoji(tx.note, tx.category as CategoryId);
+                  const isIncome = tx.type === 'income';
+                  const isHighlighted = highlightedId === tx.id;
+                  const isChecked = selectedIds.includes(tx.id);
+                  const showEarlierDivider =
+                    stats.isCurrentMonth &&
+                    activeFilter === 'All' &&
+                    !searchQuery.trim() &&
+                    selectedPills.length === 0 &&
+                    idx > 0 &&
+                    isWithinLast7Days(list[idx - 1].date) &&
+                    !isWithinLast7Days(tx.date);
+
+                  return (
+                    <Fragment key={tx.id}>
+                      {showEarlierDivider && (
+                        <div
+                          aria-hidden="true"
+                          className="px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#64748B]"
+                        >
+                          {t(lang, 'earlier')}
+                        </div>
+                      )}
+                      <button
+                        ref={(el) => {
+                          rowNodesRef.current[tx.id] = el;
+                        }}
+                        type="button"
+                        aria-pressed={selectMode ? isChecked : undefined}
+                        onPointerDown={(e) => {
+                          if (e.button === 0 || e.pointerType !== 'mouse') {
+                            startRowLongPress(tx.id, e.clientX, e.clientY);
+                          }
+                        }}
+                        onPointerMove={(e) => moveRowLongPress(e.clientX, e.clientY)}
+                        onPointerUp={cancelRowLongPress}
+                        onPointerCancel={cancelRowLongPress}
+                        onPointerLeave={cancelRowLongPress}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                        }}
+                        onClick={() => {
+                          if (longPressFiredRef.current) {
+                            longPressFiredRef.current = false;
+                            return;
+                          }
+                          if (selectMode) {
+                            toggleSelectRow(tx.id);
+                          } else {
+                            setManualDraft(tx);
+                          }
+                        }}
+                        style={
+                          isChecked
+                            ? {
+                                backgroundColor: 'var(--accent-soft)',
+                                boxShadow: 'inset 0 0 0 1px var(--accent-ring)',
+                              }
+                            : undefined
+                        }
+                        className={`flex min-h-[66px] w-full select-none items-center gap-3 rounded-2xl px-2.5 py-2.5 text-left transition-colors hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
+                          isHighlighted ? 'animate-entry-highlight' : ''
+                        }`}
+                      >
+                        {selectMode && (
+                          <span
+                            aria-hidden="true"
+                            style={
+                              isChecked
+                                ? { backgroundColor: 'var(--accent)', borderColor: 'var(--accent)' }
+                                : undefined
+                            }
+                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                              isChecked ? 'text-white' : 'border-white/30 bg-transparent'
+                            }`}
+                          >
+                            {isChecked && <Check className="h-3.5 w-3.5 stroke-[3]" />}
+                          </span>
+                        )}
+
+                        <div
+                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-[20px]"
+                          style={{ backgroundColor: meta.bgTint }}
+                          aria-hidden="true"
+                        >
+                          {smartEmoji}
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <p className="truncate text-[14.5px] font-semibold text-[#F1F5F9]">
+                              {tx.note}
+                            </p>
+                            {isHighlighted && (
+                              <span
+                                style={{
+                                  backgroundColor: 'var(--accent-soft)',
+                                  color: 'var(--accent-text)',
+                                }}
+                                className="shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10.5px] font-semibold"
+                              >
+                                {t(lang, 'justAdded')}
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-[#94A3B8]">
+                            <span className="shrink-0">{meta.label}</span>
+                            <span aria-hidden="true" className="shrink-0">·</span>
+                            <span className="shrink-0 whitespace-nowrap">{formatReadableDate(tx.date)}</span>
+                            {tx.paymentMode && (
+                              <>
+                                <span aria-hidden="true" className="shrink-0">·</span>
+                                <span className="min-w-0 truncate">
+                                  {tx.paymentMode === 'UPI/Online' ? 'UPI' : tx.paymentMode}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="shrink-0 text-right">
+                          <p className="text-[15px] font-semibold text-[#F8FAFC] tabular-nums">
+                            {formatMoney(Math.abs(tx.amount), state.settings.currency, {
+                              compact: true,
+                            })}
+                          </p>
+                        </div>
+                      </button>
+                    </Fragment>
+                  );
+                })
+              )}
+            </section>
+
+            {/* Clean pagination button — auto-absorbs 1–3 orphan entries so there's never a lonely last row */}
+            {filteredTransactions.length > effectiveLimit && (
+              <div className="flex justify-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => setVisibleLimit((n) => n + PAGE_SIZE)}
+                  className="min-h-[42px] rounded-full border border-white/[0.1] bg-white/[0.06] px-5 text-[13px] font-medium text-[#E2E8F0] transition-colors hover:bg-white/[0.12] active:scale-95"
+                >
+                  {t(lang, 'showMore')} {Math.min(PAGE_SIZE, filteredTransactions.length - effectiveLimit)}
+                  {t(lang, 'more') ? ` ${t(lang, 'more')}` : ''}
+                  <span className="ml-1.5 text-[#64748B]">
+                    ({filteredTransactions.length - effectiveLimit} {t(lang, 'left')})
+                  </span>
+                </button>
+              </div>
+            )}
           </div>
+        </div>
+      </div>
 
-          {/* Quiet Bottom-Left Love/Share & Maker Credit (hidden when drawer is open on mobile!) */}
-          <div className={`no-print fixed bottom-4 left-4 z-20 hidden sm:flex items-center gap-2.5 floating-pill rounded-full pl-4 pr-1 h-11 text-xs text-[#57544F] select-none ${selectedId ? 'md:flex' : ''}`}>
-            <span>Love this? Share with friends</span>
+      {/* Pinned non-flickering 5-second stacked Undo toast (list never jumps!) */}
+      {deletedStack.length > 0 && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-[148px] z-40 flex justify-center px-4">
+          <div
+            role="status"
+            className="animate-toast-in pointer-events-auto flex w-full max-w-[360px] items-center justify-between gap-3 rounded-2xl border border-white/[0.14] bg-[#161B26]/95 px-4 py-2.5 shadow-2xl backdrop-blur-md"
+          >
+            <span className="truncate text-[13px] text-[#E2E8F0]">
+              {deletedStack.length === 1
+                ? `Deleted ${deletedStack[0].note}`
+                : `Deleted ${deletedStack.length} entries`}
+            </span>
             <button
               type="button"
-              onClick={handleShareApp}
-              title="Share ApnaParivar with friends & family"
-              aria-label="Share ApnaParivar"
-              className="h-9 px-5 rounded-full bg-[#14532D] hover:bg-[#166534] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              onClick={handleUndoDelete}
+              style={{ color: 'var(--accent-text)' }}
+              className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-full bg-white/[0.1] px-3 text-[12.5px] font-semibold hover:bg-white/[0.16]"
             >
-              <Share2 className="w-4 h-4" />
-              Share
+              <Undo2 className="h-3.5 w-3.5" />
+              <span>{t(lang, 'undo')}</span>
             </button>
           </div>
-
-          {/* Gentle first-time whisper hint (disappears forever after first tap — desktop only) */}
-          {showTapHint && !selectedId && (
-            <div className="no-print hidden md:block fixed bottom-[68px] left-1/2 -translate-x-1/2 z-20 pointer-events-none">
-              <div className="px-3.5 py-1.5 rounded-full bg-[#1C1917]/82 text-white text-[11px] font-medium shadow-sm whitespace-nowrap backdrop-blur-[4px]">
-                Tap any person to see their family line
-              </div>
-            </div>
-          )}
-
-          {/* Single Unified Person Profile Sheet (Desktop side drawer / Mobile flush bottom sheet with peek & full snap heights) */}
-          <MemberDrawer
-            data={data}
-            personId={(isMobileViewport ? !mobileSheetMode : !desktopProfileOpen) ? null : selectedId}
-            roleMode={roleMode}
-            selection={selection}
-            showDemoBanner={showDemoBanner}
-            pinnedMeId={validPinnedMeId}
-            lang={lang}
-            mobileSheetMode={isMobileViewport ? (mobileSheetMode ?? 'peek') : 'full'}
-            onChangeMobileSheetMode={(m) => setMobileSheetMode(m)}
-            onShowFamilyTree={(id) => {
-              setSelectedId(id);
-              setDirectLineOnly(true);
-              setMobileSheetMode(null);
-              setShowLineRequest({
-                personId: id,
-                mode: validPinnedMeId === id ? 'me' : 'line',
-                nonce: Date.now(),
-              });
-            }}
-            onTogglePinMe={handleTogglePinMe}
-            onClose={() => {
-              if (isMobileViewport) {
-                setMobileSheetMode(null);
-              } else {
-                setDesktopProfileOpen(false);
-              }
-            }}
-            onJumpToPerson={(id) => {
-              if (isMobileViewport) {
-                setSelectedId(id);
-                setScrollToPersonRequest({ personId: id, nonce: Date.now() });
-              } else {
-                focusPerson(id, true);
-              }
-            }}
-            onDownloadPersonTree={(id) => {
-              setSelectedId(id);
-              openPrintPreview('direct');
-            }}
-            onQuickUpdatePhoto={handleQuickUpdatePhoto}
-            onQuickUpdateCover={handleQuickUpdateCover}
-            onQuickRename={handleQuickRename}
-            onOpenEdit={(id) => ensureEditModeThen(() => setActiveModal({ type: 'editMember', personId: id }))}
-            onOpenAddParents={(id) => ensureEditModeThen(() => setActiveModal({ type: 'addParents', personId: id }))}
-            onOpenAddSpouse={(id) => ensureEditModeThen(() => setActiveModal({ type: 'addSpouse', personId: id }))}
-            onOpenAddChildren={(id) => ensureEditModeThen(() => setActiveModal({ type: 'addChildren', personId: id }))}
-            onDuplicateSibling={(id) => ensureEditModeThen(() => handleDuplicateSibling(id))}
-            onDeletePerson={handleDeletePerson}
-            onAddAlbumPhoto={handleAddAlbumPhoto}
-            onRemoveAlbumPhoto={handleRemoveAlbumPhoto}
-            onSubmitSuggestion={handleSubmitSuggestion}
-          />
-        </>
+        </div>
       )}
 
-      {/* Active Modals */}
-      {activeModal.type === 'createMember' && (
-        <MemberFormModal
-          mode="create"
-          data={data}
-          initialDraft={activeModal.draft as Partial<MemberFormPayload>}
-          onDraftChange={(vals) => handleSaveDraft('createMember', undefined, vals)}
-          onClearDraft={clearFormDraft}
-          onSave={handleCreateMember}
-          onClose={() => setActiveModal({ type: 'none' })}
-        />
+      {/* 5-second Undo Edit toast */}
+      {undoEdit && deletedStack.length === 0 && (
+        <div
+          role="status"
+          className="animate-toast-in fixed inset-x-0 bottom-[132px] z-40 flex justify-center px-4"
+        >
+          <div className="flex max-w-[360px] items-center gap-3 rounded-full border border-white/[0.14] bg-[#161B26]/95 px-4 py-2 text-[13px] text-white shadow-2xl backdrop-blur-md">
+            <span>Updated {undoEdit.note}</span>
+            <button
+              type="button"
+              onClick={() => {
+                const prevTx = undoEdit;
+                setUndoEdit(null);
+                setState((prev) => ({
+                  ...prev,
+                  transactions: prev.transactions.map((t) =>
+                    t.id === prevTx.id ? prevTx : t
+                  ),
+                }));
+                if (userRef.current) {
+                  pendingCloudDeletesRef.current.delete(prevTx.id);
+                  pendingCloudUpsertsRef.current.set(prevTx.id, prevTx);
+                  void upsertExpenseInCloud(userRef.current.uid, prevTx)
+                    .then(() => pendingCloudUpsertsRef.current.delete(prevTx.id))
+                    .catch(() => setSyncStatus('offline'));
+                }
+                showHint('Change undone.', 1800);
+              }}
+              style={{ color: 'var(--accent-text)' }}
+              className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-full bg-white/[0.1] px-3 text-[12.5px] font-semibold hover:bg-white/[0.16]"
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+              <span>{t(lang, 'undo')}</span>
+            </button>
+          </div>
+        </div>
       )}
 
-      {activeModal.type === 'editMember' && data.people[activeModal.personId] && (
-        <MemberFormModal
-          mode="edit"
-          data={data}
-          initial={data.people[activeModal.personId]}
-          initialDraft={activeModal.draft as Partial<MemberFormPayload>}
-          onDraftChange={(vals) => handleSaveDraft('editMember', activeModal.personId, vals)}
-          onClearDraft={clearFormDraft}
-          onSave={(payload) => handleEditMember(activeModal.personId, payload)}
-          onClose={() => setActiveModal({ type: 'none' })}
-        />
-      )}
-
-      {activeModal.type === 'addParents' && data.people[activeModal.personId] && (
-        <AddParentsModal
-          child={data.people[activeModal.personId]}
-          initialDraft={activeModal.draft}
-          onDraftChange={(vals) => handleSaveDraft('addParents', activeModal.personId, vals)}
-          onClearDraft={clearFormDraft}
-          onSave={(payload) => handleAddParents(activeModal.personId, payload)}
-          onClose={() => setActiveModal({ type: 'none' })}
-        />
-      )}
-
-      {activeModal.type === 'addSpouse' && data.people[activeModal.personId] && (
-        <AddSpouseModal
-          data={data}
-          target={data.people[activeModal.personId]}
-          existingUnionCount={getUnionsForPerson(data, activeModal.personId).length}
-          initialDraft={activeModal.draft}
-          onDraftChange={(vals) => handleSaveDraft('addSpouse', activeModal.personId, vals)}
-          onClearDraft={clearFormDraft}
-          onSave={(payload) => handleAddSpouse(activeModal.personId, payload)}
-          onClose={() => setActiveModal({ type: 'none' })}
-        />
-      )}
-
-      {activeModal.type === 'addChildren' && data.people[activeModal.personId] && (
-        <AddChildrenModal
-          data={data}
-          parentPersonId={activeModal.personId}
-          initialDraft={activeModal.draft}
-          onDraftChange={(vals) => handleSaveDraft('addChildren', activeModal.personId, vals)}
-          onClearDraft={clearFormDraft}
-          onSave={(unionId, kids) => handleAddChildren(activeModal.personId, unionId, kids)}
-          onClose={() => setActiveModal({ type: 'none' })}
-        />
-      )}
-
-      {activeModal.type === 'printPreview' && (
-        <PrintPreviewModal
-          data={data}
-          generations={generations}
-          selection={selection}
-          initialScope={activeModal.scope}
-          preparedFor={preparedFor}
-          onChangePreparedFor={(text) => {
-            setPreparedFor(text);
-            savePreparedFor(text);
+      {/* Unified Calm Bottom Voice Dock (hidden while typing in Search so it never covers the keyboard) */}
+      {!(searchFocused && !searchVoiceActive) && (
+        <VoiceDock
+          orbState={orbState}
+          language={lang}
+          detectedType={detectedVoiceType}
+          interimText={voice.interimText}
+          livePills={livePills}
+          statusHint={statusHint}
+          onTapStartStop={() => {
+            stopSpeaking();
+            if (voice.isActive) {
+              voice.stop();
+            } else {
+              startVoice(false);
+            }
           }}
-          onClose={() => setActiveModal({ type: 'none' })}
+          onHoldStart={() => {
+            stopSpeaking();
+            if (!voice.isActive) {
+              startVoice(true);
+            }
+          }}
+          onHoldEnd={() => {
+            if (holdModeRef.current && voice.isActive) {
+              voice.stop();
+            }
+          }}
+          onOpenPersonalize={() => setShowOnboarding(true)}
+          onOpenManual={() => {
+            stopSpeaking();
+            voice.cancel();
+            setManualDraft({});
+          }}
         />
       )}
 
-      {activeModal.type === 'suggestions' && (
-        <SuggestionsModal
-          suggestions={suggestions}
-          onApprove={handleApproveSuggestion}
-          onDismiss={handleDismissSuggestion}
-          onClose={() => setActiveModal({ type: 'none' })}
+      {/* Voice Confirmation Card (supports multi-item queue, extra-details notice, alias hint, Other hint & typo guard) */}
+      {pendingVoice && (
+        <VoiceConfirmSheet
+          parsed={pendingVoice}
+          currency={state.settings.currency}
+          typicalAmount={pendingTypoWarning}
+          queueIndex={voiceQueueIndex}
+          queueTotal={voiceQueue.length}
+          onConfirm={handleConfirmVoiceEntry}
+          onEditFull={(entry) => {
+            advanceVoiceQueue();
+            setManualDraft(entry);
+          }}
+          onCancel={() => {
+            if (voiceQueue.length > 1) {
+              advanceVoiceQueue();
+              showHint('Skipped entry.', 1600);
+            } else {
+              setVoiceQueue([]);
+              setVoiceQueueIndex(0);
+              showHint('Cancelled.', 1800);
+            }
+          }}
         />
       )}
 
-
-      {activeModal.type === 'shareLink' && (
-        <ShareLinkModal
-          data={data}
-          preparedFor={preparedFor}
-          isSignedIn={Boolean(googleUser)}
-          initialEditShareId={initialEditShareId}
-          onRenameTreeTitle={handleRenameTreeTitle}
-          onShareSaved={(shareId) => {
-            const nextMeta = saveShareMeta({
-              lastSharedId: shareId,
-              lastSharedSignature: computeTreeSignature(data),
-            });
-            setShareMeta(nextMeta);
-            setDismissedTreeChanged(false);
-          }}
-          onInboxSeen={() => {
-            const nextMeta = saveShareMeta({ lastSeenInboxAt: Date.now() });
-            setShareMeta(nextMeta);
-            setShareInboxCount(0);
-          }}
-          onSignIn={async () => {
-            const res = await signInWithGoogle();
-            setGoogleUser(res.user);
-            setGoogleToken(res.accessToken);
-          }}
+      {/* Unified Add / Edit Expense & Reminder Drawer */}
+      {(manualDraft !== null || editingReminder !== null) && (
+        <ManualEntryDrawer
+          currency={state.settings.currency}
+          language={lang}
+          selectedInterests={state.settings.selectedInterests}
+          transactions={state.transactions}
+          customQuickItems={state.settings.customQuickItems}
+          initialEntry={manualDraft ?? undefined}
+          initialReminder={editingReminder}
+          forceReminderMode={forceReminderMode}
+          onSave={handleSaveManual}
+          onSaveReminder={handleSaveReminder}
+          onDelete={handleDeleteEntry}
+          onDeleteReminder={handleDeleteReminder}
           onClose={() => {
-            setInitialEditShareId(null);
-            setActiveModal({ type: 'none' });
+            const shouldReturn = returnToRemindersRef.current;
+            returnToRemindersRef.current = false;
+            setManualDraft(null);
+            setEditingReminder(null);
+            setForceReminderMode(false);
+            if (shouldReturn) setShowReminders(true);
           }}
         />
       )}
 
-      {activeModal.type === 'googleSheets' && (
-        <GoogleSheetsModal
-          user={googleUser}
-          accessToken={googleToken}
-          currentTree={data}
-          highlightSignIn={highlightSignIn}
+      {/* Personalization Sheet */}
+      {showOnboarding && (
+        <InterestOnboarding
+          initialSelected={state.settings.selectedInterests}
+          onComplete={(selectedIds, quickItems) => {
+            handleUpdateSettings({
+              hasCompletedOnboarding: true,
+              selectedInterests: selectedIds,
+              customQuickItems: quickItems,
+            });
+            const allowedKeys = new Set(
+              Object.values(quickItems)
+                .flat()
+                .map((x) => x.trim().toLowerCase())
+            );
+            setSelectedPills((prev) =>
+              prev.filter((p) => allowedKeys.has(p.trim().toLowerCase()))
+            );
+            setShowOnboarding(false);
+            setShowPersonalizeHighlight(true);
+            if (personalizeBannerTimerRef.current !== null) {
+              window.clearTimeout(personalizeBannerTimerRef.current);
+            }
+            showHint('Categories updated', 2200);
+          }}
+          onSkip={() => setShowOnboarding(false)}
+        />
+      )}
+
+      {/* Settings Modal */}
+      {showSettings && (
+        <SettingsModal
+          settings={state.settings}
+          isDemo={Boolean(state.isDemo)}
+          entryCount={state.transactions.length}
+          installStatus={installStatus}
+          user={user}
+          authBusy={authBusy}
+          authError={authError}
+          syncStatus={syncStatus}
+          autoFocusBudget={autoFocusBudget}
           onSignIn={async () => {
-            const res = await signInWithGoogle();
-            setGoogleUser(res.user);
-            setGoogleToken(res.accessToken);
-            return res.accessToken;
+            setAuthBusy(true);
+            setAuthError(null);
+            try {
+              await signInWithGoogle();
+              showHint('Signed in — syncing your expenses!', 2400);
+            } catch (err) {
+              setAuthError(getReadableAuthError(err));
+            } finally {
+              setAuthBusy(false);
+            }
           }}
-          onSignOut={() => {
-            setActiveModal({ type: 'none' });
-            setShowSignOutConfirm(true);
+          onSignInRedirect={async () => {
+            setAuthBusy(true);
+            setAuthError(null);
+            try {
+              await signInWithGoogleRedirect();
+            } catch (err) {
+              setAuthError(getReadableAuthError(err));
+              setAuthBusy(false);
+            }
           }}
-          onTokenExpired={() => {
-            clearGoogleAccessToken();
-            setGoogleToken(null);
+          onSignOut={async () => {
+            try {
+              if (settingsSyncTimerRef.current !== null) {
+                window.clearTimeout(settingsSyncTimerRef.current);
+                settingsSyncTimerRef.current = null;
+              }
+              saveSafetySnapshot('Before sign out', stateRef.current);
+              setSafetySnapshots(loadSafetySnapshots());
+              await signOutFromGoogle();
+              cloudInitializedUidRef.current = null;
+              pendingCloudUpsertsRef.current.clear();
+              pendingCloudDeletesRef.current.clear();
+              pendingCloudRemUpsertsRef.current.clear();
+              pendingCloudRemDeletesRef.current.clear();
+              pendingSettingsSyncRef.current = null;
+              setCloudUploadText(null);
+              setPendingCloudMerge(null);
+              setAuthError(null);
+              const fresh = createDefaultSettings(state.settings.currency);
+              setState({
+                transactions: [],
+                reminders: [],
+                settings: {
+                  ...fresh,
+                  language: state.settings.language,
+                  accentTheme: state.settings.accentTheme,
+                  hasSeenGuide: true,
+                },
+                isDemo: false,
+              });
+              setShowSettings(false);
+              showHint('Signed out — screen cleared. Sign in anytime to restore your account.', 3200);
+            } catch {
+              showHint('Could not sign out right now.', 2400);
+            }
           }}
-          onLoadTree={(nextTree, tabName, notes) => {
-            nextTree.treeTitle = deriveFamilyTitleFromSheet(nextTree, tabName);
-            setPast((h) => [...h.slice(-24), data]);
-            setFuture([]);
-            setData(nextTree);
-            setCollapsedUnionIds(new Set());
-            setTreeResetKey((k) => k + 1);
-            setRecenterNonce((n) => n + 1);
-            focusPerson(null);
-            setLastGoogleSavedSig(computeTreeSignature(nextTree));
-            setLastGoogleSavedAt(nextTree.updatedAt || new Date().toISOString());
-            setRemoteSheetUpdate(null);
-            setDismissedContinueSheet(true);
-            showNotice(
-              notes.length > 0
-                ? `Loaded “${tabName}” (${notes.length} note${notes.length === 1 ? '' : 's'} checked)`
-                : `Loaded “${tabName}” from Google Sheets`
+          onDeleteCloudData={async () => {
+            if (!user) return;
+            try {
+              await deleteAllCloudUserData(user.uid);
+              showHint('Cloud copy deleted.', 2600);
+            } catch {
+              showHint('Could not delete cloud copy right now.', 2600);
+            }
+          }}
+          onUpdateSettings={(patch) => {
+            handleUpdateSettings(patch);
+            if (patch.currency) {
+              showHint(`Currency set to ${patch.currency}`, 2000);
+            }
+          }}
+          onExportSheet={() => {
+            setShowSettings(false);
+            if (state.transactions.length === 0) {
+              showHint('No expenses to download yet.', 2600);
+              return;
+            }
+            setShowExportConfirm(true);
+          }}
+          onImportBackup={handleRestoreFile}
+          onShare={() => {
+            void handleShare();
+          }}
+          onReplayGuide={() => {
+            setShowSettings(false);
+            setShowGuide(true);
+          }}
+          onOpenFeedback={() => {
+            setShowSettings(false);
+            setShowFeedback(true);
+          }}
+          onOpenMicHelp={() => {
+            setShowSettings(false);
+            setMicHelpReason('permission');
+          }}
+          onOpenPrivacy={() => {
+            setShowSettings(false);
+            setShowPrivacy(true);
+          }}
+          reminderCount={activeReminders.filter((r) => !r.paused).length}
+          latestSnapshotLabel={safetySnapshots[0]?.label ?? null}
+          onRecoverSnapshot={() => {
+            const latest = safetySnapshots[0];
+            if (!latest) return;
+            setShowSettings(false);
+            runWithBusyOverlay('restoring', 550, () => {
+              setState({ ...latest.state, isDemo: false });
+            });
+            if (userRef.current) {
+              void syncBackupToCloud(
+                'merge',
+                latest.state.transactions,
+                latest.state.reminders ?? [],
+                latest.state.settings
+              );
+            }
+            showHint(`Recovered ${latest.state.transactions.length} entries.`, 2800);
+          }}
+          onOpenReminders={() => {
+            setShowSettings(false);
+            setShowReminders(true);
+          }}
+          onInstallApp={async () => {
+            const outcome = await installStatus.promptInstall();
+            if (outcome === 'accepted') {
+              showHint('Kharcha installed!', 2600);
+            } else if (outcome === 'unavailable') {
+              showHint('Use your browser menu → Add to Home screen.', 3200);
+            }
+          }}
+          onResetAll={async () => {
+            saveSafetySnapshot('Before clear device', stateRef.current);
+            setSafetySnapshots(loadSafetySnapshots());
+            const fresh = createDefaultSettings(state.settings.currency);
+            setShowSettings(false);
+            const wasSignedIn = Boolean(userRef.current);
+            if (wasSignedIn) {
+              if (settingsSyncTimerRef.current !== null) {
+                window.clearTimeout(settingsSyncTimerRef.current);
+                settingsSyncTimerRef.current = null;
+              }
+              await signOutFromGoogle().catch(() => {});
+              cloudInitializedUidRef.current = null;
+              pendingCloudUpsertsRef.current.clear();
+              pendingCloudDeletesRef.current.clear();
+              pendingCloudRemUpsertsRef.current.clear();
+              pendingCloudRemDeletesRef.current.clear();
+              pendingSettingsSyncRef.current = null;
+              setCloudUploadText(null);
+            }
+            runWithBusyOverlay('clearing', 500, () => {
+              setState({
+                transactions: [],
+                reminders: [],
+                settings: { ...fresh, accentTheme: state.settings.accentTheme, hasSeenGuide: true },
+                isDemo: false,
+              });
+            });
+            showHint(
+              wasSignedIn
+                ? 'Device cleared & signed out (Google Cloud copy kept safe).'
+                : 'All data cleared on this device.',
+              3200
             );
           }}
-          onSavedToSheet={(_tabName, updatedAt) => {
-            setLastGoogleSavedSig(computeTreeSignature(dataRef.current));
-            setLastGoogleSavedAt(updatedAt);
-            setRemoteSheetUpdate(null);
-          }}
-          onNotify={showNotice}
-          onClose={() => setActiveModal({ type: 'none' })}
-        />
-      )}
-
-      {activeModal.type === 'quickAddSearch' && (
-        <QuickAddFromSearchModal
-          data={data}
-          initialName={activeModal.initialName}
-          onSave={handleQuickAddFromSearch}
-          onSelectExisting={(id) => focusPerson(id)}
-          onClose={() => setActiveModal({ type: 'none' })}
-        />
-      )}
-
-      {activeModal.type === 'familyTools' && (
-        <FamilyToolsModal
-          data={data}
-          initialTab={activeModal.tab}
-          initialFromId={selectedId}
-          onJumpToPerson={(id) => focusPerson(id)}
-          onClose={() => setActiveModal({ type: 'none' })}
-        />
-      )}
-
-      {activeModal.type === 'spreadsheetImport' && (
-        <SpreadsheetImportModal
-          currentTitle={data.treeTitle}
-          onImportTree={handleImportSpreadsheetTree}
-          onClose={() => setActiveModal({ type: 'none' })}
-        />
-      )}
-
-      {activeModal.type === 'starterWizard' && (
-        <StarterTreeWizardModal
-          onCreateTree={handleCreateStarterTree}
-          onCancel={() => setActiveModal({ type: 'none' })}
-        />
-      )}
-
-      {activeModal.type === 'feedback' && (
-        <FeedbackModal onClose={() => setActiveModal({ type: 'none' })} />
-      )}
-
-      {/* Hidden Multi-Page Vector Staircase Print Output */}
-      {/* One unified ☰ Menu everywhere (desktop & mobile) */}
-      <MobileMenuDrawer
-        open={mobileMenuOpen}
-        onClose={() => setMobileMenuOpen(false)}
-        mode="owner"
-        appVersion={APP_VERSION}
-        lang={lang}
-        onChangeLang={(next) => {
-          setLang(next);
-          saveAppLang(next);
-        }}
-        isEditMode={isEditMode}
-        openSuggestionsCount={openSuggestionsCount}
-        shareInboxCount={shareInboxCount}
-        hasUnsavedSheetChanges={hasUnsavedSheetChanges}
-        googleUser={googleUser}
-        highlightSignIn={highlightSignIn}
-        canInstallApp={Boolean(installAppFn)}
-        hasPinnedMe={Boolean(validPinnedMeId)}
-        pinnedMeName={validPinnedMeId ? data.people[validPinnedMeId]?.name : null}
-        cardStyleCompact={namesOnly}
-        onChangeCardStyle={handleToggleNamesOnly}
-        onGoToMe={handleGoToMe}
-        onInstallApp={() => installAppFn?.()}
-        onGoogleSignIn={async () => {
-          const res = await signInWithGoogle();
-          setGoogleUser(res.user);
-          setGoogleToken(res.accessToken);
-          showNotice('Signed in with Google');
-          // Silently check Google Drive for existing saved family trees so user never gets stuck on the demo template
-          if (res.accessToken) {
-            setCheckingDriveOnSignIn(true);
-            try {
-              const sheetId = await findAppSpreadsheet(res.accessToken);
-              if (sheetId) {
-                const meta = await fetchSpreadsheetMetadata(res.accessToken, sheetId);
-                if (meta && meta.tabs.length > 0) {
-                  setFoundDriveSheets({ spreadsheetId: sheetId, tabs: meta.tabs });
-                }
-              }
-            } catch {
-              // Stay quiet if Drive check fails — user can still open Google Sheets from the menu
-            } finally {
-              setCheckingDriveOnSignIn(false);
-            }
-          }
-        }}
-        onGoogleSignOut={() => {
-          setMobileMenuOpen(false);
-          setShowSignOutConfirm(true);
-        }}
-        onOpenGoogleSheets={() => setActiveModal({ type: 'googleSheets' })}
-        onOpenShareLink={() => {
-          if (!googleUser) {
-            triggerHighlightSignIn();
-            showNotice('Sign in with Google to share a view-only link');
-            return;
-          }
-          setInitialEditShareId(null);
-          setActiveModal({ type: 'shareLink' });
-        }}
-        onOpenDownload={() => openPrintPreview(selectedId ? 'direct' : 'full')}
-        onOpenPrint={() => openPrintPreview(selectedId ? 'direct' : 'full')}
-        onOpenSpreadsheetImport={() => setActiveModal({ type: 'spreadsheetImport' })}
-        onSaveBackupCopy={handleMakeOwnCopy}
-        onOpenRelationshipFinder={() => setActiveModal({ type: 'familyTools', tab: 'relationship' })}
-        onOpenDates={() => setActiveModal({ type: 'familyTools', tab: 'dates' })}
-        onOpenRestoreBackup={() => uploadInputRef.current?.click()}
-        onOpenSuggestions={() => setActiveModal({ type: 'suggestions' })}
-        onOpenQuickStart={() => setShowQuickStart(true)}
-        onOpenGuide={() => setShowGuide(true)}
-        onShareApp={() => void handleShareApp()}
-        onStartBlankTree={() => {
-          setPast((h) => [...h.slice(-24), data]);
-          setFuture([]);
-          setData({
-            treeTitle: 'Family Tree',
-            version: 1,
-            updatedAt: new Date().toISOString(),
-            people: {},
-            unions: {},
-          });
-          setCollapsedUnionIds(new Set());
-          setTreeResetKey((k) => k + 1);
-          setRecenterNonce((n) => n + 1);
-          focusPerson(null);
-          showNotice('Blank tree ready — Undo anytime');
-        }}
-        onResetSample={handleResetSample}
-      />
-
-      {/* Safe Non-Intrusive PWA Update Banner */}
-      <PWAUpdateBanner onInstallAvailabilityChange={(fn) => setInstallAppFn(() => fn)} />
-
-      {/* One-time Quick Start Guide with smooth glide-to-Settings animation */}
-      {showQuickStart && (
-        <QuickStartModal
-          targetButtonRef={settingsButtonRef}
-          onExplore={() => {
-            try {
-              localStorage.setItem('family_tree_v1_quickstart_seen', '1');
-            } catch {
-              // ignore
-            }
-          }}
-          onStartEditing={() => {
-            try {
-              localStorage.setItem('family_tree_v1_quickstart_seen', '1');
-            } catch {
-              // ignore
-            }
-            setActiveModal({ type: 'starterWizard' });
-          }}
-          onOpenSpreadsheet={() => {
-            try {
-              localStorage.setItem('family_tree_v1_quickstart_seen', '1');
-            } catch {
-              // ignore
-            }
-            setActiveModal({ type: 'spreadsheetImport' });
-          }}
-          onCloseComplete={(glided) => {
-            setShowQuickStart(false);
-            if (glided) {
-              setPulseSettingsBtn(true);
-              showNotice('Find Quick Guide anytime in Menu');
-              window.setTimeout(() => setPulseSettingsBtn(false), 2100);
-            }
+          onClose={() => {
+            setAutoFocusBudget(false);
+            setShowSettings(false);
           }}
         />
       )}
 
-      {/* Calm in-app Exit Confirmation Dialog for accidental phone Back presses */}
-      {showExitConfirm && (
+      {/* Restore Choice Modal (Merge vs Replace when real entries already exist) */}
+      {pendingRestore && (
         <div
-          className="fixed inset-0 z-[70] bg-black/40 backdrop-blur-[2px] flex items-center justify-center p-4 no-print"
           role="dialog"
           aria-modal="true"
-          aria-labelledby="exit-confirm-title"
-          onClick={() => setShowExitConfirm(false)}
+          aria-label="Restore entries"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 px-5 backdrop-blur-xs animate-fade-in"
+          onClick={() => setPendingRestore(null)}
         >
           <div
-            className="w-full max-w-xs bg-white rounded-3xl border border-[#E5E5E0] shadow-xl p-5 text-center space-y-4"
+            className="w-full max-w-[360px] rounded-[24px] border border-white/[0.1] bg-[#121620] p-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="space-y-1.5">
-              <h2 id="exit-confirm-title" className="font-display text-lg font-semibold text-[#1C1917]">
-                Leave ApnaParivar?
-              </h2>
-              <p className="text-xs text-[#66635E] leading-relaxed">
-                Your family tree is saved safely on this device.
-              </p>
-            </div>
-            <div className="flex gap-2.5">
+            <h3 className="text-[17px] font-semibold text-white">Restore {pendingRestore.transactions.length} entries</h3>
+            <p className="mt-1.5 text-[13.5px] leading-relaxed text-[#94A3B8]">
+              You already have {state.transactions.length} saved{' '}
+              {state.transactions.length === 1 ? 'entry' : 'entries'}. Would you like to merge them
+              or replace everything with the backup?
+            </p>
+            <div className="mt-4 flex flex-col gap-2">
               <button
                 type="button"
-                onClick={() => setShowExitConfirm(false)}
-                className="flex-1 h-11 rounded-2xl bg-[#14532D] hover:bg-[#166534] text-white text-sm font-semibold cursor-pointer"
+                onClick={() => {
+                  const backup = pendingRestore;
+                  setPendingRestore(null);
+                  saveSafetySnapshot('Before backup merge', stateRef.current);
+                  setSafetySnapshots(loadSafetySnapshots());
+                  const { merged, addedCount } = mergeTransactions(
+                    stateRef.current.transactions,
+                    backup.transactions
+                  );
+                  const remMap = new Map<string, Reminder>();
+                  (stateRef.current.reminders ?? []).forEach((r) => remMap.set(r.id, r));
+                  (backup.reminders ?? []).forEach((r) => remMap.set(r.id, r));
+                  const mergedRems = Array.from(remMap.values());
+                  runWithBusyOverlay('restoring', 650, () => {
+                    setState((prev) => ({
+                      ...prev,
+                      transactions: merged,
+                      reminders: mergedRems,
+                      isDemo: false,
+                    }));
+                  });
+                  void syncBackupToCloud('merge', merged, mergedRems);
+                  showHint(
+                    addedCount > 0
+                      ? `Merged — added ${addedCount} new entries.`
+                      : 'All entries from backup were already saved.',
+                    3000
+                  );
+                }}
+                style={{ backgroundColor: 'var(--accent)' }}
+                className="min-h-[44px] w-full rounded-xl text-[14px] font-semibold text-white hover:opacity-90"
               >
-                Stay
+                Merge with current entries
               </button>
               <button
                 type="button"
                 onClick={() => {
-                  allowingExitRef.current = true;
-                  setShowExitConfirm(false);
-                  window.history.go(-2);
+                  const next = pendingRestore;
+                  setPendingRestore(null);
+                  saveSafetySnapshot('Before backup replace', stateRef.current);
+                  setSafetySnapshots(loadSafetySnapshots());
+                  runWithBusyOverlay('restoring', 650, () => {
+                    setState(next);
+                  });
+                  void syncBackupToCloud(
+                    'replace',
+                    next.transactions,
+                    next.reminders ?? [],
+                    next.settings
+                  );
+                  showHint(`Replaced with ${next.transactions.length} entries.`, 2800);
                 }}
-                className="flex-1 h-11 rounded-2xl border border-[#D4D4CE] bg-white hover:bg-[#F5F5F1] text-[#1C1917] text-sm font-semibold cursor-pointer"
+                className="min-h-[44px] w-full rounded-xl bg-white/[0.08] text-[14px] font-medium text-[#E2E8F0] hover:bg-white/[0.14]"
               >
-                Exit
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-      {/* Gentle confirmation before switching "This is me" pin from one person to another */}
-      {pendingPinPersonId && data.people[pendingPinPersonId] && validPinnedMeId && data.people[validPinnedMeId] && (
-        <div
-          className="fixed inset-0 z-[70] bg-black/40 backdrop-blur-[2px] flex items-center justify-center p-4 no-print"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setPendingPinPersonId(null)}
-        >
-          <div
-            className="w-full max-w-xs bg-white rounded-3xl border border-[#E5E5E0] shadow-xl p-5 text-center space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="space-y-1.5">
-              <h2 className="font-display text-lg font-semibold text-[#1C1917]">
-                Change your pin?
-              </h2>
-              <p className="text-xs text-[#66635E] leading-relaxed">
-                You are already pinned as <strong className="text-[#1C1917]">{data.people[validPinnedMeId].name}</strong>. Change to <strong className="text-[#1C1917]">{data.people[pendingPinPersonId].name}</strong>?
-              </p>
-            </div>
-            <div className="flex gap-2.5">
-              <button
-                type="button"
-                onClick={() => applyPinMe(pendingPinPersonId)}
-                className="flex-1 h-11 rounded-2xl bg-[#14532D] hover:bg-[#166534] text-white text-sm font-semibold cursor-pointer"
-              >
-                Change
+                Replace with backup only
               </button>
               <button
                 type="button"
-                onClick={() => setPendingPinPersonId(null)}
-                className="flex-1 h-11 rounded-2xl border border-[#D4D4CE] bg-white hover:bg-[#F5F5F1] text-[#1C1917] text-sm font-semibold cursor-pointer"
+                onClick={() => setPendingRestore(null)}
+                className="min-h-[40px] w-full rounded-xl text-[13.5px] text-[#94A3B8] hover:text-white"
               >
                 Cancel
               </button>
@@ -3007,186 +3053,417 @@ export default function App() {
           </div>
         </div>
       )}
-      {/* Safe Sign-out Confirmation (warns if Google Sheets has unsaved edits + resets cleanly to Example family) */}
-      {showSignOutConfirm && (
+
+      {/* Friendly Duplicate-entry guard modal */}
+      {duplicateCandidate && (
         <div
-          className="fixed inset-0 z-[75] bg-black/40 backdrop-blur-[2px] flex items-center justify-center p-4 no-print"
           role="dialog"
           aria-modal="true"
-          onClick={() => setShowSignOutConfirm(false)}
+          aria-label="Possible duplicate entry"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 px-5 backdrop-blur-xs animate-fade-in"
+          onClick={() => setDuplicateCandidate(null)}
         >
           <div
-            className="w-full max-w-xs bg-white rounded-3xl border border-[#E5E5E0] shadow-xl p-5 text-center space-y-4"
+            className="w-full max-w-[360px] rounded-[24px] border border-white/[0.1] bg-[#121620] p-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="space-y-1.5">
-              <h2 className="font-display text-lg font-semibold text-[#1C1917]">
-                Sign out?
-              </h2>
-              <p className="text-xs text-[#66635E] leading-relaxed">
-                {hasUnsavedSheetChanges
-                  ? 'You have changes not saved to Google Sheets yet. Save them first, or sign out and reset this device to the example family.'
-                  : 'Signing out clears your saved tree from this browser and shows the example family again.'}
-              </p>
+            <h3 className="text-[17px] font-semibold text-white">Already added just now</h3>
+            <p className="mt-1.5 text-[13.5px] leading-relaxed text-[#94A3B8]">
+              You saved <strong className="text-white">{duplicateCandidate.note}</strong> (
+              {formatMoney(duplicateCandidate.amount, state.settings.currency, { compact: true })})
+              a moment ago. Add it again?
+            </p>
+            <div className="mt-4 flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setDuplicateCandidate(null)}
+                className="min-h-[44px] flex-1 rounded-xl bg-white/[0.08] text-[14px] font-medium text-[#E2E8F0] hover:bg-white/[0.14]"
+              >
+                Skip
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = duplicateCandidate;
+                  setDuplicateCandidate(null);
+                  commitNewTransaction(next);
+                }}
+                style={{ backgroundColor: 'var(--accent)' }}
+                className="min-h-[44px] flex-1 rounded-xl text-[14px] font-semibold text-white hover:opacity-90"
+              >
+                Add again
+              </button>
             </div>
-            <div className="flex flex-col gap-2">
-              {hasUnsavedSheetChanges && (
+          </div>
+        </div>
+      )}
+
+      {/* Friendly Export confirmation modal */}
+      {showExportConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Download your expenses"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 px-5 backdrop-blur-xs animate-fade-in"
+          onClick={() => setShowExportConfirm(false)}
+        >
+          <div
+            className="w-full max-w-[360px] rounded-[24px] border border-white/[0.1] bg-[#121620] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-[17px] font-semibold text-white">Download your expenses?</h3>
+            <p className="mt-1.5 text-[13.5px] leading-relaxed text-[#94A3B8]">
+              Save all {state.transactions.length}{' '}
+              {state.transactions.length === 1 ? 'entry' : 'entries'} as a spreadsheet that opens in
+              Excel or Google Sheets — and can be restored anytime.
+            </p>
+            <div className="mt-4 flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setShowExportConfirm(false)}
+                className="min-h-[44px] flex-1 rounded-xl bg-white/[0.08] text-[14px] font-medium text-[#E2E8F0] hover:bg-white/[0.14]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowExportConfirm(false);
+                  exportTransactionsCSV(state.transactions, state.settings.currency);
+                  showHint('Spreadsheet downloaded.', 2400);
+                }}
+                style={{ backgroundColor: 'var(--accent)' }}
+                className="min-h-[44px] flex-1 rounded-xl text-[14px] font-semibold text-white hover:opacity-90"
+              >
+                Download
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* First-time Cloud Sign-in Choice Prompt (clear one-job options + Import backup) */}
+      {pendingCloudMerge && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Choose which entries to keep"
+          className="fixed inset-0 z-[85] flex items-center justify-center bg-black/75 px-5 backdrop-blur-xs animate-fade-in"
+        >
+          <div className="animate-sheet-up w-full max-w-[360px] rounded-[26px] border border-white/[0.12] bg-[#121620] p-5 shadow-2xl">
+            <h2 className="text-[18px] font-semibold text-white">Choose how to sync</h2>
+            <p className="mt-2 text-[13.5px] leading-relaxed text-[#CBD5E1]">
+              <strong className="text-white">{state.transactions.length}</strong> entries on this device and{' '}
+              <strong className="text-white">{pendingCloudMerge.cloudTransactions.length}</strong> in your Google account.
+            </p>
+            <input
+              ref={mergeFileInputRef}
+              type="file"
+              accept=".csv,.json,text/csv,application/json"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = () => {
+                  if (typeof reader.result === 'string') {
+                    handleRestoreFile(reader.result);
+                  }
+                };
+                reader.readAsText(file);
+                e.target.value = '';
+              }}
+            />
+            <div className="mt-4 space-y-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  const target = pendingCloudMerge;
+                  setPendingCloudMerge(null);
+                  saveSafetySnapshot('Before cloud merge', stateRef.current);
+                  setSafetySnapshots(loadSafetySnapshots());
+                  const { merged } = mergeTransactions(
+                    target.cloudTransactions,
+                    stateRef.current.transactions
+                  );
+                  const remMap = new Map<string, Reminder>();
+                  target.cloudReminders.forEach((r) => remMap.set(r.id, r));
+                  (stateRef.current.reminders ?? []).forEach((r) => remMap.set(r.id, r));
+                  const mergedRems = Array.from(remMap.values());
+                  const mergedSettings = {
+                    ...stateRef.current.settings,
+                    ...(target.cloudSettings ?? {}),
+                    ...(target.cloudSettings?.customQuickItems
+                      ? { customQuickItems: target.cloudSettings.customQuickItems }
+                      : {}),
+                  };
+                  setState({
+                    transactions: merged,
+                    settings: mergedSettings,
+                    reminders: mergedRems,
+                    isDemo: false,
+                  });
+                  await syncBackupToCloud('merge', merged, mergedRems, mergedSettings);
+                }}
+                style={{ backgroundColor: 'var(--accent)' }}
+                className="min-h-[46px] w-full rounded-full text-[14px] font-semibold text-white hover:opacity-90"
+              >
+                Merge both (keep all)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = pendingCloudMerge;
+                  setPendingCloudMerge(null);
+                  saveSafetySnapshot('Before use cloud only', stateRef.current);
+                  setSafetySnapshots(loadSafetySnapshots());
+                  setState((prev) => ({
+                    ...prev,
+                    transactions: target.cloudTransactions,
+                    reminders: target.cloudReminders,
+                    settings: {
+                      ...stateRef.current.settings,
+                      ...(target.cloudSettings ?? {}),
+                      ...(target.cloudSettings?.customQuickItems
+                        ? { customQuickItems: target.cloudSettings.customQuickItems }
+                        : {}),
+                    },
+                    isDemo: false,
+                  }));
+                  showHint('Loaded Google account entries.', 2400);
+                }}
+                className="min-h-[44px] w-full rounded-full bg-white/[0.08] text-[13.5px] font-medium text-[#E2E8F0] hover:bg-white/[0.14]"
+              >
+                Use Google account only
+              </button>
+              <button
+                type="button"
+                onClick={() => mergeFileInputRef.current?.click()}
+                className="min-h-[42px] w-full rounded-full border border-white/[0.12] bg-transparent text-[13px] font-medium text-[#CBD5E1] hover:bg-white/[0.06] hover:text-white"
+              >
+                Import backup file &amp; merge
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Unit-price quantity prompt (e.g. "Kinder Joy 50 each") */}
+      {pendingQtyItem && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="How many items?"
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 px-5 backdrop-blur-xs animate-fade-in"
+          onClick={() => setPendingQtyItem(null)}
+        >
+          <div
+            className="animate-sheet-up w-full max-w-[340px] rounded-[24px] border border-white/[0.12] bg-[#121620] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-[17px] font-semibold text-white">How many?</h3>
+            <p className="mt-1 text-[13px] text-[#94A3B8]">
+              {pendingQtyItem.note} ·{' '}
+              <span className="font-semibold text-white">
+                {formatMoney(pendingQtyItem.unitPrice, state.settings.currency, { compact: true })}
+              </span>{' '}
+              each
+            </p>
+            <div className="mt-4 grid grid-cols-4 gap-2">
+              {[1, 2, 3, 4].map((qty) => (
                 <button
+                  key={qty}
                   type="button"
                   onClick={() => {
-                    setShowSignOutConfirm(false);
-                    setActiveModal({ type: 'googleSheets' });
+                    const item = pendingQtyItem;
+                    setPendingQtyItem(null);
+                    commitNewTransaction({
+                      amount: Math.round(qty * item.unitPrice * 100) / 100,
+                      type: 'expense',
+                      category: item.category,
+                      paymentMode: item.paymentMode,
+                      note: `${item.note} (${qty} × ${item.unitPrice})`.slice(0, 80),
+                      date: item.date,
+                    });
                   }}
-                  className="w-full h-11 rounded-2xl bg-[#14532D] hover:bg-[#166534] text-white text-sm font-semibold cursor-pointer"
+                  className="flex min-h-[52px] flex-col items-center justify-center rounded-2xl border border-white/[0.1] bg-white/[0.05] text-white transition-colors hover:bg-white/[0.12] active:scale-95"
                 >
-                  Save to Sheets first
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => void performSignOutCleanup()}
-                className="w-full h-11 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] text-[#991B1B] hover:bg-[#FEE2E2] text-sm font-semibold cursor-pointer transition-colors"
-              >
-                Sign out &amp; reset
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowSignOutConfirm(false)}
-                className="w-full h-11 rounded-2xl border border-[#D4D4CE] bg-white hover:bg-[#F5F5F1] text-[#1C1917] text-sm font-medium cursor-pointer"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Calm pause overlay while checking Google Drive right after Sign-In */}
-      {checkingDriveOnSignIn && (
-        <div
-          className="fixed inset-0 z-[76] bg-black/35 backdrop-blur-[2px] flex items-center justify-center p-4 no-print"
-          role="status"
-          aria-live="polite"
-        >
-          <div className="w-full max-w-xs bg-white rounded-3xl border border-[#E5E5E0] shadow-xl p-6 text-center space-y-3">
-            <div className="w-9 h-9 mx-auto rounded-full border-2 border-[#14532D]/20 border-t-[#14532D] animate-spin" />
-            <h2 className="font-display text-lg font-semibold text-[#1C1917]">
-              Checking your Google Drive…
-            </h2>
-            <p className="text-xs text-[#66635E] leading-relaxed">
-              Looking for any saved family tree in your Google Sheets.
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* Clean prompt when saved family tree(s) are found in Google Drive after Sign-In */}
-      {foundDriveSheets && !checkingDriveOnSignIn && (
-        <div
-          className="fixed inset-0 z-[76] bg-black/40 backdrop-blur-[2px] flex items-center justify-center p-4 no-print"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setFoundDriveSheets(null)}
-        >
-          <div
-            className="w-full max-w-sm bg-white rounded-3xl border border-[#E5E5E0] shadow-xl p-6 text-center space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="space-y-1.5">
-              <h2 className="font-display text-xl font-semibold text-[#1C1917]">
-                {foundDriveSheets.tabs.length === 1
-                  ? 'We found your family tree'
-                  : `We found ${foundDriveSheets.tabs.length} saved family trees`}
-              </h2>
-              <p className="text-xs text-[#66635E] leading-relaxed">
-                Do you want to load your saved tree from Google Drive, or stay on the example family for now?
-              </p>
-            </div>
-            <div className="flex flex-col gap-2 max-h-56 overflow-y-auto">
-              {foundDriveSheets.tabs.map((tab, idx) => (
-                <button
-                  key={tab.sheetId}
-                  type="button"
-                  disabled={loadingRemoteSheet}
-                  onClick={() => void handleLoadRemoteSheetLatest(foundDriveSheets.spreadsheetId, tab.title)}
-                  className={`w-full min-h-[44px] px-4 py-2.5 rounded-2xl text-sm font-semibold cursor-pointer transition-colors disabled:opacity-60 ${
-                    idx === 0
-                      ? 'bg-[#14532D] hover:bg-[#166534] text-white shadow-xs'
-                      : 'bg-[#F2F8F4] hover:bg-[#E5F1E9] border border-[#14532D]/25 text-[#14532D]'
-                  }`}
-                >
-                  {loadingRemoteSheet ? 'Loading…' : `Load “${tab.title}”`}
+                  <span className="text-[16px] font-bold">{qty}</span>
+                  <span className="text-[10.5px] text-[#94A3B8] tabular-nums">
+                    {formatMoney(qty * pendingQtyItem.unitPrice, state.settings.currency, {
+                      compact: true,
+                    })}
+                  </span>
                 </button>
               ))}
             </div>
+            <form
+              className="mt-3 flex gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const qty = Math.round(Number(customQtyInput));
+                if (!Number.isFinite(qty) || qty < 1 || qty > 500) return;
+                const item = pendingQtyItem;
+                setPendingQtyItem(null);
+                commitNewTransaction({
+                  amount: Math.round(qty * item.unitPrice * 100) / 100,
+                  type: 'expense',
+                  category: item.category,
+                  paymentMode: item.paymentMode,
+                  note: `${item.note} (${qty} × ${item.unitPrice})`.slice(0, 80),
+                  date: item.date,
+                });
+              }}
+            >
+              <input
+                type="number"
+                min={1}
+                max={500}
+                inputMode="numeric"
+                value={customQtyInput}
+                onChange={(e) => setCustomQtyInput(e.target.value)}
+                placeholder="Other count (e.g. 6)"
+                className="min-h-[42px] flex-1 rounded-xl border border-white/[0.1] bg-[#0B0E15] px-3 text-[13.5px] text-white placeholder:text-[#64748B] focus:border-white/30 focus:outline-none"
+              />
+              <button
+                type="submit"
+                style={{ backgroundColor: 'var(--accent)' }}
+                className="min-h-[42px] rounded-xl px-4 text-[13.5px] font-semibold text-white hover:opacity-90"
+              >
+                Add
+              </button>
+            </form>
             <button
               type="button"
-              onClick={() => setFoundDriveSheets(null)}
-              className="w-full h-10 rounded-2xl border border-[#D4D4CE] bg-white hover:bg-[#F5F5F1] text-[#44403C] text-xs font-medium cursor-pointer"
+              onClick={() => setPendingQtyItem(null)}
+              className="mt-2.5 min-h-[38px] w-full rounded-xl text-[13px] text-[#94A3B8] hover:text-white"
             >
-              Keep example family for now
+              Cancel
             </button>
           </div>
         </div>
       )}
 
-      {/* Calm 1-tap prompt when editing on top of the Example family */}
-      {showStartOwnPrompt && (
+      {/* Feedback Sheet (direct send — no Gmail redirect) */}
+      {showFeedback && (
+        <FeedbackModal
+          onSent={() => {
+            setShowFeedback(false);
+            showHint('Feedback sent — thank you!', 2800);
+          }}
+          onClose={() => setShowFeedback(false)}
+        />
+      )}
+
+      {/* Step-by-step Phone & Laptop Mic Help */}
+      {micHelpReason && (
+        <MicHelpModal
+          reason={micHelpReason}
+          soundEnabled={state.settings.soundEnabled}
+          voiceRepliesEnabled={state.settings.voiceRepliesEnabled ?? true}
+          onEnableSound={() => {
+            handleUpdateSettings({ soundEnabled: true, voiceRepliesEnabled: true });
+            showHint('Sound & voice replies turned on.', 2200);
+          }}
+          onRetryMic={() => {
+            startVoice(false);
+          }}
+          onClose={() => setMicHelpReason(null)}
+        />
+      )}
+
+      {/* Privacy & Collapsible FAQ */}
+      {showPrivacy && <PrivacyFaqModal onClose={() => setShowPrivacy(false)} />}
+
+      {/* Minimal Reminders Management Sheet (opened from Settings) */}
+      {showReminders && (
+        <RemindersSheet
+          reminders={activeReminders}
+          currency={state.settings.currency}
+          onAddNew={() => {
+            returnToRemindersRef.current = true;
+            setShowReminders(false);
+            setEditingReminder(null);
+            setForceReminderMode(true);
+            setManualDraft({ date: shiftLocalDateISO(1) });
+          }}
+          onEditReminder={(r) => {
+            returnToRemindersRef.current = true;
+            setShowReminders(false);
+            setForceReminderMode(false);
+            setEditingReminder(r);
+          }}
+          onTogglePause={handleTogglePauseReminder}
+          onDelete={handleDeleteReminder}
+          onClose={() => setShowReminders(false)}
+        />
+      )}
+
+      {/* Once-ever 3-step quick guide (Language first with search!) */}
+      {showGuide && (
+        <QuickGuideOverlay
+          language={lang}
+          onSelectLanguage={(next) => handleUpdateSettings({ language: next })}
+          onDone={() => {
+            setShowGuide(false);
+            handleUpdateSettings({ hasSeenGuide: true });
+          }}
+        />
+      )}
+
+      {/* Calm skeleton loading transition on Restore / Clear all data */}
+      {busyAction && (
         <div
-          className="fixed inset-0 z-[75] bg-black/40 backdrop-blur-[2px] flex items-center justify-center p-4 no-print"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setShowStartOwnPrompt(false)}
+          role="status"
+          aria-live="polite"
+          aria-label={busyAction === 'restoring' ? 'Restoring your entries' : 'Clearing data'}
+          className="fixed inset-0 z-[95] flex items-center justify-center bg-[#080A0E]/88 px-6 backdrop-blur-md animate-fade-in"
         >
-          <div
-            className="w-full max-w-xs bg-white rounded-3xl border border-[#E5E5E0] shadow-xl p-5 text-center space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="space-y-1.5">
-              <h2 className="font-display text-lg font-semibold text-[#1C1917]">
-                Start your own tree?
-              </h2>
-              <p className="text-xs text-[#66635E] leading-relaxed">
-                This is an example family. Clear the sample names to start fresh, or keep editing this example.
-              </p>
+          <div className="w-full max-w-[340px] rounded-[26px] border border-white/[0.1] bg-[#11151E]/95 p-5 shadow-2xl">
+            <div className="flex items-center gap-3">
+              <img
+                src="/pwa-192x192.png"
+                alt=""
+                className="h-9 w-9 shrink-0 rounded-xl border border-white/[0.15]"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="text-[15px] font-semibold text-white">
+                  {busyAction === 'restoring' ? 'Restoring your entries…' : 'Clearing data…'}
+                </p>
+                <p className="text-[12px] text-[#94A3B8]">Just a moment</p>
+              </div>
             </div>
-            <div className="flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowStartOwnPrompt(false);
-                  setPast((h) => [...h.slice(-24), data]);
-                  setFuture([]);
-                  setData({
-                    treeTitle: 'Family Tree',
-                    version: 1,
-                    updatedAt: new Date().toISOString(),
-                    people: {},
-                    unions: {},
-                  });
-                  setCollapsedUnionIds(new Set());
-                  focusPerson(null);
-                  setRoleMode('master');
-                  setActiveModal({ type: 'starterWizard' });
+
+            <div className="relative mt-4 h-1 w-full overflow-hidden rounded-full bg-white/[0.08]">
+              <div
+                className="animate-shimmer-sweep absolute inset-y-0 w-1/2 rounded-full"
+                style={{
+                  background:
+                    'linear-gradient(90deg, transparent, var(--accent-bright), transparent)',
                 }}
-                className="w-full h-11 rounded-2xl bg-[#14532D] hover:bg-[#166534] text-white text-sm font-semibold cursor-pointer"
-              >
-                Start my own family
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowStartOwnPrompt(false);
-                  switchModeSmoothly('master', undefined, 'You are editing');
-                }}
-                className="w-full h-11 rounded-2xl border border-[#D4D4CE] bg-white hover:bg-[#F5F5F1] text-[#1C1917] text-sm font-medium cursor-pointer"
-              >
-                Keep editing example
-              </button>
+              />
+            </div>
+
+            <div className="mt-4 space-y-2.5">
+              {[0, 1, 2].map((i) => (
+                <div
+                  key={i}
+                  className="animate-skeleton-pulse flex items-center gap-3 rounded-2xl bg-white/[0.04] px-3 py-2.5"
+                  style={{ animationDelay: `${i * 140}ms` }}
+                >
+                  <div className="h-9 w-9 shrink-0 rounded-xl bg-white/[0.08]" />
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="h-3 w-3/5 rounded-full bg-white/[0.1]" />
+                    <div className="h-2.5 w-2/5 rounded-full bg-white/[0.06]" />
+                  </div>
+                  <div className="h-3.5 w-12 shrink-0 rounded-full bg-white/[0.09]" />
+                </div>
+              ))}
             </div>
           </div>
         </div>
       )}
+
     </div>
   );
 }

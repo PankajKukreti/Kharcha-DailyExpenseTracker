@@ -29,6 +29,15 @@ export interface ParsedTransaction {
 export type VoiceParseResult =
   | { kind: 'transaction'; data: ParsedTransaction }
   | { kind: 'transactions'; items: ParsedTransaction[] }
+  | {
+      kind: 'needs_quantity';
+      unitPrice: number;
+      note: string;
+      category: CategoryId;
+      paymentMode?: PaymentMode;
+      date: string;
+      rawText: string;
+    }
   | { kind: 'command_update_amount'; amount: number; rawText: string }
   | { kind: 'command_delete_last'; rawText: string }
   | { kind: 'command_done'; rawText: string }
@@ -542,7 +551,7 @@ function detectDateISO(text: string): string {
 }
 
 const NOISE_WORDS =
-  /\b(rs|inr|usd|eur|gbp|jpy|aed|dollars|dollar|bucks|buck|euros|euro|pounds|pound|rupees|rupee|dirhams|dirham|spent|spend|paid|pay|bought|buy|ordered|order|received|receive|credited|credit|earned|earn|got|just|now|right|today|yesterday|last|night|day|days|ago|this|month|current|before|on|at|rate|for|from|to|in|into|under|category|my|the|a|an|of|and|with|via|by|using|through|please|can|you|could|would|will|hey|ok|okay|me|i|want|like|tell|about|around|maybe|record|track|add|added|log|logged|enter|save|put|entry|entries|item|items|thing|things|expense|expenses|income|each|one|two|three|four|five|another|also|plus|minus|negative|positive|more|first|second|third|dot|dash|equals?|upi|gpay|phonepe|paytm|cash|card|credit|debit|bank|transfer|online|cup|cups|piece|pieces|glass|glasses|plate|plates|rs\.)\b/gi;
+  /\b(rs|inr|usd|eur|gbp|jpy|aed|dollars|dollar|bucks|buck|euros|euro|pounds|pound|rupees|rupee|rupaye|rupaya|dirhams|dirham|spent|spend|paid|pay|bought|buy|ordered|order|received|receive|credited|credit|earned|earn|got|just|now|right|today|yesterday|last|night|day|days|ago|this|month|current|before|on|at|rate|for|from|to|in|into|under|category|my|the|a|an|of|and|with|via|by|using|through|please|can|you|could|would|will|hey|ok|okay|me|i|want|like|tell|about|around|maybe|record|track|add|added|log|logged|enter|save|put|entry|entries|item|items|thing|things|expense|expenses|income|each|one|two|three|four|five|another|also|plus|minus|negative|positive|more|first|second|third|dot|dash|equals?|upi|gpay|phonepe|paytm|cash|card|credit|debit|bank|transfer|online|cup|cups|piece|pieces|glass|glasses|plate|plates|rs\.|jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december|ka|ki|ke|ko|se|par|pe|ne|diya|diye|kiya|liye|liya|kharch|kharcha|bhara|bhar|de|do|hai|tha|thi|the|every)\b/gi;
 
 // Phrases that signal extra notes/reminders we don't store separately yet
 const EXTRA_DETAILS_REGEX =
@@ -826,23 +835,91 @@ export function parseVoiceInput(
   }
 
   // Multi-item "each" phrasing: "burger and pastry 20 each" -> TWO ₹20 entries!
-  if (/\beach\b/i.test(text) && !EXTRA_DETAILS_REGEX.test(text)) {
+  if (/\b(?:each|per\s+piece|apiece|per\s+item)\b/i.test(text) && !EXTRA_DETAILS_REGEX.test(text)) {
+    const unitRe = /\b(?:each|per\s+piece|apiece|per\s+item)\b/gi;
+    const hasMultiSep = /,|;|\band\b|\bplus\b|\baur\b/i.test(text);
     const { amount } = extractAmount(text);
     if (amount !== null && amount > 0) {
       const globalDate = detectDateISO(text);
-      const withoutAmountEach = text
-        .replace(/\beach\b/gi, ' ')
-        .replace(/\b\d+(?:\.\d{1,3})?\b/g, ' ');
-      const items = withoutAmountEach
-        .split(/\s*(?:,|;|\band\b|\bplus\b|\baur\b)\s*/i)
-        .map((p) => p.trim())
-        .filter(Boolean);
-      if (items.length >= 2 && items.length <= 5) {
-        const parsedEach = items
-          .map((item) => parseSingleSegment(`${item} ${amount}`, currencyCode, globalDate, history))
-          .filter((p): p is ParsedTransaction => p !== null);
-        if (parsedEach.length >= 2) {
-          return { kind: 'transactions', items: parsedEach };
+      if (hasMultiSep) {
+        const withoutAmountEach = text
+          .replace(unitRe, ' ')
+          .replace(/\b\d+(?:\.\d{1,3})?\b/g, ' ');
+        const items = withoutAmountEach
+          .split(/\s*(?:,|;|\band\b|\bplus\b|\baur\b)\s*/i)
+          .map((p) => p.trim())
+          .filter(Boolean);
+        if (items.length >= 2 && items.length <= 5) {
+          const parsedEach = items
+            .map((item) => parseSingleSegment(`${item} ${amount}`, currencyCode, globalDate, history))
+            .filter((p): p is ParsedTransaction => p !== null);
+          if (parsedEach.length >= 2) {
+            return { kind: 'transactions', items: parsedEach };
+          }
+        }
+      } else {
+        // Single-item unit price: e.g. "3 kinder joy 50 each" OR "kinder joy at 50 each"
+        const wordNumMap: Record<string, number> = {
+          one: 1, two: 2, three: 3, four: 4, five: 5,
+          six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+          ek: 1, do: 2, teen: 3, char: 4, paanch: 5,
+        };
+        const noDates = stripDatePhrases(normalizeSpeechSlips(text));
+        const unitPriceMatch =
+          noDates.match(/(\d+(?:\.\d{1,2})?)\s*(?:rs\.?|rupees?|rupaye|bucks|₹)?\s*(?:each|per\s+piece|apiece|per\s+item)\b/i) ??
+          noDates.match(/\b(?:each|per\s+piece)\s*(?:at|for|of)?\s*(\d+(?:\.\d{1,2})?)\b/i);
+        const unitPrice = unitPriceMatch ? Number(unitPriceMatch[1]) : amount;
+        if (unitPrice > 0 && unitPrice <= 100_000_000) {
+          const withoutUnit = noDates
+            .replace(unitPriceMatch?.[0] ?? '', ' ')
+            .replace(unitRe, ' ');
+          const digitCountMatch = withoutUnit.match(/\b(\d{1,3})\b/);
+          const wordCountMatch = withoutUnit.toLowerCase().match(/\b(one|two|three|four|five|six|seven|eight|nine|ten|ek|do|teen|char|paanch)\b/);
+          const count = digitCountMatch
+            ? Number(digitCountMatch[1])
+            : wordCountMatch
+              ? wordNumMap[wordCountMatch[1]]
+              : null;
+
+          const cleanedForNote = withoutUnit
+            .replace(/\b\d{1,3}\b/g, ' ')
+            .replace(/\b(at|for|of|rs\.?|rupees?|rupaye|bucks|piece|pieces|pcs|item|items|each)\b/gi, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+          const category = detectCategory(cleanedForNote || text, 'expense', currencyCode, history);
+          const paymentMode = detectPaymentMode(text);
+          const { note } = buildCleanNoteWithMeta(
+            cleanedForNote || text,
+            cleanedForNote || text,
+            category,
+            'expense'
+          );
+
+          if (count !== null && count >= 1 && count <= 500) {
+            const total = roundForCurrency(count * unitPrice, currencyCode);
+            return {
+              kind: 'transaction',
+              data: {
+                amount: total,
+                type: 'expense',
+                category,
+                paymentMode,
+                note: `${note} (${count} × ${unitPrice})`.slice(0, 80),
+                date: globalDate,
+                rawText: text,
+              },
+            };
+          }
+
+          return {
+            kind: 'needs_quantity',
+            unitPrice: roundForCurrency(unitPrice, currencyCode),
+            note: note || 'Item',
+            category,
+            paymentMode,
+            date: globalDate,
+            rawText: text,
+          };
         }
       }
     }

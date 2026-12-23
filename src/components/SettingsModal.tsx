@@ -47,6 +47,8 @@ interface SettingsModalProps {
   onOpenMicHelp: () => void;
   onOpenPrivacy: () => void;
   reminderCount?: number;
+  latestSnapshotLabel?: string | null;
+  onRecoverSnapshot?: () => void;
   onOpenReminders: () => void;
   onInstallApp: () => void;
   onResetAll: () => void;
@@ -82,6 +84,8 @@ export function SettingsModal({
   onOpenMicHelp,
   onOpenPrivacy,
   reminderCount = 0,
+  latestSnapshotLabel = null,
+  onRecoverSnapshot,
   onOpenReminders,
   onInstallApp,
   onResetAll,
@@ -388,6 +392,20 @@ export function SettingsModal({
             />
           </div>
 
+          {latestSnapshotLabel && onRecoverSnapshot && (
+            <button
+              type="button"
+              onClick={onRecoverSnapshot}
+              className="flex min-h-[40px] w-full items-center justify-between rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3.5 text-[12px] text-[#CBD5E1] transition-colors hover:bg-white/[0.08] hover:text-white"
+            >
+              <span className="inline-flex items-center gap-2 truncate">
+                <RotateCcw className="h-3.5 w-3.5 shrink-0 text-[var(--accent-text)]" />
+                <span className="truncate">Recover: {latestSnapshotLabel}</span>
+              </span>
+              <span className="shrink-0 font-semibold text-[var(--accent-text)]">Restore</span>
+            </button>
+          )}
+
           {/* Quiet Reminders row (keeps home screen uncluttered) */}
           <button
             type="button"
@@ -633,7 +651,15 @@ export function SettingsModal({
               }`}
             >
               <RotateCcw className="h-4 w-4" />
-              <span>{confirmReset ? t(lang, 'tapAgainClear') : t(lang, 'clearAllData')}</span>
+              <span>
+                {confirmReset
+                  ? user
+                    ? 'Tap again to clear this device & sign out'
+                    : t(lang, 'tapAgainClear')
+                  : user
+                    ? 'Clear this device (keeps cloud)'
+                    : t(lang, 'clearAllData')}
+              </span>
             </button>
 
             {user && (

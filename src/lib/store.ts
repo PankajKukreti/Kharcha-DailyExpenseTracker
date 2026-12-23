@@ -431,6 +431,76 @@ function escapeCSV(val: string | number): string {
   return str;
 }
 
+function formatBackupTimestamp(now: Date = new Date()): string {
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const dd = String(now.getDate()).padStart(2, '0');
+  const mon = months[now.getMonth()];
+  const yyyy = now.getFullYear();
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  const ss = String(now.getSeconds()).padStart(2, '0');
+  return `${dd}-${mon}-${yyyy}_${hh}-${mm}-${ss}`;
+}
+
+export interface SafetySnapshot {
+  id: string;
+  label: string;
+  createdAt: number;
+  state: AppState;
+}
+
+const SAFETY_SNAPSHOT_KEY = 'kharcha_safety_snapshots_v1';
+const MAX_SAFETY_SNAPSHOTS = 3;
+
+export function loadSafetySnapshots(): SafetySnapshot[] {
+  try {
+    const raw = window.localStorage.getItem(SAFETY_SNAPSHOT_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (s): s is SafetySnapshot =>
+          Boolean(
+            s &&
+              typeof s === 'object' &&
+              typeof (s as SafetySnapshot).id === 'string' &&
+              typeof (s as SafetySnapshot).label === 'string' &&
+              typeof (s as SafetySnapshot).createdAt === 'number' &&
+              (s as SafetySnapshot).state &&
+              Array.isArray((s as SafetySnapshot).state.transactions)
+          )
+      )
+      .slice(0, MAX_SAFETY_SNAPSHOTS);
+  } catch {
+    return [];
+  }
+}
+
+export function saveSafetySnapshot(label: string, state: AppState): void {
+  if (state.isDemo || (state.transactions.length === 0 && (state.reminders?.length ?? 0) === 0)) {
+    return;
+  }
+  try {
+    const existing = loadSafetySnapshots();
+    const next: SafetySnapshot = {
+      id: `snap_${Date.now()}`,
+      label: label.slice(0, 48),
+      createdAt: Date.now(),
+      state: {
+        transactions: state.transactions.slice(0, 500),
+        reminders: (state.reminders ?? []).slice(0, 100),
+        settings: state.settings,
+        isDemo: false,
+      },
+    };
+    const merged = [next, ...existing].slice(0, MAX_SAFETY_SNAPSHOTS);
+    window.localStorage.setItem(SAFETY_SNAPSHOT_KEY, JSON.stringify(merged));
+  } catch {
+    // Storage quota exceeded — keep app functional without blocking user
+  }
+}
+
 export function exportTransactionsCSV(transactions: Transaction[], currencyCode: string): void {
   const spec = getCurrencySpec(currencyCode);
   const header = ['Date', 'Type', 'Category', 'Note', 'Payment Mode', `Amount (${spec.code})`];
@@ -450,7 +520,7 @@ export function exportTransactionsCSV(transactions: Transaction[], currencyCode:
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `kharcha-${toLocalDateISO()}.csv`;
+  a.download = `${formatBackupTimestamp()}_Kharcha-Expense-Backup.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -462,7 +532,7 @@ export function exportBackupJSON(state: AppState): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `kharcha-backup-${toLocalDateISO()}.json`;
+  a.download = `${formatBackupTimestamp()}_Kharcha-Expense-Backup.json`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
