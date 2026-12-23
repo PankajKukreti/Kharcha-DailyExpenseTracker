@@ -47,6 +47,7 @@ import {
   isWithinLast7Days,
   loadAppState,
   loadSafetySnapshots,
+  mergeSafeSettings,
   mergeTransactions,
   parseBackupOrCSV,
   SafetySnapshot,
@@ -324,27 +325,52 @@ export default function App() {
         const cloudHasData = snap.transactions.length > 0 || snap.reminders.length > 0;
 
         if (localIsReal && cloudHasData) {
-          // Ask user clearly: Merge both, Use cloud only, or Import backup file
-          setPendingCloudMerge({
-            user: nextUser,
-            cloudSettings: snap.settings,
-            cloudTransactions: snap.transactions,
-            cloudReminders: snap.reminders,
-          });
-          setSyncStatus('synced');
+          const txSig = (list: Transaction[]) =>
+            list
+              .map(
+                (t) =>
+                  `${t.date}|${Math.round(t.amount * 100)}|${t.category}|${t.note.trim().toLowerCase()}`
+              )
+              .sort()
+              .join(';;');
+          const remSig = (list: Reminder[]) =>
+            list
+              .map(
+                (r) =>
+                  `${r.id}|${r.dueDate}|${Math.round(r.amount * 100)}|${r.note.trim().toLowerCase()}|${r.repeat}|${r.paused ? 1 : 0}`
+              )
+              .sort()
+              .join(';;');
+          const sameData =
+            txSig(stateRef.current.transactions) === txSig(snap.transactions) &&
+            remSig(stateRef.current.reminders ?? []) === remSig(snap.reminders);
+
+          if (sameData) {
+            setState((prev) => ({
+              ...prev,
+              transactions: snap.transactions,
+              reminders: snap.reminders,
+              settings: mergeSafeSettings(prev.settings, snap.settings),
+              isDemo: false,
+            }));
+            setSyncStatus('synced');
+          } else {
+            // Ask user clearly: Merge both, Use cloud only, or Import backup file
+            setPendingCloudMerge({
+              user: nextUser,
+              cloudSettings: snap.settings,
+              cloudTransactions: snap.transactions,
+              cloudReminders: snap.reminders,
+            });
+            setSyncStatus('synced');
+          }
         } else if (cloudHasData) {
           // Empty or sample local -> auto-load cloud immediately (including exact categories & reminders)
           setState((prev) => ({
             ...prev,
             transactions: snap.transactions,
             reminders: snap.reminders,
-            settings: {
-              ...prev.settings,
-              ...(snap.settings ?? {}),
-              ...(snap.settings?.customQuickItems
-                ? { customQuickItems: snap.settings.customQuickItems }
-                : {}),
-            },
+            settings: mergeSafeSettings(prev.settings, snap.settings),
             isDemo: false,
           }));
           setSyncStatus('synced');
@@ -1332,10 +1358,7 @@ export default function App() {
         target.cloudReminders.forEach((r) => remMap.set(r.id, r));
         (restored.reminders ?? []).forEach((r) => remMap.set(r.id, r));
         const mergedRems = Array.from(remMap.values());
-        const nextSettings = {
-          ...stateRef.current.settings,
-          ...(target.cloudSettings ?? {}),
-        };
+        const nextSettings = mergeSafeSettings(stateRef.current.settings, target.cloudSettings);
         setState({ transactions: merged, reminders: mergedRems, settings: nextSettings, isDemo: false });
         void syncBackupToCloud('merge', merged, mergedRems, nextSettings);
         showHint(`Imported & merged ${restored.transactions.length} entries.`, 2800);
@@ -1611,9 +1634,12 @@ export default function App() {
   // If user chose specific interests in Personalize (e.g. Commute only), show ONLY All / Today / This Week + those exact categories!
   const visibleFilterTabs = useMemo(() => {
     const allowedCategories = new Set<CategoryId>();
-    if (state.settings.selectedInterests.length > 0) {
+    const interests = Array.isArray(state.settings.selectedInterests)
+      ? state.settings.selectedInterests
+      : [];
+    if (interests.length > 0) {
       for (const preset of INTEREST_PRESETS) {
-        if (state.settings.selectedInterests.includes(preset.id)) {
+        if (interests.includes(preset.id)) {
           allowedCategories.add(preset.category);
         }
       }
@@ -1647,7 +1673,8 @@ export default function App() {
     if (remainingSlots === 0) return [];
     const out: string[] = [];
     const seen = new Set<string>();
-    for (const items of Object.values(state.settings.customQuickItems)) {
+    for (const items of Object.values(state.settings.customQuickItems ?? {})) {
+      if (!Array.isArray(items)) continue;
       for (const item of items) {
         const key = item.trim().toLowerCase();
         if (!key || seen.has(key)) continue;
@@ -1783,7 +1810,8 @@ export default function App() {
     setSelectedPills((prev) => prev.filter((p) => p.trim().toLowerCase() !== key));
     setState((prev) => {
       const nextCustom: Record<string, string[]> = {};
-      for (const [cat, items] of Object.entries(prev.settings.customQuickItems)) {
+      for (const [cat, items] of Object.entries(prev.settings.customQuickItems ?? {})) {
+        if (!Array.isArray(items)) continue;
         nextCustom[cat] = items.filter((entry) => entry.trim().toLowerCase() !== key);
       }
       return {
@@ -3190,13 +3218,10 @@ export default function App() {
                   target.cloudReminders.forEach((r) => remMap.set(r.id, r));
                   (stateRef.current.reminders ?? []).forEach((r) => remMap.set(r.id, r));
                   const mergedRems = Array.from(remMap.values());
-                  const mergedSettings = {
-                    ...stateRef.current.settings,
-                    ...(target.cloudSettings ?? {}),
-                    ...(target.cloudSettings?.customQuickItems
-                      ? { customQuickItems: target.cloudSettings.customQuickItems }
-                      : {}),
-                  };
+                  const mergedSettings = mergeSafeSettings(
+                    stateRef.current.settings,
+                    target.cloudSettings
+                  );
                   setState({
                     transactions: merged,
                     settings: mergedSettings,
@@ -3221,13 +3246,7 @@ export default function App() {
                     ...prev,
                     transactions: target.cloudTransactions,
                     reminders: target.cloudReminders,
-                    settings: {
-                      ...stateRef.current.settings,
-                      ...(target.cloudSettings ?? {}),
-                      ...(target.cloudSettings?.customQuickItems
-                        ? { customQuickItems: target.cloudSettings.customQuickItems }
-                        : {}),
-                    },
+                    settings: mergeSafeSettings(stateRef.current.settings, target.cloudSettings),
                     isDemo: false,
                   }));
                   showHint('Loaded Google account entries.', 2400);
