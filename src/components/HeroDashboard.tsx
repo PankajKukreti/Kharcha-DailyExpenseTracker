@@ -207,9 +207,15 @@ export function HeroDashboard({
               {isCurrentMonth ? (
                 <div className="min-w-0">
                   <p className="truncate text-[12px] text-[#94A3B8]">{t(language, 'today')}</p>
-                  <p className="mt-0.5 truncate text-[16px] font-semibold text-[#F1F5F9] tabular-nums">
-                    {formatMoney(spentToday, currency, { compact: true })}
-                  </p>
+                  {spentToday > 0 ? (
+                    <p className="mt-0.5 truncate text-[16px] font-semibold text-[#F1F5F9] tabular-nums">
+                      {formatMoney(spentToday, currency, { compact: true })}
+                    </p>
+                  ) : (
+                    <p className="mt-0.5 truncate text-[13.5px] font-medium text-[#94A3B8]">
+                      Nothing yet
+                    </p>
+                  )}
                 </div>
               ) : hasBudget ? (
                 <button

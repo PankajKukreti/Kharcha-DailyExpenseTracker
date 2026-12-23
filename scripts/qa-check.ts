@@ -301,6 +301,23 @@ check('Smart CSV import handles bank headers, Debit/Credit, and skips income row
   assert(result.transactions.some((t) => t.amount === 1200), 'Expected ₹1,200 parsed cleanly');
 });
 
+// 10. v11.4.1 Mobile home-screen UX guardrails
+check('Mobile search, VoiceDock hide, Back double-tap exit, and no-zero Today guards stay intact', () => {
+  const appCode = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+  const heroCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/HeroDashboard.tsx'), 'utf8');
+  assert(appCode.includes('role="search"'), 'Missing <form role="search"> wrapper');
+  assert(appCode.includes('type="search"'), 'Search input must use type="search"');
+  assert(appCode.includes('autoComplete="off"'), 'Search input must disable autocomplete');
+  assert(appCode.includes('spellCheck={false}'), 'Search input must disable spellcheck');
+  assert(
+    appCode.includes('!searchFocused && !searchQuery.trim()'),
+    'VoiceDock must stay hidden whenever search is active or has text'
+  );
+  assert(appCode.includes('max-h-[34vh]'), 'Search dropdown must cap height above phone keyboard');
+  assert(appCode.includes('Press back again to exit'), 'Missing Android Back double-tap exit guard');
+  assert(heroCode.includes('Nothing yet'), 'HeroDashboard must show "Nothing yet" instead of ₹0');
+});
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed\n`);
 if (failed > 0) {
   process.exit(1);

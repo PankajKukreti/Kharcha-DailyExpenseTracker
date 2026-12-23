@@ -124,8 +124,35 @@ const CATEGORY_FILTER_ORDER: ReadonlyArray<{ tab: string; category: CategoryId }
 
 const UNDO_WINDOW_MS = 5000;
 const PAGE_SIZE = 12;
-const HIGHLIGHT_DURATION_MS = 6000;
+const HIGHLIGHT_DURATION_MS = 15000;
 const MAX_TOTAL_PILLS = 10;
+
+function getDateGroupLabel(
+  dateISO: string,
+  todayISO: string
+): 'Today' | 'This week' | 'Last week' | 'Earlier' {
+  if (dateISO === todayISO) return 'Today';
+  const toLocalDay = (iso: string) => {
+    const [y, m, d] = iso.split('-').map(Number);
+    return new Date(y, (m || 1) - 1, d || 1);
+  };
+  const today = toLocalDay(todayISO);
+  const mondayOffset = (today.getDay() + 6) % 7;
+  const thisWeekStart = new Date(
+    today.getFullYear(),
+    today.getMonth(),
+    today.getDate() - mondayOffset
+  );
+  const lastWeekStart = new Date(
+    thisWeekStart.getFullYear(),
+    thisWeekStart.getMonth(),
+    thisWeekStart.getDate() - 7
+  );
+  const item = toLocalDay(dateISO);
+  if (item >= thisWeekStart) return 'This week';
+  if (item >= lastWeekStart) return 'Last week';
+  return 'Earlier';
+}
 
 function isNotFoundPath(): boolean {
   try {
@@ -263,6 +290,9 @@ export default function App() {
   const userRef = useRef<User | null>(null);
   const cloudInitializedUidRef = useRef<string | null>(null);
   const searchVoiceRef = useRef<boolean>(false);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const lastBackPressRef = useRef<number>(0);
+  const closeTopLayerRef = useRef<() => boolean>(() => false);
 
   const currentMonth = getMonthPrefix();
   const pendingVoice = voiceQueue[voiceQueueIndex] ?? null;
@@ -1052,41 +1082,83 @@ export default function App() {
     }
   }, []);
 
-  // Escape closes open overlays cleanly
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (showGuide) {
-        setShowGuide(false);
-        setState((prev) => ({ ...prev, settings: { ...prev.settings, hasSeenGuide: true } }));
-      } else if (pendingQtyItem) setPendingQtyItem(null);
-      else if (pendingRestore) setPendingRestore(null);
-      else if (duplicateCandidate) setDuplicateCandidate(null);
-      else if (showExportConfirm) setShowExportConfirm(false);
-      else if (pendingVoice) {
-        setVoiceQueue([]);
-        setVoiceQueueIndex(0);
-      } else if (manualDraft || editingReminder) {
-        const shouldReturn = returnToRemindersRef.current;
-        returnToRemindersRef.current = false;
-        setManualDraft(null);
-        setEditingReminder(null);
-        setForceReminderMode(false);
-        if (shouldReturn) setShowReminders(true);
-      } else if (micHelpReason) setMicHelpReason(null);
-      else if (showReminders) setShowReminders(false);
-      else if (showImportHelper) setShowImportHelper(false);
-      else if (showPrivacy) setShowPrivacy(false);
-      else if (showFeedback) setShowFeedback(false);
-      else if (showSettings) setShowSettings(false);
-      else if (showOnboarding) setShowOnboarding(false);
-      else if (selectMode) {
-        setSelectMode(false);
-        setSelectedIds([]);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+  // Escape & phone Back button close open overlays/search first, then require double-tap to exit
+  const closeTopLayer = useCallback((): boolean => {
+    if (showGuide) {
+      setShowGuide(false);
+      setState((prev) => ({ ...prev, settings: { ...prev.settings, hasSeenGuide: true } }));
+      return true;
+    }
+    if (pendingQtyItem) {
+      setPendingQtyItem(null);
+      return true;
+    }
+    if (pendingRestore) {
+      setPendingRestore(null);
+      return true;
+    }
+    if (duplicateCandidate) {
+      setDuplicateCandidate(null);
+      return true;
+    }
+    if (showExportConfirm) {
+      setShowExportConfirm(false);
+      return true;
+    }
+    if (pendingVoice) {
+      setVoiceQueue([]);
+      setVoiceQueueIndex(0);
+      return true;
+    }
+    if (manualDraft || editingReminder) {
+      const shouldReturn = returnToRemindersRef.current;
+      returnToRemindersRef.current = false;
+      setManualDraft(null);
+      setEditingReminder(null);
+      setForceReminderMode(false);
+      if (shouldReturn) setShowReminders(true);
+      return true;
+    }
+    if (micHelpReason) {
+      setMicHelpReason(null);
+      return true;
+    }
+    if (showReminders) {
+      setShowReminders(false);
+      return true;
+    }
+    if (showImportHelper) {
+      setShowImportHelper(false);
+      return true;
+    }
+    if (showPrivacy) {
+      setShowPrivacy(false);
+      return true;
+    }
+    if (showFeedback) {
+      setShowFeedback(false);
+      return true;
+    }
+    if (showSettings) {
+      setShowSettings(false);
+      return true;
+    }
+    if (showOnboarding) {
+      setShowOnboarding(false);
+      return true;
+    }
+    if (selectMode) {
+      setSelectMode(false);
+      setSelectedIds([]);
+      return true;
+    }
+    if (searchFocused || searchQuery.trim()) {
+      searchInputRef.current?.blur();
+      setSearchFocused(false);
+      setSearchQuery('');
+      return true;
+    }
+    return false;
   }, [
     duplicateCandidate,
     editingReminder,
@@ -1095,6 +1167,8 @@ export default function App() {
     pendingQtyItem,
     pendingRestore,
     pendingVoice,
+    searchFocused,
+    searchQuery,
     selectMode,
     showExportConfirm,
     showFeedback,
@@ -1105,6 +1179,51 @@ export default function App() {
     showReminders,
     showSettings,
   ]);
+
+  useEffect(() => {
+    closeTopLayerRef.current = closeTopLayer;
+  }, [closeTopLayer]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      closeTopLayer();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [closeTopLayer]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.history?.pushState) return;
+    try {
+      window.history.pushState({ kharchaGuard: true }, '', window.location.href);
+    } catch {
+      return;
+    }
+    const onPopState = () => {
+      if (closeTopLayerRef.current()) {
+        try {
+          window.history.pushState({ kharchaGuard: true }, '', window.location.href);
+        } catch {
+          // Ignore restricted history APIs
+        }
+        return;
+      }
+      const now = Date.now();
+      if (now - lastBackPressRef.current < 2000) {
+        return;
+      }
+      lastBackPressRef.current = now;
+      showHint('Press back again to exit', 2000);
+      try {
+        window.history.pushState({ kharchaGuard: true }, '', window.location.href);
+      } catch {
+        // Ignore restricted history APIs
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [showHint]);
 
   // Cleanup timers on unmount
   useEffect(() => {
@@ -2117,32 +2236,44 @@ export default function App() {
 
           {/* Right column: min-w-0 ensures horizontal filter strip scrolls smoothly */}
           <div className="min-w-0 space-y-3.5">
-            {/* Bigger Search bar with built-in Voice Search mic & Google-style dropdown */}
+            {/* Search bar wrapped as a true search form (prevents autofill/password strips & red underlines) */}
             <div className="relative z-20">
-              <div className="relative">
+              <form
+                role="search"
+                autoComplete="off"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const trimmed = searchQuery.trim();
+                  if (
+                    trimmed.length >= 2 &&
+                    state.transactions.some((tx) => smartSearchMatches(tx, trimmed))
+                  ) {
+                    recordSuccessfulSearch(trimmed);
+                    setSearchHistory(loadSearchHistory());
+                  }
+                  setSearchFocused(false);
+                  searchInputRef.current?.blur();
+                }}
+                className="relative"
+              >
                 <Search
                   className="pointer-events-none absolute left-4 top-1/2 h-[19px] w-[19px] -translate-y-1/2 text-[#94A3B8]"
                   aria-hidden="true"
                 />
                 <input
-                  type="text"
+                  ref={searchInputRef}
+                  type="search"
+                  name="kharcha_search_query"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
                   enterKeyHint="search"
+                  data-lpignore="true"
+                  data-form-type="other"
                   value={searchQuery}
                   onFocus={() => setSearchFocused(true)}
                   onBlur={() => window.setTimeout(() => setSearchFocused(false), 160)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      const trimmed = searchQuery.trim();
-                      if (
-                        trimmed.length >= 2 &&
-                        state.transactions.some((tx) => smartSearchMatches(tx, trimmed))
-                      ) {
-                        recordSuccessfulSearch(trimmed);
-                        setSearchHistory(loadSearchHistory());
-                      }
-                      e.currentTarget.blur();
-                    }
-                  }}
                   onChange={(e) => {
                     const nextVal = e.target.value;
                     setSearchQuery(nextVal);
@@ -2153,7 +2284,7 @@ export default function App() {
                   }}
                   placeholder={t(lang, 'searchPlaceholder')}
                   aria-label="Search transactions"
-                  className={`w-full rounded-2xl border bg-[#161B26] pl-12 pr-20 font-medium text-white shadow-[0_8px_24px_rgba(0,0,0,0.34)] placeholder:text-[#94A3B8]/80 focus:outline-none ${
+                  className={`w-full rounded-2xl border bg-[#161B26] pl-12 pr-20 font-medium text-white shadow-[0_8px_24px_rgba(0,0,0,0.34)] placeholder:text-[#94A3B8]/80 focus:outline-none [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden ${
                     searchFocused || searchQuery
                       ? 'min-h-[54px] border-[var(--accent-bright)] text-[16px] ring-2 ring-[var(--accent-soft)]'
                       : 'min-h-[48px] border-white/[0.16] text-[14.5px]'
@@ -2164,7 +2295,11 @@ export default function App() {
                     <button
                       type="button"
                       aria-label="Clear search"
-                      onClick={() => setSearchQuery('')}
+                      onClick={() => {
+                        setSearchQuery('');
+                        setSearchFocused(false);
+                        searchInputRef.current?.blur();
+                      }}
                       className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.1] text-[#CBD5E1] hover:bg-white/[0.18] hover:text-white"
                     >
                       <X className="h-4 w-4" />
@@ -2198,14 +2333,14 @@ export default function App() {
                     <Mic className="h-4 w-4" />
                   </button>
                 </div>
-              </div>
+              </form>
 
-              {/* Real-data-only Search suggestion dropdown (never shows 0-match fake chips) */}
+              {/* Real-data-only Search suggestion dropdown (scrollable & capped cleanly above phone keyboard) */}
               {searchFocused && (searchSuggestions.length > 0 || searchQuery.trim()) && (
                 <div
                   role="listbox"
                   aria-label="Search suggestions"
-                  className="animate-fade-in absolute inset-x-0 top-full mt-1.5 overflow-hidden rounded-2xl border border-white/[0.12] bg-[#131823] shadow-[0_18px_40px_rgba(0,0,0,0.6)]"
+                  className="animate-fade-in absolute inset-x-0 top-full mt-1.5 max-h-[34vh] overflow-y-auto rounded-2xl border border-white/[0.12] bg-[#131823] shadow-[0_18px_40px_rgba(0,0,0,0.6)]"
                 >
                   {searchSuggestions.map((item) => (
                     <button
@@ -2221,6 +2356,7 @@ export default function App() {
                         setSearchFocused(false);
                         recordSuccessfulSearch(item);
                         setSearchHistory(loadSearchHistory());
+                        searchInputRef.current?.blur();
                       }}
                       className="flex min-h-[44px] w-full items-center gap-3 border-b border-white/[0.05] px-4 text-left text-[14px] font-medium text-[#E2E8F0] last:border-b-0 hover:bg-white/[0.07]"
                     >
@@ -2497,23 +2633,38 @@ export default function App() {
                   const isIncome = tx.type === 'income';
                   const isHighlighted = highlightedId === tx.id;
                   const isChecked = selectedIds.includes(tx.id);
-                  const showEarlierDivider =
+                  const todayISO = toLocalDateISO();
+                  const showGroupHeaders =
                     stats.isCurrentMonth &&
                     activeFilter === 'All' &&
                     !searchQuery.trim() &&
-                    selectedPills.length === 0 &&
-                    idx > 0 &&
-                    isWithinLast7Days(list[idx - 1].date) &&
-                    !isWithinLast7Days(tx.date);
+                    selectedPills.length === 0;
+                  const currentGroup = showGroupHeaders
+                    ? getDateGroupLabel(tx.date, todayISO)
+                    : null;
+                  const prevGroup =
+                    showGroupHeaders && idx > 0
+                      ? getDateGroupLabel(list[idx - 1].date, todayISO)
+                      : null;
+                  const showDivider = Boolean(currentGroup && currentGroup !== prevGroup);
 
                   return (
                     <Fragment key={tx.id}>
-                      {showEarlierDivider && (
+                      {showDivider && currentGroup && (
                         <div
                           aria-hidden="true"
-                          className="px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#64748B]"
+                          className="flex items-center gap-2 px-3 pb-1 pt-3"
                         >
-                          {t(lang, 'earlier')}
+                          <span className="shrink-0 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#64748B]">
+                            {currentGroup === 'Today'
+                              ? t(lang, 'today')
+                              : currentGroup === 'This week'
+                                ? t(lang, 'thisWeek')
+                                : currentGroup === 'Earlier'
+                                  ? t(lang, 'earlier')
+                                  : 'Last week'}
+                          </span>
+                          <span className="h-px flex-1 bg-white/[0.06]" />
                         </div>
                       )}
                       <button
@@ -2710,8 +2861,8 @@ export default function App() {
         </div>
       )}
 
-      {/* Unified Calm Bottom Voice Dock (hidden while typing in Search so it never covers the keyboard) */}
-      {!(searchFocused && !searchVoiceActive) && (
+      {/* Unified Calm Bottom Voice Dock — completely hidden whenever searching so results get full screen */}
+      {!searchFocused && !searchQuery.trim() && !searchVoiceActive && (
         <VoiceDock
           orbState={orbState}
           language={lang}
