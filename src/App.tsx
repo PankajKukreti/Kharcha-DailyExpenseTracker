@@ -245,6 +245,7 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const [highlightedReason, setHighlightedReason] = useState<'added' | 'updated'>('added');
   const [visibleLimit, setVisibleLimit] = useState<number>(PAGE_SIZE);
 
   const [overrideOrbState, setOverrideOrbState] = useState<'idle' | 'processing' | 'success'>('idle');
@@ -618,12 +619,13 @@ export default function App() {
     [showHint]
   );
 
-  const highlightNewEntry = useCallback((id: string) => {
+  const highlightNewEntry = useCallback((id: string, reason: 'added' | 'updated' = 'added') => {
     setActiveFilter('All');
     setSelectedPills([]);
     setSearchQuery('');
     setSelectedMonth(getMonthPrefix());
     setVisibleLimit(PAGE_SIZE);
+    setHighlightedReason(reason);
     setHighlightedId(id);
     if (highlightTimerRef.current !== null) {
       window.clearTimeout(highlightTimerRef.current);
@@ -902,7 +904,7 @@ export default function App() {
               .then(() => pendingCloudUpsertsRef.current.delete(target.id))
               .catch(() => setSyncStatus('offline'));
           }
-          highlightNewEntry(target.id);
+          highlightNewEntry(target.id, 'updated');
           flashSuccess(
             `Updated ${target.note} to ${formatMoney(result.amount, stateRef.current.settings.currency, { compact: true })}`,
             false
@@ -1293,7 +1295,7 @@ export default function App() {
             setUndoEdit(null);
           }, UNDO_WINDOW_MS);
         }
-        highlightNewEntry(existingId);
+        highlightNewEntry(existingId, 'updated');
         flashSuccess('Entry updated', false);
         return;
       }
@@ -2757,7 +2759,9 @@ export default function App() {
                                 }}
                                 className="shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10.5px] font-semibold"
                               >
-                                {t(lang, 'justAdded')}
+                                {highlightedReason === 'updated'
+                                  ? t(lang, 'updatedEntry')
+                                  : t(lang, 'justAdded')}
                               </span>
                             )}
                           </div>

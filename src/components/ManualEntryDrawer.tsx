@@ -96,42 +96,8 @@ export function ManualEntryDrawer({
     if (isIncomeEntry) {
       return [getCategoryMeta('Income')];
     }
-    const preferred = new Set<CategoryId>();
-    const interestMap: Record<string, CategoryId> = {
-      food: 'Food',
-      tea: 'Food',
-      coffee: 'Food',
-      dining: 'Food',
-      commute: 'Transport',
-      transport: 'Transport',
-      travel: 'Transport',
-      fuel: 'Transport',
-      groceries: 'Groceries',
-      shopping: 'Shopping',
-      bills: 'Bills',
-      health: 'Health',
-      entertainment: 'Entertainment',
-      fun: 'Entertainment',
-      subscriptions: 'Subscriptions',
-      plans: 'Subscriptions',
-      other: 'Other',
-    };
-    selectedInterests.forEach((raw) => {
-      const mapped = interestMap[raw.toLowerCase()];
-      if (mapped) preferred.add(mapped);
-    });
-    transactions.slice(0, 40).forEach((tx) => {
-      if (tx.category && tx.category !== 'Income') {
-        preferred.add(tx.category as CategoryId);
-      }
-    });
-    if (preferred.size === 0) {
-      return EXPENSE_CATEGORY_ORDER.map((id) => getCategoryMeta(id));
-    }
-    preferred.add('Other');
-    preferred.add(category);
-    return EXPENSE_CATEGORY_ORDER.filter((id) => preferred.has(id)).map((id) => getCategoryMeta(id));
-  }, [category, isIncomeEntry, selectedInterests, transactions]);
+    return EXPENSE_CATEGORY_ORDER.map((id) => getCategoryMeta(id));
+  }, [isIncomeEntry]);
 
   const dateDisplay = useMemo(() => {
     const [y, m, d] = (date || todayISO).split('-').map(Number);

@@ -188,6 +188,7 @@ export function HeroDashboard({
             onClick={() => (canGoPrev ? onShiftMonth(-1) : triggerEdgeBump('right'))}
             disabled={!canGoPrev}
             aria-label="Previous month"
+            title={canGoPrev ? 'Previous month' : 'No older entries'}
             className="flex h-7 w-7 items-center justify-center rounded-full text-[#94A3B8] hover:bg-white/[0.1] hover:text-white disabled:opacity-30 disabled:hover:bg-transparent"
           >
             <ChevronLeft className="h-4 w-4" />
@@ -212,6 +213,7 @@ export function HeroDashboard({
             onClick={() => (canGoNext ? onShiftMonth(1) : triggerEdgeBump('left'))}
             disabled={!canGoNext}
             aria-label="Next month"
+            title={canGoNext ? 'Next month' : 'Already on this month'}
             className="flex h-7 w-7 items-center justify-center rounded-full text-[#94A3B8] hover:bg-white/[0.1] hover:text-white disabled:opacity-30 disabled:hover:bg-transparent"
           >
             <ChevronRight className="h-4 w-4" />

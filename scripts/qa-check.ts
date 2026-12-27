@@ -335,6 +335,19 @@ check('Search mic removed, month swipe skips empty months, and sheets guard scro
   assert(importCode.includes('scrollTop'), 'ImportFromAppModal must check scrollTop before swipe-down close');
 });
 
+// 12. v11.4.3 Updated pill, Bills & Utilities label, all categories visible, and disabled month arrow tooltip
+check('Updated pill, Bills & Utilities label, full edit categories, and month tooltip stay intact', () => {
+  const appCode = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+  const catCode = fs.readFileSync(path.resolve(process.cwd(), 'src/data/categories.ts'), 'utf8');
+  const drawerCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/ManualEntryDrawer.tsx'), 'utf8');
+  const heroCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/HeroDashboard.tsx'), 'utf8');
+  assert(appCode.includes("highlightedReason === 'updated'"), 'Edited entries must display Updated pill');
+  assert(appCode.includes("'updated'"), 'Edit handlers must pass updated reason to highlightNewEntry');
+  assert(catCode.includes("label: 'Bills & Utilities'"), 'Bills category label must read Bills & Utilities');
+  assert(!drawerCode.includes('preferred.has(id)'), 'ManualEntryDrawer must always show all 9 categories');
+  assert(heroCode.includes('No older entries'), 'HeroDashboard disabled < arrow must explain No older entries');
+});
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed\n`);
 if (failed > 0) {
   process.exit(1);
