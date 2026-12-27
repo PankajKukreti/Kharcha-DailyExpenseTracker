@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { sanitizeDiagnosticText } from '../src/lib/diagnostics';
+import { resolveSeasonalTheme } from '../src/lib/seasonalTheme';
 import { parseVoiceInput } from '../src/lib/parser';
 import {
   clampDayToMonth,
@@ -346,6 +347,29 @@ check('Updated pill, Bills & Utilities label, full edit categories, and month to
   assert(catCode.includes("label: 'Bills & Utilities'"), 'Bills category label must read Bills & Utilities');
   assert(!drawerCode.includes('preferred.has(id)'), 'ManualEntryDrawer must always show all 9 categories');
   assert(heroCode.includes('No older entries'), 'HeroDashboard disabled < arrow must explain No older entries');
+});
+
+// 13. v11.4.4 CategoryBar all-category filter + legend dimming, read-only budget, and 3-day festival resolver
+check('CategoryBar allows every category, dims unselected legend, budget is read-only, and festival windows resolve accurately', () => {
+  const appCode = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+  const barCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/CategoryBar.tsx'), 'utf8');
+  const heroCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/HeroDashboard.tsx'), 'utf8');
+  const splashCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/OpeningSplash.tsx'), 'utf8');
+  assert(appCode.includes('isRealCategory'), 'CategoryBar filters must not snap back to All');
+  assert(barCode.includes('isMuted ? 0.32 : 1'), 'Unselected CategoryBar legend items/dots must dim');
+  assert(!heroCode.includes('onEditBudget'), 'HeroDashboard budget numbers must be read-only');
+  assert(!appCode.includes('<SeasonalBackdrop'), 'Home screen must not mount continuous SeasonalBackdrop');
+  assert(splashCode.includes('<SeasonalBackdrop'), 'OpeningSplash must render SeasonalBackdrop');
+  assert(splashCode.includes('<FestiveLogoMark'), 'OpeningSplash must render FestiveLogoMark');
+  assert(appCode.includes('<FestiveLogoMark'), 'Header logo must render FestiveLogoMark');
+  assert(resolveSeasonalTheme(new Date(2026, 11, 27)).effect === 'christmas', 'Dec 27 should show christmas');
+  assert(resolveSeasonalTheme(new Date(2026, 11, 27)).greeting === 'Merry Christmas', 'Dec 27 greeting mismatch');
+  assert(resolveSeasonalTheme(new Date(2026, 11, 31)).effect === 'new_year', 'Dec 31 should show new_year');
+  assert(resolveSeasonalTheme(new Date(2027, 0, 14)).effect === 'lohri', 'Jan 14 should show lohri');
+  assert(resolveSeasonalTheme(new Date(2026, 10, 8)).effect === 'diwali', 'Nov 8 2026 should show diwali');
+  assert(resolveSeasonalTheme(new Date(2027, 2, 23)).effect === 'holi', 'Mar 23 2027 should show holi');
+  assert(resolveSeasonalTheme(new Date(2026, 5, 10)).effect === 'none', 'Plain summer day should show none');
+  assert(resolveSeasonalTheme(new Date(2026, 5, 10), '?season=new_year').greeting === 'Happy New Year', 'Preview query param must override greeting');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed\n`);

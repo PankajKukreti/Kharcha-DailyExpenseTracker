@@ -14,7 +14,6 @@ interface HeroDashboardProps {
   monthSlideDir?: 'prev' | 'next' | null;
   onShiftMonth: (delta: number) => void;
   onJumpToCurrentMonth: () => void;
-  onEditBudget?: () => void;
   spentToday: number;
   spentThisMonth: number;
   spentLastMonth?: number;
@@ -35,7 +34,6 @@ export function HeroDashboard({
   monthSlideDir = null,
   onShiftMonth,
   onJumpToCurrentMonth,
-  onEditBudget,
   spentToday,
   spentThisMonth,
   spentLastMonth = 0,
@@ -166,14 +164,9 @@ export function HeroDashboard({
             {formatMoney(spentThisMonth, currency, { compact: true })}
           </p>
           {hasBudget && (
-            <button
-              type="button"
-              onClick={onEditBudget}
-              title="Tap to edit budget"
-              className="whitespace-nowrap border-b border-dashed border-white/25 text-[13px] font-medium text-[#94A3B8] tabular-nums hover:border-white/60 hover:text-white"
-            >
+            <span className="whitespace-nowrap text-[13px] font-medium text-[#94A3B8] tabular-nums">
               {t(language, 'ofLabel')} {formatMoney(monthlyBudget, currency, { compact: true })}
-            </button>
+            </span>
           )}
         </div>
 
@@ -278,11 +271,7 @@ export function HeroDashboard({
                   )}
                 </div>
               ) : hasBudget ? (
-                <button
-                  type="button"
-                  onClick={onEditBudget}
-                  className="min-w-0 text-left"
-                >
+                <div className="min-w-0 text-left">
                   <p className="truncate text-[12px] text-[#94A3B8]">
                     {isOverBudget ? t(language, 'overBudget') : t(language, 'budgetLeft')}
                   </p>
@@ -293,18 +282,14 @@ export function HeroDashboard({
                   >
                     {formatMoney(Math.abs(remainingBalance), currency, { compact: true })}
                   </p>
-                </button>
+                </div>
               ) : (
                 <span className="text-[12.5px] text-[#64748B]">Viewing past month</span>
               )}
 
               {isCurrentMonth ? (
                 hasBudget && (
-                  <button
-                    type="button"
-                    onClick={onEditBudget}
-                    className="min-w-0 text-right"
-                  >
+                  <div className="min-w-0 text-right">
                     <p className="truncate text-[12px] text-[#94A3B8]">
                       {isOverBudget ? t(language, 'overBudget') : t(language, 'budgetLeft')}
                     </p>
@@ -315,7 +300,7 @@ export function HeroDashboard({
                     >
                       {formatMoney(Math.abs(remainingBalance), currency, { compact: true })}
                     </p>
-                  </button>
+                  </div>
                 )
               ) : (
                 <button

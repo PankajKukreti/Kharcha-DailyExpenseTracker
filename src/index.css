@@ -492,6 +492,114 @@ body,
   }
 }
 
+/* Ultra-light GPU-composited seasonal & festival background animations */
+@keyframes seasonalSnow {
+  0% {
+    transform: translate3d(0, -16px, 0);
+  }
+  100% {
+    transform: translate3d(var(--drift-x, 12px), 108vh, 0);
+  }
+}
+
+@keyframes seasonalRise {
+  0% {
+    transform: translate3d(0, 12px, 0) scale(0.8);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.28;
+  }
+  80% {
+    opacity: 0.16;
+  }
+  100% {
+    transform: translate3d(0, -108vh, 0) scale(1.1);
+    opacity: 0;
+  }
+}
+
+@keyframes seasonalBurst {
+  0% {
+    transform: translate(-50%, -50%) scale(0.15);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.45;
+  }
+  55% {
+    transform: translate(-50%, -50%) scale(1.25);
+    opacity: 0;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1.25);
+    opacity: 0;
+  }
+}
+
+@keyframes seasonalTwinkle {
+  0%,
+  100% {
+    opacity: 0.08;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 0.34;
+    transform: scale(1.25);
+  }
+}
+
+@keyframes seasonalGlow {
+  0%,
+  100% {
+    opacity: 0.65;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes seasonalRain {
+  0% {
+    transform: translate3d(0, -48px, 0) rotate(12deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.28;
+  }
+  85% {
+    opacity: 0.18;
+  }
+  100% {
+    transform: translate3d(-44px, 110vh, 0) rotate(12deg);
+    opacity: 0;
+  }
+}
+
+.seasonal-snow {
+  animation: seasonalSnow 18s linear infinite;
+}
+
+.seasonal-rise {
+  animation: seasonalRise 11s ease-in-out infinite;
+}
+
+.seasonal-burst {
+  animation: seasonalBurst 9s ease-out infinite;
+}
+
+.seasonal-twinkle {
+  animation: seasonalTwinkle 4.5s ease-in-out infinite;
+}
+
+.seasonal-glow {
+  animation: seasonalGlow 6s ease-in-out infinite;
+}
+
+.seasonal-rain {
+  animation: seasonalRain 2.8s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-orb-morph,
   .animate-orb-morph-fast,
@@ -521,5 +629,8 @@ body,
   }
   .summary-accordion {
     transition-duration: 1ms;
+  }
+  .seasonal-backdrop {
+    display: none;
   }
 }

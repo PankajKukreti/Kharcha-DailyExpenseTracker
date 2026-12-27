@@ -13,7 +13,14 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { CategoryId, getCategoryMeta, getSmartEmoji, INTEREST_PRESETS } from './data/categories';
+import {
+  CATEGORY_MAP,
+  CategoryId,
+  getCategoryMeta,
+  getSmartEmoji,
+  INTEREST_PRESETS,
+} from './data/categories';
+import { resolveSeasonalTheme } from './lib/seasonalTheme';
 import { formatMoney, getCurrencySpec } from './lib/currencies';
 import { t } from './lib/i18n';
 import { triggerHaptic } from './lib/haptics';
@@ -102,10 +109,12 @@ import { ImportFromAppModal } from './components/ImportFromAppModal';
 import { InterestOnboarding } from './components/InterestOnboarding';
 import { ManualEntryDrawer } from './components/ManualEntryDrawer';
 import { MicHelpModal } from './components/MicHelpModal';
+import { OpeningSplash } from './components/OpeningSplash';
 import { PrivacyFaqModal } from './components/PrivacyFaqModal';
 import { PwaUpdateBanner } from './components/PwaUpdateBanner';
 import { QuickGuideOverlay } from './components/QuickGuideOverlay';
 import { RemindersSheet } from './components/RemindersSheet';
+import { FestiveLogoMark } from './components/SeasonalBackdrop';
 import { SettingsModal } from './components/SettingsModal';
 import { VoiceConfirmSheet } from './components/VoiceConfirmSheet';
 import { VoiceDock, VoiceOrbState } from './components/VoiceDock';
@@ -296,6 +305,30 @@ export default function App() {
   const closeTopLayerRef = useRef<() => boolean>(() => false);
 
   const currentMonth = getMonthPrefix();
+  const seasonalTheme = useMemo(
+    () =>
+      resolveSeasonalTheme(
+        new Date(),
+        typeof window !== 'undefined' ? window.location.search : ''
+      ),
+    []
+  );
+  const [showSplash, setShowSplash] = useState<boolean>(() => {
+    if (seasonalTheme.isPreview) return true;
+    try {
+      return sessionStorage.getItem('kharcha_splash_seen') !== '1';
+    } catch {
+      return false;
+    }
+  });
+  const handleSplashDone = useCallback(() => {
+    setShowSplash(false);
+    try {
+      sessionStorage.setItem('kharcha_splash_seen', '1');
+    } catch {
+      // Ignore storage errors in private mode
+    }
+  }, []);
   const pendingVoice = voiceQueue[voiceQueueIndex] ?? null;
   const lang = state.settings.language ?? 'en';
 
@@ -1777,9 +1810,12 @@ export default function App() {
     return tabs;
   }, [state.settings.selectedInterests, state.transactions]);
 
-  // If user narrows Personalize (e.g. only Subscriptions) and old tab vanishes, snap cleanly back to All
+  // Allow any real expense category (e.g. tapped from CategoryBar like Groceries/Shopping/Other)
+  // while still snapping back to All if an obsolete non-category tab vanishes.
   useEffect(() => {
-    if (!visibleFilterTabs.includes(activeFilter)) {
+    const isRealCategory =
+      activeFilter !== 'Income' && Boolean(CATEGORY_MAP[activeFilter as CategoryId]);
+    if (!visibleFilterTabs.includes(activeFilter) && !isRealCategory) {
       setActiveFilter('All');
     }
   }, [activeFilter, visibleFilterTabs]);
@@ -2088,6 +2124,9 @@ export default function App() {
         }}
       />
 
+      {/* Single clean opening splash (~1.8s on festival days, ~1.25s plain) — home screen stays pure */}
+      {showSplash && <OpeningSplash theme={seasonalTheme} onDone={handleSplashDone} />}
+
       <PwaUpdateBanner />
 
       {/* Quiet offline notice — shown ONLY when internet drops */}
@@ -2181,11 +2220,14 @@ export default function App() {
         ) : (
           <header className="mb-4 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <img
-                src="/pwa-192x192.png"
-                alt=""
-                className="h-8 w-8 rounded-[10px] border border-white/[0.18] shadow-md"
-              />
+              <div className="relative h-8 w-8 shrink-0">
+                <img
+                  src="/pwa-192x192.png"
+                  alt=""
+                  className="h-8 w-8 rounded-[10px] border border-white/[0.18] shadow-md"
+                />
+                <FestiveLogoMark effect={seasonalTheme.effect} size="sm" />
+              </div>
               <h1 className="text-[18px] font-semibold tracking-[-0.02em] text-white">
                 {t(lang, 'appName')}
               </h1>
@@ -2232,10 +2274,6 @@ export default function App() {
                 setListSlideDir('next');
                 setSelectedMonth(currentMonth);
                 setActiveFilter('All');
-              }}
-              onEditBudget={() => {
-                setAutoFocusBudget(true);
-                setShowSettings(true);
               }}
               spentToday={stats.spentToday}
               spentThisMonth={stats.spentThisMonth}
