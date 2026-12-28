@@ -1,12 +1,20 @@
-import { useRef } from 'react';
-import { Bell, CalendarPlus, Pause, Play, Plus, Trash2, X } from 'lucide-react';
+import { useEffect, useRef } from 'react';
+import { Bell, CalendarPlus, Pause, Play, Plus, Trash2 } from 'lucide-react';
 import { getSmartEmoji } from '../data/categories';
 import { formatMoney } from '../lib/currencies';
-import { buildGoogleCalendarUrl, formatReminderDateLabel, Reminder } from '../lib/reminders';
+import { toLocalDateISO } from '../lib/parser';
+import {
+  buildGoogleCalendarUrl,
+  formatReminderDateLabel,
+  getRepeatLabel,
+  Reminder,
+} from '../lib/reminders';
+import { SheetShell } from './SheetShell';
 
 interface RemindersSheetProps {
   reminders: Reminder[];
   currency: string;
+  highlightedReminderId?: string | null;
   onAddNew: () => void;
   onEditReminder: (reminder: Reminder) => void;
   onTogglePause: (id: string) => void;
@@ -17,107 +25,75 @@ interface RemindersSheetProps {
 export function RemindersSheet({
   reminders,
   currency,
+  highlightedReminderId = null,
   onAddNew,
   onEditReminder,
   onTogglePause,
   onDelete,
   onClose,
 }: RemindersSheetProps) {
-  const swipeStartRef = useRef<{ x: number; y: number; canDismiss: boolean } | null>(null);
-  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+  const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const todayISO = toLocalDateISO();
 
-  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>, forceAllow: boolean) => {
-    if (e.touches.length !== 1) return;
-    const atTop = (scrollBodyRef.current?.scrollTop ?? 0) <= 2;
-    swipeStartRef.current = {
-      x: e.touches[0].clientX,
-      y: e.touches[0].clientY,
-      canDismiss: forceAllow || atTop,
-    };
-  };
-
-  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
-    const start = swipeStartRef.current;
-    swipeStartRef.current = null;
-    if (!start || !start.canDismiss || e.changedTouches.length !== 1) return;
-    const dx = e.changedTouches[0].clientX - start.x;
-    const dy = e.changedTouches[0].clientY - start.y;
-    if (dy > 75 && Math.abs(dy) > Math.abs(dx) * 1.2) onClose();
-  };
+  useEffect(() => {
+    if (!highlightedReminderId) return;
+    const timer = window.setTimeout(() => {
+      rowRefs.current[highlightedReminderId]?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [highlightedReminderId]);
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Reminders"
-      className="fixed inset-0 z-[70] flex items-end justify-center bg-black/70 backdrop-blur-xs animate-fade-in sm:items-center sm:p-4"
-      onClick={onClose}
+    <SheetShell
+      ariaLabel="Reminders"
+      title="Reminders"
+      subtitle="Future entries & recurring bills"
+      icon={<Bell className="h-4 w-4" />}
+      headerRight={
+        <button
+          type="button"
+          onClick={onAddNew}
+          style={{ backgroundColor: 'var(--accent)' }}
+          className="inline-flex min-h-[34px] items-center gap-1 rounded-full px-3 text-[12.5px] font-semibold text-white hover:opacity-90 active:scale-95"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          <span>Add</span>
+        </button>
+      }
+      onClose={onClose}
     >
-      <div
-        className="animate-sheet-up flex max-h-[85dvh] w-full max-w-[420px] flex-col overflow-hidden rounded-t-[28px] border border-white/[0.1] bg-[#11151E] shadow-2xl sm:rounded-[28px]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div
-          className="shrink-0 touch-none border-b border-white/[0.08] px-5 pb-3 pt-3"
-          onTouchStart={(e) => handleTouchStart(e, true)}
-          onTouchEnd={handleTouchEnd}
-        >
-          <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-white/[0.18]" aria-hidden="true" />
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <span
-                className="flex h-9 w-9 items-center justify-center rounded-full"
-                style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-text)' }}
-              >
-                <Bell className="h-4 w-4" />
-              </span>
-              <div>
-                <h2 className="text-[16.5px] font-semibold text-white">Reminders</h2>
-                <p className="text-[11.5px] text-[#94A3B8]">Future entries &amp; monthly bills</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={onAddNew}
-                style={{ backgroundColor: 'var(--accent)' }}
-                className="inline-flex min-h-[34px] items-center gap-1 rounded-full px-3 text-[12.5px] font-semibold text-white hover:opacity-90 active:scale-95"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>Add</span>
-              </button>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close reminders"
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-[#94A3B8] hover:bg-white/[0.12] hover:text-white"
-              >
-                <X className="h-4.5 w-4.5" />
-              </button>
-            </div>
+      <div className="space-y-2.5">
+        {reminders.length === 0 ? (
+          <div className="rounded-[var(--radius-card)] border border-dashed border-white/[0.12] bg-[var(--surface-inset)] px-4 py-8 text-center">
+            <p className="text-[13.5px] font-medium text-[#CBD5E1]">No reminders yet</p>
+            <p className="mt-1 text-[12px] text-[#64748B]">
+              Say &ldquo;Netflix 649 every month&rdquo; or pick a future date when adding.
+            </p>
           </div>
-        </div>
-
-        <div
-          ref={scrollBodyRef}
-          onTouchStart={(e) => handleTouchStart(e, false)}
-          onTouchEnd={handleTouchEnd}
-          className="no-scrollbar flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-5 pb-[max(22px,env(safe-area-inset-bottom))] pt-4"
-        >
-          {reminders.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-white/[0.12] bg-[#0B0E15] px-4 py-8 text-center">
-              <p className="text-[13.5px] font-medium text-[#CBD5E1]">No reminders yet</p>
-              <p className="mt-1 text-[12px] text-[#64748B]">
-                Say &ldquo;Netflix 649 every month&rdquo; or pick a future date when adding.
-              </p>
-            </div>
-          ) : (
-            reminders.map((r) => (
+        ) : (
+          reminders.map((r) => {
+            const isHighlighted = highlightedReminderId === r.id;
+            const isOverdue = !r.paused && r.dueDate < todayISO;
+            return (
               <div
                 key={r.id}
-                className={`rounded-2xl border border-white/[0.08] bg-[#0B0E15] px-3.5 py-3 transition-opacity ${
+                ref={(el) => {
+                  rowRefs.current[r.id] = el;
+                }}
+                style={
+                  isHighlighted
+                    ? {
+                        borderColor: 'var(--accent-bright)',
+                        boxShadow: '0 0 0 1px var(--accent-ring)',
+                      }
+                    : undefined
+                }
+                className={`rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 py-3 transition-opacity ${
                   r.paused ? 'opacity-55' : 'opacity-100'
-                }`}
+                } ${isHighlighted ? 'animate-entry-highlight' : ''}`}
               >
                 <div className="flex items-center justify-between gap-2.5">
                   <button
@@ -129,9 +105,25 @@ export function RemindersSheet({
                       {getSmartEmoji(r.note, r.category)}
                     </span>
                     <div className="min-w-0">
-                      <p className="truncate text-[14px] font-semibold text-white">{r.note}</p>
-                      <p className="truncate text-[11.5px] text-[#94A3B8]">
-                        {formatReminderDateLabel(r.dueDate)} · {r.repeat === 'monthly' ? 'Monthly' : 'Once'}
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <p className="truncate text-[14px] font-semibold text-white">{r.note}</p>
+                        {isHighlighted && (
+                          <span
+                            className="shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
+                            style={{
+                              backgroundColor: 'var(--accent-soft)',
+                              color: 'var(--accent-text)',
+                            }}
+                          >
+                            Saved
+                          </span>
+                        )}
+                      </div>
+                      <p className="truncate text-[var(--text-meta)] text-[#94A3B8]">
+                        {formatReminderDateLabel(r.dueDate)} · {getRepeatLabel(r.repeat)}
+                        {isOverdue ? (
+                          <span className="text-[#FBBF24]"> · Overdue</span>
+                        ) : null}
                         {r.paused ? ' · Paused' : ''}
                       </p>
                     </div>
@@ -170,10 +162,10 @@ export function RemindersSheet({
                   </button>
                 </div>
               </div>
-            ))
-          )}
-        </div>
+            );
+          })
+        )}
       </div>
-    </div>
+    </SheetShell>
   );
 }

@@ -2,9 +2,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { sanitizeDiagnosticText } from '../src/lib/diagnostics';
 import { resolveSeasonalTheme } from '../src/lib/seasonalTheme';
-import { parseVoiceInput } from '../src/lib/parser';
+import { getSmartEmoji } from '../src/data/categories';
+import {
+  formatReadableDate,
+  formatReadableDateTime,
+  formatReadableTime,
+  parseVoiceInput,
+  smartSearchMatches,
+} from '../src/lib/parser';
 import {
   clampDayToMonth,
+  computeNextDueDate,
   detectFutureOrRecurringCue,
   normalizeReminders,
 } from '../src/lib/reminders';
@@ -331,8 +339,9 @@ check('Search mic removed, month swipe skips empty months, and sheets guard scro
   assert(appCode.includes('availableMonths'), 'Month swipe must skip empty months via availableMonths');
   assert(heroCode.indexOf('backToThisMonth') < heroCode.indexOf('summary-accordion'), 'Back to this month must stay visible outside collapsed accordion');
   assert(cssCode.includes('entryHighlightGlow 15s'), 'Highlight glow CSS must match 15s HIGHLIGHT_DURATION_MS');
+  const sheetShellCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/SheetShell.tsx'), 'utf8');
   assert(privacyCode.includes('scrollTop'), 'PrivacyFaqModal must check scrollTop before swipe-down close');
-  assert(remindersCode.includes('scrollTop'), 'RemindersSheet must check scrollTop before swipe-down close');
+  assert(remindersCode.includes('<SheetShell') && sheetShellCode.includes('scrollTop'), 'RemindersSheet must use SheetShell with scrollTop dismiss guard');
   assert(importCode.includes('scrollTop'), 'ImportFromAppModal must check scrollTop before swipe-down close');
 });
 
@@ -356,6 +365,8 @@ check('CategoryBar allows every category, dims unselected legend, budget is read
   const heroCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/HeroDashboard.tsx'), 'utf8');
   const splashCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/OpeningSplash.tsx'), 'utf8');
   assert(appCode.includes('isRealCategory'), 'CategoryBar filters must not snap back to All');
+  assert(appCode.includes('tempCategoryTab'), 'Missing temporary active pill for non-listed CategoryBar categories');
+  assert(appCode.includes("cat === 'Subscriptions'"), 'CategoryBar must normalize Subscriptions to Plans pill');
   assert(barCode.includes('isMuted ? 0.32 : 1'), 'Unselected CategoryBar legend items/dots must dim');
   assert(!heroCode.includes('onEditBudget'), 'HeroDashboard budget numbers must be read-only');
   assert(!appCode.includes('<SeasonalBackdrop'), 'Home screen must not mount continuous SeasonalBackdrop');
@@ -370,6 +381,122 @@ check('CategoryBar allows every category, dims unselected legend, budget is read
   assert(resolveSeasonalTheme(new Date(2027, 2, 23)).effect === 'holi', 'Mar 23 2027 should show holi');
   assert(resolveSeasonalTheme(new Date(2026, 5, 10)).effect === 'none', 'Plain summer day should show none');
   assert(resolveSeasonalTheme(new Date(2026, 5, 10), '?season=new_year').greeting === 'Happy New Year', 'Preview query param must override greeting');
+});
+
+// 14. v11.5.0 Indian emojis, past-year dates, multi-word/year search, 1m/3m/6m/1y reminders, estimate, and intro
+check('v11.5.0 emojis, past-year dates, smart search, 1m-1y reminders, rules enum, and intro pass', () => {
+  assert(getSmartEmoji('Reliance Aata Rice Dates', 'Groceries') === '🌾', 'Aata should match wheat emoji');
+  assert(getSmartEmoji('Raw Rice', 'Groceries') === '🍚', 'Raw rice should match rice bowl');
+  assert(getSmartEmoji('Dal', 'Groceries') === '🫘', 'Dry dal in Groceries should match beans');
+  assert(getSmartEmoji('Dal Fry', 'Food') === '🍛', 'Dal Fry should match curry');
+  assert(getSmartEmoji('Butter Chicken', 'Food') === '🍛', 'Butter Chicken must not match butter');
+  assert(getSmartEmoji('Swiggy Pizza', 'Food') === '🍕', 'Swiggy Pizza must match pizza before Swiggy');
+  assert(getSmartEmoji('Swiggy Order', 'Food') === '🛵', 'Plain Swiggy should match delivery scooter');
+  assert(getSmartEmoji('Blinkit Milk', 'Groceries') === '🥛', 'Blinkit Milk must match milk before Blinkit');
+  assert(getSmartEmoji('Blinkit', 'Groceries') === '🛒', 'Plain Blinkit should match cart');
+  assert(getSmartEmoji('Gas Station', 'Transport') === '⛽', 'Gas Station must match fuel pump');
+  assert(getSmartEmoji('LPG Cylinder', 'Bills') === '🔥', 'LPG Cylinder should match flame');
+  assert(getSmartEmoji('Wiper Pocha', 'Groceries') === '🧹', 'Wiper Pocha should match broom');
+  assert(getSmartEmoji('Phone Recharge', 'Bills') === '📱', 'Phone Recharge should match phone');
+
+  assert(formatReadableDate('2025-12-12').includes('2025'), 'Past-year dates must display year');
+
+  assert(
+    smartSearchMatches({ note: 'LPG Cylinder', category: 'Bills', amount: 850, date: '2025-11-10' }, 'gas cylinder'),
+    'Multi-word gas cylinder must match LPG Cylinder'
+  );
+  assert(
+    smartSearchMatches({ note: 'LPG Cylinder', category: 'Bills', amount: 850, date: '2025-11-10' }, 'cylinder 2025'),
+    'Year search must match entry date year'
+  );
+  assert(
+    !smartSearchMatches({ note: 'LPG Cylinder', category: 'Bills', amount: 2025, date: '2026-11-10' }, 'cylinder 2025'),
+    'Year search must NOT match amount 2025 on wrong year'
+  );
+
+  assert(
+    computeNextDueDate('2026-01-15', 15, 'quarterly', '2026-01-15') === '2026-04-15',
+    'Quarterly should advance +3 months'
+  );
+  assert(
+    computeNextDueDate('2026-01-15', 15, 'half_yearly', '2026-01-15') === '2026-07-15',
+    'Half-yearly should advance +6 months'
+  );
+  assert(
+    computeNextDueDate('2024-02-29', 29, 'yearly', '2024-02-29') === '2025-02-28',
+    'Yearly leap-day reminder should clamp safely to Feb 28'
+  );
+  assert(
+    detectFutureOrRecurringCue('Insurance 12000 every year')?.repeat === 'yearly',
+    'Voice cue every year should detect yearly'
+  );
+  assert(
+    detectFutureOrRecurringCue('Gym 6000 every 6 months')?.repeat === 'half_yearly',
+    'Voice cue every 6 months should detect half_yearly'
+  );
+  assert(
+    detectFutureOrRecurringCue('Broadband 2400 every 3 months')?.repeat === 'quarterly',
+    'Voice cue every 3 months should detect quarterly'
+  );
+
+  const rulesCode = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
+  const guideCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/QuickGuideOverlay.tsx'), 'utf8');
+  const heroCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/HeroDashboard.tsx'), 'utf8');
+  const appCode = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+  assert(
+    rulesCode.includes("'quarterly', 'half_yearly', 'yearly'"),
+    'firestore.rules must permit all 5 reminder repeat options'
+  );
+  assert(guideCode.includes('Excel (CSV)') && guideCode.includes('Get Started'), 'QuickGuideOverlay must use updated intro copy');
+  assert(heroCode.includes('Est. next month'), 'HeroDashboard must render next-month estimate line');
+  assert(appCode.includes('scrollIntoView') && appCode.includes("tab === 'Bills'"), 'App.tsx must auto-scroll active pill and label Bills & Utilities');
+});
+
+// 15. v11.6.0 Modular tokens, SheetShell, Version History, MAP.md, exact time/date search, seamless reminder & repeat flows
+check('v11.6.0 exact time, day/month/time search, modular shell, Version History, and seamless UX guards pass', () => {
+  const eveTs = new Date(2026, 11, 24, 17, 30, 0).getTime();
+  const mornTs = new Date(2026, 11, 24, 8, 15, 0).getTime();
+  assert(formatReadableTime(eveTs).length > 0, 'formatReadableTime must return formatted time');
+  assert(formatReadableDateTime('2025-12-24', eveTs).includes('2025'), 'formatReadableDateTime must include past year');
+
+  assert(
+    smartSearchMatches({ note: 'Milk', category: 'Groceries', amount: 60, date: '2026-12-24', createdAt: eveTs }, 'milk 24 dec'),
+    'Day+month search "milk 24 dec" must match Dec 24 entry'
+  );
+  assert(
+    !smartSearchMatches({ note: 'Milk', category: 'Groceries', amount: 60, date: '2026-12-23', createdAt: eveTs }, 'milk 24 dec'),
+    'Day+month search "milk 24 dec" must reject Dec 23 entry'
+  );
+  assert(
+    smartSearchMatches({ note: 'Milk', category: 'Groceries', amount: 60, date: '2026-12-24', createdAt: eveTs }, 'milk 5pm'),
+    'Time search "milk 5pm" must match 17:30 entry'
+  );
+  assert(
+    smartSearchMatches({ note: 'Milk', category: 'Groceries', amount: 60, date: '2026-12-24', createdAt: eveTs }, 'milk 5:30 pm'),
+    'Spaced time search "milk 5:30 pm" must match 17:30 entry'
+  );
+  assert(
+    !smartSearchMatches({ note: 'Milk', category: 'Groceries', amount: 60, date: '2026-12-24', createdAt: mornTs }, 'milk 5pm'),
+    'Time search "milk 5pm" must reject 08:15 morning entry'
+  );
+  assert(
+    smartSearchMatches({ note: 'Tea', category: 'Food', amount: 20, date: '2026-12-24', createdAt: mornTs }, 'morning'),
+    'Bucket search "morning" must match 08:15 entry'
+  );
+
+  const cssCode = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
+  const mapExists = fs.existsSync(path.resolve(process.cwd(), 'MAP.md'));
+  const vhCode = fs.readFileSync(path.resolve(process.cwd(), 'src/data/versionHistory.ts'), 'utf8');
+  const drawerCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/ManualEntryDrawer.tsx'), 'utf8');
+  const settingsCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/SettingsModal.tsx'), 'utf8');
+  const appCode = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+
+  assert(mapExists, 'MAP.md must exist');
+  assert(cssCode.includes('--surface-sheet') && cssCode.includes('--radius-card'), 'CSS design tokens must be defined in src/index.css');
+  assert(vhCode.includes('VERSION_HISTORY') && vhCode.includes('FUTURE_LIST') && vhCode.includes('11.6.0'), 'versionHistory.ts must export VERSION_HISTORY and FUTURE_LIST with 11.6.0');
+  assert(drawerCode.includes('Add again today') && drawerCode.includes('frequentItems'), 'ManualEntryDrawer must include Add again today and frequentItems');
+  assert(settingsCode.includes('onOpenVersionHistory') && settingsCode.includes('Add future or recurring'), 'SettingsModal must link Version History and use recurring copy');
+  assert(appCode.includes('lazy(') && appCode.includes('returnToSettingsRef') && appCode.includes('targetDateISO') && appCode.includes('pendingReminderHighlightId'), 'App.tsx must include lazy modals, Settings return ref, targetDateISO, and reminder breadcrumb');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed\n`);

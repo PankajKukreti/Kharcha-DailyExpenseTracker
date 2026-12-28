@@ -47,10 +47,12 @@ interface SettingsModalProps {
   onOpenMicHelp: () => void;
   onOpenPrivacy: () => void;
   reminderCount?: number;
+  highlightReminders?: boolean;
   latestSnapshotLabel?: string | null;
   onRecoverSnapshot?: () => void;
   onOpenReminders: () => void;
   onOpenImportHelper: () => void;
+  onOpenVersionHistory: () => void;
   onInstallApp: () => void;
   onResetAll: () => void;
   onClose: () => void;
@@ -85,10 +87,12 @@ export function SettingsModal({
   onOpenMicHelp,
   onOpenPrivacy,
   reminderCount = 0,
+  highlightReminders = false,
   latestSnapshotLabel = null,
   onRecoverSnapshot,
   onOpenReminders,
   onOpenImportHelper,
+  onOpenVersionHistory,
   onInstallApp,
   onResetAll,
   onClose,
@@ -103,6 +107,7 @@ export function SettingsModal({
   const [copiedLink, setCopiedLink] = useState(false);
   const [budgetFocused, setBudgetFocused] = useState(false);
   const [themeNotice, setThemeNotice] = useState<string | null>(null);
+  const [currencyNotice, setCurrencyNotice] = useState<string | null>(null);
 
   const lang = settings.language ?? 'en';
   const currencySpec = getCurrencySpec(settings.currency);
@@ -424,14 +429,32 @@ export function SettingsModal({
           <button
             type="button"
             onClick={onOpenReminders}
-            className="flex min-h-[44px] w-full items-center justify-between rounded-2xl bg-white/[0.04] px-3.5 text-[13px] font-medium text-[#E2E8F0] transition-colors hover:bg-white/[0.08]"
+            style={
+              highlightReminders
+                ? {
+                    backgroundColor: 'var(--accent-soft)',
+                    boxShadow: '0 0 0 1px var(--accent-ring)',
+                  }
+                : undefined
+            }
+            className={`flex min-h-[44px] w-full items-center justify-between rounded-2xl px-3.5 text-[13px] font-medium text-[#E2E8F0] transition-colors ${
+              highlightReminders ? 'animate-breadcrumb-pulse' : 'bg-white/[0.04] hover:bg-white/[0.08]'
+            }`}
           >
             <span className="inline-flex items-center gap-2">
               <Bell className="h-4 w-4 text-[var(--accent-text)]" />
               <span>Reminders</span>
+              {highlightReminders && (
+                <span
+                  className="rounded-full px-1.5 py-0.5 text-[10px] font-semibold text-white"
+                  style={{ backgroundColor: 'var(--accent)' }}
+                >
+                  New
+                </span>
+              )}
             </span>
             <span className="text-[12px] text-[#94A3B8] tabular-nums">
-              {reminderCount > 0 ? `${reminderCount} active` : 'Add future or monthly'}
+              {reminderCount > 0 ? `${reminderCount} active` : 'Add future or recurring'}
             </span>
           </button>
 
@@ -464,31 +487,46 @@ export function SettingsModal({
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/[0.03] px-3.5 py-2">
-              <label
-                htmlFor="settings-currency"
-                className="shrink-0 text-[13px] font-medium text-[#94A3B8]"
-              >
-                {t(lang, 'currency')}
-              </label>
-              <div className="relative min-w-0 flex-1 max-w-[200px]">
-                <select
-                  id="settings-currency"
-                  value={settings.currency}
-                  onChange={(e) => onUpdateSettings({ currency: e.target.value })}
-                  className="min-h-[38px] w-full appearance-none rounded-xl border border-white/[0.08] bg-[#0B0E15] pl-3 pr-8 text-[13px] font-medium text-[#E2E8F0] focus:border-[var(--accent-bright)] focus:outline-none"
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/[0.03] px-3.5 py-2">
+                <label
+                  htmlFor="settings-currency"
+                  className="shrink-0 text-[13px] font-medium text-[#94A3B8]"
                 >
-                  {CURRENCIES.map((c) => (
-                    <option key={c.code} value={c.code} className="bg-[#0F131C] text-white">
-                      {c.symbol} {c.code} — {c.name}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown
-                  className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#94A3B8]"
-                  aria-hidden="true"
-                />
+                  {t(lang, 'currency')}
+                </label>
+                <div className="relative min-w-0 flex-1 max-w-[200px]">
+                  <select
+                    id="settings-currency"
+                    value={settings.currency}
+                    onChange={(e) => {
+                      const nextCode = e.target.value;
+                      onUpdateSettings({ currency: nextCode });
+                      setCurrencyNotice(`Updated to ${nextCode}`);
+                      window.setTimeout(() => setCurrencyNotice(null), 2600);
+                    }}
+                    className="min-h-[38px] w-full appearance-none rounded-xl border border-white/[0.08] bg-[#0B0E15] pl-3 pr-8 text-[13px] font-medium text-[#E2E8F0] focus:border-[var(--accent-bright)] focus:outline-none"
+                  >
+                    {CURRENCIES.map((c) => (
+                      <option key={c.code} value={c.code} className="bg-[#0F131C] text-white">
+                        {c.symbol} {c.code} — {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#94A3B8]"
+                    aria-hidden="true"
+                  />
+                </div>
               </div>
+              {currencyNotice && (
+                <p
+                  className="animate-fade-in pr-3.5 text-right text-[11.5px] font-semibold"
+                  style={{ color: 'var(--accent-text)' }}
+                >
+                  {currencyNotice}
+                </p>
+              )}
             </div>
 
             <div className="space-y-2 pt-1">
@@ -713,9 +751,13 @@ export function SettingsModal({
               </button>
             )}
             <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[10.5px] text-[#475569] tabular-nums">
-              <span>
+              <button
+                type="button"
+                onClick={onOpenVersionHistory}
+                className="underline decoration-white/15 underline-offset-2 transition-colors hover:text-[#94A3B8]"
+              >
                 Version {__APP_VERSION__} · Updated {__BUILD_DATE__}
-              </span>
+              </button>
               <button
                 type="button"
                 onClick={() => {

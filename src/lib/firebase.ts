@@ -29,7 +29,7 @@ import {
 import firebaseConfig from '../../firebase-applet-config.json';
 import { CategoryId, PaymentMode } from '../data/categories';
 import { AppSettings, Transaction } from './store';
-import { Reminder } from './reminders';
+import { normalizeReminderRepeat, Reminder } from './reminders';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -423,7 +423,7 @@ export async function fetchCloudSnapshot(uid: string): Promise<{
             typeof d.anchorDay === 'number' && Number.isFinite(d.anchorDay)
               ? Math.min(31, Math.max(1, Math.round(d.anchorDay)))
               : 1,
-          repeat: d.repeat === 'monthly' ? 'monthly' : 'once',
+          repeat: normalizeReminderRepeat(d.repeat),
           paused: Boolean(d.paused),
           lastHandledDate:
             typeof d.lastHandledDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.lastHandledDate)
@@ -554,7 +554,7 @@ function buildReminderPayload(uid: string, r: Reminder): Record<string, unknown>
     category,
     dueDate,
     anchorDay,
-    repeat: r.repeat === 'monthly' ? 'monthly' : 'once',
+    repeat: normalizeReminderRepeat(r.repeat),
     paused: Boolean(r.paused),
     createdAt,
     updatedAt: serverTimestamp(),
@@ -628,7 +628,7 @@ export function subscribeToCloudReminders(
               typeof d.anchorDay === 'number' && Number.isFinite(d.anchorDay)
                 ? Math.min(31, Math.max(1, Math.round(d.anchorDay)))
                 : 1,
-            repeat: d.repeat === 'monthly' ? 'monthly' : 'once',
+            repeat: normalizeReminderRepeat(d.repeat),
             paused: Boolean(d.paused),
             lastHandledDate:
               typeof d.lastHandledDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.lastHandledDate)

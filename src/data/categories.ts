@@ -135,77 +135,120 @@ export function getCategoryMeta(id: CategoryId): CategoryMeta {
   return CATEGORY_MAP[id] ?? CATEGORY_MAP.Other;
 }
 
-const SMART_EMOJI_RULES: ReadonlyArray<{ pattern: RegExp; emoji: string }> = [
-  // Sweets & desserts (prevents "Sweet Laddu" from showing a coffee cup!)
+interface SmartEmojiRule {
+  pattern: RegExp;
+  emoji: string;
+  categories?: readonly CategoryId[];
+}
+
+// Ordered deliberately:
+// 1) Specific cooked dishes & fuels before raw staples/gas
+// 2) Specific food/grocery items BEFORE generic delivery/store names (Swiggy Pizza -> 🍕, Blinkit Milk -> 🥛)
+// 3) Category-scoped raw pantry rules (dal/rice/oil/butter/paneer in Groceries vs cooked Food)
+const SMART_EMOJI_RULES: ReadonlyArray<SmartEmojiRule> = [
+  // Cooked Indian meals / dishes (prevents "Butter Chicken" -> 🧈 or "Dal Fry" -> 🫘 or "Fried Rice" -> 🍚)
+  { pattern: /\b(butter\s*chicken|dal\s*(?:fry|makhani|tadka)|fried\s*rice|jeera\s*rice|veg\s*pulao|biryani|pulao|thali|curry|korma|kadhai\s*paneer|shahi\s*paneer|palak\s*paneer|paneer\s*butter|chole\s*bhature|rajma\s*chawal|khichdi)\b/i, emoji: '🍛' },
+  { pattern: /\b(butter\s*naan|garlic\s*naan|naan|roti|rotis|chapati|chapatis|paratha|parathas|kulcha|dosa|idli|vada|uttapam|breakfast|lunch|dinner|dining|meal|meals|chaat|panipuri|golgappe|pani\s*puri)\b/i, emoji: '🍽️' },
+
+  // Fuel / Gas station MUST beat LPG / cooking gas and generic oil
+  { pattern: /\b(gas\s*station|petrol|diesel|cng|fuel|hpcl|bpcl|iocl|engine\s*oil|bike\s*oil)\b/i, emoji: '⛽' },
+  { pattern: /\b(parking|park)\b/i, emoji: '🅿️' },
+
+  // Sweets & desserts
   { pattern: /\b(laddu|ladoo|sweet|sweets|mithai|jalebi|barfi|burfi|halwa|gulab\s*jamun|rasgulla|peda|kheer|kaju\s*katli|candy|toffee)\b/i, emoji: '🍬' },
-  { pattern: /\b(cake|pastry|pastries|cupcake|brownie|donut|doughnut|muffin|dessert)\b/i, emoji: '🍰' },
-  { pattern: /\b(chocolate|choco|dairy\s*milk|kitkat)\b/i, emoji: '🍫' },
+  { pattern: /\b(cake|cakes|pastry|pastries|cupcake|brownie|donut|doughnut|muffin|dessert)\b/i, emoji: '🍰' },
+  { pattern: /\b(chocolate|chocolates|choco|dairy\s*milk|kitkat)\b/i, emoji: '🍫' },
   { pattern: /\b(ice\s*cream|kulfi|gelato|cone|sundae)\b/i, emoji: '🍨' },
   { pattern: /\b(biscuit|biscuits|cookie|cookies|rusk)\b/i, emoji: '🍪' },
+
   // Drinks
   { pattern: /\b(tea|chai|green\s*tea|masala\s*chai)\b/i, emoji: '🍵' },
   { pattern: /\b(coffee|latte|espresso|cappuccino|mocha|americano|cafe|starbucks)\b/i, emoji: '☕' },
-  { pattern: /\b(juice|smoothie|shake|lassi|buttermilk|chaas)\b/i, emoji: '🧃' },
-  { pattern: /\b(water|bisleri|bottle)\b/i, emoji: '💧' },
-  { pattern: /\b(soda|cola|pepsi|coke|cold\s*drink|sprite|drink)\b/i, emoji: '🥤' },
-  { pattern: /\b(beer|wine|whisky|alcohol|pub|bar)\b/i, emoji: '🍺' },
-  // Food & snacks
-  { pattern: /\b(pizza|domino|dominos)\b/i, emoji: '🍕' },
-  { pattern: /\b(burger|mcdonald|kfc)\b/i, emoji: '🍔' },
-  { pattern: /\b(fries|chips|namkeen|bhujia|wafers|popcorn|peanut|peanuts|nuts)\b/i, emoji: '🍟' },
-  { pattern: /\b(sandwich|toast|sub|subway)\b/i, emoji: '🥪' },
-  { pattern: /\b(momo|momos|dumpling|samosa|kachori|puff|patties)\b/i, emoji: '🥟' },
+  { pattern: /\b(juice|juices|smoothie|shake|lassi|buttermilk|chaas)\b/i, emoji: '🧃' },
+  { pattern: /\b(soda|cola|pepsi|coke|cold\s*drink|sprite|drink|drinks)\b/i, emoji: '🥤' },
+  { pattern: /\b(beer|wine|whisky|whiskey|alcohol|pub|bar)\b/i, emoji: '🍺' },
+
+  // Fast food & street snacks
+  { pattern: /\b(pizza|pizzas|domino|dominos)\b/i, emoji: '🍕' },
+  { pattern: /\b(burger|burgers|mcdonald|mcdonalds|kfc|vada\s*pav|pav\s*bhaji)\b/i, emoji: '🍔' },
+  { pattern: /\b(fries|chips|namkeen|bhujia|wafers|popcorn|peanut|peanuts)\b/i, emoji: '🍟' },
+  { pattern: /\b(sandwich|sandwiches|toast|subway)\b/i, emoji: '🥪' },
+  { pattern: /\b(momo|momos|dumpling|dumplings|samosa|samosas|kachori|pakora|pakoras|bhajiya|puff|patties)\b/i, emoji: '🥟' },
   { pattern: /\b(roll|rolls|wrap|wraps|shawarma|taco|burrito|frankie)\b/i, emoji: '🌯' },
-  { pattern: /\b(noodle|noodles|maggi|pasta|ramen|chowmein|hakka)\b/i, emoji: '🍜' },
-  { pattern: /\b(biryani|rice|pulao|fried\s*rice|curry|dal|daal|thali|paneer)\b/i, emoji: '🍛' },
-  { pattern: /\b(dosa|idli|vada|paratha|roti|naan|kulcha|chole|bhature|breakfast|lunch|dinner|dining|meal|food|chaat|panipuri|golgappe)\b/i, emoji: '🍽️' },
+  { pattern: /\b(noodle|noodles|maggi|pasta|ramen|chow\s*mein|chowmein|hakka|manchurian)\b/i, emoji: '🍜' },
   { pattern: /\b(salad|healthy\s*bowl)\b/i, emoji: '🥗' },
-  // Groceries
-  { pattern: /\b(milk|doodh|curd|dahi|yogurt)\b/i, emoji: '🥛' },
+
+  // Pantry & Indian household staples (before generic store names like Reliance/Blinkit!)
+  { pattern: /\b(aata|atta|wheat|gehu|flour|maida|besan|sooji|suji|rava|bajra|jowar|ragi|poha|dalia|oats)\b/i, emoji: '🌾' },
+  { pattern: /\b(raw\s*rice|basmati|chawal)\b/i, emoji: '🍚' },
+  { pattern: /\b(rice)\b/i, emoji: '🍚', categories: ['Groceries'] },
+  { pattern: /\b(pulse|pulses|lentil|lentils|moong|toor|urad|masoor)\b/i, emoji: '🫘' },
+  { pattern: /\b(dal|daal|rajma|chana|chole)\b/i, emoji: '🫘', categories: ['Groceries'] },
+  { pattern: /\b(masala|masalas|spice|spices|haldi|turmeric|mirch|chilli|chili|jeera|cumin|dhaniya|coriander|salt|namak|sugar|cheeni|gur|jaggery)\b/i, emoji: '🧂' },
+  { pattern: /\b(milk|doodh|dudh|curd|dahi|yogurt|amul|mother\s*dairy|toned)\b/i, emoji: '🥛' },
+  { pattern: /\b(ghee|makkhan|mustard\s*oil|refined\s*oil|cooking\s*oil|olive\s*oil)\b/i, emoji: '🧈' },
+  { pattern: /\b(butter|cheese|paneer|oil|oils)\b/i, emoji: '🧈', categories: ['Groceries'] },
   { pattern: /\b(bread|bun|pav)\b/i, emoji: '🍞' },
-  { pattern: /\b(egg|eggs|anda)\b/i, emoji: '🥚' },
-  { pattern: /\b(apple|apples|fruit|fruits|mango|banana|bananas|orange|grapes)\b/i, emoji: '🍎' },
-  { pattern: /\b(veg|veggie|veggies|vegetable|vegetables|sabzi|onion|potato|tomato|spinach)\b/i, emoji: '🥦' },
-  { pattern: /\b(soap|detergent|shampoo|toothpaste|clean)\b/i, emoji: '🧴' },
+  { pattern: /\b(egg|eggs|anda|ande)\b/i, emoji: '🥚' },
+  { pattern: /\b(apple|apples|fruit|fruits|mango|mangoes|banana|bananas|orange|oranges|grapes)\b/i, emoji: '🍎' },
+  { pattern: /\b(veg|veggie|veggies|vegetable|vegetables|sabzi|onion|onions|potato|potatoes|tomato|tomatoes|spinach|palak)\b/i, emoji: '🥦' },
+  { pattern: /\b(dry\s*fruit|dry\s*fruits|almond|almonds|badam|cashew|cashews|kaju|raisin|raisins|kishmish|walnut|walnuts|akhrot|makhana|dates?|khajoor|nuts)\b/i, emoji: '🥜' },
+  { pattern: /\b(wiper|pocha|pochha|mop|broom|jhadu)\b/i, emoji: '🧹' },
+  { pattern: /\b(soap|soaps|detergent|surf|ariel|tide|vim|harpic|phenyl|shampoo|toothpaste|colgate|tissue|tissues|clean|cleaner)\b/i, emoji: '🧴' },
+
+  // Remaining cooked Food fallback for rice/dal/paneer
+  { pattern: /\b(rice|dal|daal|paneer|food)\b/i, emoji: '🍛', categories: ['Food'] },
+
+  // Utility bills, recharges & home help (before gadget "phone" rule)
+  { pattern: /\b(recharge|recharges|prepaid|postpaid|mobile\s*bill|phone\s*bill|phone\s*recharge|top[\s-]?up|jio|airtel|vodafone|vi\s*(?:recharge|bill|prepaid|postpaid)|bsnl|sim)\b/i, emoji: '📱' },
+  { pattern: /\b(wifi|wi-fi|internet|broadband|fiber|fibre|jiofiber|xstream|act\s*fibernet|router)\b/i, emoji: '📶' },
+  { pattern: /\b(electricity|electric|power\s*bill|bijli|light\s*bill|bescom|bses|tata\s*power|mseb)\b/i, emoji: '💡' },
+  { pattern: /\b(cylinder|cylinders|lpg|cooking\s*gas|gas\s*bill|indane|hp\s*gas|bharat\s*gas|png|piped\s*gas|igl|mgl)\b/i, emoji: '🔥' },
+  { pattern: /\b(water|bisleri|bottle|pani|paani|tanker|ro\s*filter|purifier)\b/i, emoji: '💧' },
+  { pattern: /\b(dth|tata\s*play|tatasky|dish\s*tv|cable|set\s*top\s*box)\b/i, emoji: '📺' },
+  { pattern: /\b(rent|kiraya|pg|hostel|society|maintenance|maid|cook|driver|watchman|house)\b/i, emoji: '🏠' },
+  { pattern: /\b(emi|loan|insurance|lic|fastag|toll|credit\s*card)\b/i, emoji: '💳' },
+
   // Transport
-  { pattern: /\b(parking|park)\b/i, emoji: '🅿️' },
-  { pattern: /\b(fuel|petrol|diesel|cng|gas\s*station)\b/i, emoji: '⛽' },
-  { pattern: /\b(metro|train|rail|irctc|subway)\b/i, emoji: '🚆' },
-  { pattern: /\b(bus|volvo)\b/i, emoji: '🚌' },
+  { pattern: /\b(metro|dmrc|train|trains|rail|irctc)\b/i, emoji: '🚆' },
+  { pattern: /\b(bus|buses|volvo)\b/i, emoji: '🚌' },
   { pattern: /\b(flight|flights|airline|airport|indigo|air\s*india)\b/i, emoji: '✈️' },
   { pattern: /\b(bike|scooter|scooty|activas?|motorcycle)\b/i, emoji: '🛵' },
-  { pattern: /\b(uber|ola|rapido|auto|cab|taxi|ride|rickshaw)\b/i, emoji: '🚕' },
+  { pattern: /\b(uber|ola|rapido|blusmart|namma\s*yatri|auto|autos|cab|cabs|taxi|ride|rides|rickshaw|e-rickshaw)\b/i, emoji: '🚕' },
+
   // Health & care
   { pattern: /\b(gym|workout|fitness|protein|creatine)\b/i, emoji: '🏋️' },
   { pattern: /\b(yoga|meditation)\b/i, emoji: '🧘' },
   { pattern: /\b(doctor|hospital|clinic|dentist|dental|checkup|lab|test)\b/i, emoji: '🩺' },
   { pattern: /\b(salon|haircut|barber|shave|trim|spa)\b/i, emoji: '✂️' },
-  { pattern: /\b(medicine|medicines|pharmacy|tablet|dawai|vitamin)\b/i, emoji: '💊' },
+  { pattern: /\b(medicine|medicines|pharmacy|tablet|tablets|dawai|vitamin|vitamins)\b/i, emoji: '💊' },
+
   // Subscriptions & media
   { pattern: /\b(netflix|hotstar|jiocinema|prime\s*video|sonyliv|zee5|disney|movie|movies|cinema|theatre|theater)\b/i, emoji: '🎬' },
   { pattern: /\b(spotify|youtube\s*music|music|concert|show|gaana)\b/i, emoji: '🎵' },
   { pattern: /\b(game|gaming|steam|playstation|xbox)\b/i, emoji: '🎮' },
   { pattern: /\b(cloud|icloud|google\s*one|dropbox|storage)\b/i, emoji: '☁️' },
-  { pattern: /\b(recharge|mobile|jio|airtel|sim|prepaid|postpaid|phone\s*bill)\b/i, emoji: '📱' },
-  // Bills
-  { pattern: /\b(electricity|electric|power|bijli|light\s*bill)\b/i, emoji: '💡' },
-  { pattern: /\b(wifi|wi-fi|internet|broadband|fiber)\b/i, emoji: '📶' },
-  { pattern: /\b(rent|kiraya|society|maintenance|house)\b/i, emoji: '🏠' },
-  { pattern: /\b(cylinder|lpg|cooking\s*gas|gas\s*bill)\b/i, emoji: '🔥' },
-  // Shopping
+
+  // Shopping items
   { pattern: /\b(shirt|t-shirt|clothes|jeans|dress|jacket|hoodie|top|kurta|saree)\b/i, emoji: '👕' },
   { pattern: /\b(shoe|shoes|sneaker|sneakers|sandal|slippers)\b/i, emoji: '👟' },
   { pattern: /\b(gift|gifts|present|birthday)\b/i, emoji: '🎁' },
   { pattern: /\b(book|books|notebook|pen|pencil|stationery)\b/i, emoji: '📚' },
   { pattern: /\b(flower|flowers|bouquet)\b/i, emoji: '💐' },
-  { pattern: /\b(laptop|charger|cable|headphone|earbuds|gadget|electronics|phone)\b/i, emoji: '💻' },
+  { pattern: /\b(laptop|charger|cable|headphone|headphones|earbuds|gadget|gadgets|electronics|phone)\b/i, emoji: '💻' },
   { pattern: /\b(hotel|resort|trip|vacation|holiday|travel|airbnb)\b/i, emoji: '🏨' },
+
+  // Generic delivery apps & store names LAST so specific items win
+  { pattern: /\b(swiggy|zomato|eatsure|eatclub|magicpin)\b/i, emoji: '🛵' },
+  { pattern: /\b(blinkit|zepto|instamart|bigbasket|jiomart|dmart|d-mart|reliance|kirana|ration|grocery|groceries)\b/i, emoji: '🛒' },
+  { pattern: /\b(amazon|flipkart|myntra|meesho|ajio|nykaa)\b/i, emoji: '🛍️' },
 ];
 
 export function getSmartEmoji(note: string, category: CategoryId): string {
   const text = note.trim();
   if (text) {
     for (const rule of SMART_EMOJI_RULES) {
+      if (rule.categories && !rule.categories.includes(category)) continue;
       if (rule.pattern.test(text)) {
         return rule.emoji;
       }

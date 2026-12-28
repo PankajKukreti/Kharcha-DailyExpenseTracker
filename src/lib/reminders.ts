@@ -2,7 +2,66 @@ import { CategoryId } from '../data/categories';
 import { formatMoney } from './currencies';
 import { shiftLocalDateISO, toLocalDateISO } from './parser';
 
-export type ReminderRepeat = 'once' | 'monthly';
+export type ReminderRepeat = 'once' | 'monthly' | 'quarterly' | 'half_yearly' | 'yearly';
+
+export const REMINDER_REPEAT_OPTIONS: ReadonlyArray<{
+  value: ReminderRepeat;
+  shortLabel: string;
+  label: string;
+  months: number;
+}> = [
+  { value: 'once', shortLabel: 'Once', label: 'Once', months: 0 },
+  { value: 'monthly', shortLabel: '1 mo', label: 'Monthly', months: 1 },
+  { value: 'quarterly', shortLabel: '3 mo', label: 'Every 3 months', months: 3 },
+  { value: 'half_yearly', shortLabel: '6 mo', label: 'Every 6 months', months: 6 },
+  { value: 'yearly', shortLabel: '1 yr', label: 'Yearly', months: 12 },
+] as const;
+
+export function normalizeReminderRepeat(raw: unknown): ReminderRepeat {
+  if (
+    raw === 'monthly' ||
+    raw === 'quarterly' ||
+    raw === 'half_yearly' ||
+    raw === 'yearly'
+  ) {
+    return raw;
+  }
+  return 'once';
+}
+
+export function isRecurringRepeat(repeat: ReminderRepeat): boolean {
+  return repeat !== 'once';
+}
+
+export function getRepeatMonths(repeat: ReminderRepeat): number {
+  switch (repeat) {
+    case 'monthly':
+      return 1;
+    case 'quarterly':
+      return 3;
+    case 'half_yearly':
+      return 6;
+    case 'yearly':
+      return 12;
+    default:
+      return 0;
+  }
+}
+
+export function getRepeatLabel(repeat: ReminderRepeat): string {
+  switch (repeat) {
+    case 'monthly':
+      return 'Monthly';
+    case 'quarterly':
+      return 'Every 3 mo';
+    case 'half_yearly':
+      return 'Every 6 mo';
+    case 'yearly':
+      return 'Yearly';
+    default:
+      return 'Once';
+  }
+}
 
 export interface Reminder {
   id: string;
@@ -48,14 +107,18 @@ export function getDayOfMonthFromISO(iso: string): number {
 }
 
 /**
- * Advances a monthly reminder to the next upcoming date strictly after referenceISO
- * while keeping the original anchorDay (so Jan 31 -> Feb 28/29 -> Mar 31).
+ * Advances a recurring reminder (1/3/6/12 months) to the next upcoming date strictly after
+ * referenceISO while keeping the original anchorDay (so Jan 31 -> Feb 28/29 -> Mar 31,
+ * and Feb 29 yearly -> Feb 28 in non-leap years -> Feb 29 in leap years).
  */
-export function computeNextMonthlyDate(
+export function computeNextDueDate(
   currentDueISO: string,
   anchorDay: number,
+  repeat: ReminderRepeat,
   referenceISO: string = toLocalDateISO()
 ): string {
+  const stepMonths = getRepeatMonths(repeat);
+  if (stepMonths <= 0) return currentDueISO;
   const [y0, m0] = currentDueISO.split('-').map(Number);
   let year = y0 || new Date().getFullYear();
   let month0 = (m0 || new Date().getMonth() + 1) - 1;
@@ -63,17 +126,25 @@ export function computeNextMonthlyDate(
 
   let candidate = clampDayToMonth(year, month0, safeAnchor);
   let guard = 0;
-  // Move strictly ahead of BOTH currentDueISO and today (avoids flooding missed months)
+  // Move strictly ahead of BOTH currentDueISO and today (avoids flooding missed cycles)
   while ((candidate <= currentDueISO || candidate <= referenceISO) && guard < 120) {
-    month0 += 1;
-    if (month0 > 11) {
-      month0 = 0;
+    month0 += stepMonths;
+    while (month0 > 11) {
+      month0 -= 12;
       year += 1;
     }
     candidate = clampDayToMonth(year, month0, safeAnchor);
     guard += 1;
   }
   return candidate;
+}
+
+export function computeNextMonthlyDate(
+  currentDueISO: string,
+  anchorDay: number,
+  referenceISO: string = toLocalDateISO()
+): string {
+  return computeNextDueDate(currentDueISO, anchorDay, 'monthly', referenceISO);
 }
 
 export function isReminderDue(r: Reminder, todayISO: string = toLocalDateISO()): boolean {
@@ -135,7 +206,7 @@ export function normalizeReminders(raw: unknown): Reminder[] {
       category,
       dueDate,
       anchorDay,
-      repeat: r.repeat === 'monthly' ? 'monthly' : 'once',
+      repeat: normalizeReminderRepeat(r.repeat),
       paused: Boolean(r.paused),
       lastHandledDate:
         typeof r.lastHandledDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.lastHandledDate)
@@ -171,6 +242,12 @@ export function buildGoogleCalendarUrl(r: Reminder, currency: string): string {
   });
   if (r.repeat === 'monthly') {
     params.set('recur', 'RRULE:FREQ=MONTHLY');
+  } else if (r.repeat === 'quarterly') {
+    params.set('recur', 'RRULE:FREQ=MONTHLY;INTERVAL=3');
+  } else if (r.repeat === 'half_yearly') {
+    params.set('recur', 'RRULE:FREQ=MONTHLY;INTERVAL=6');
+  } else if (r.repeat === 'yearly') {
+    params.set('recur', 'RRULE:FREQ=YEARLY');
   }
   return `https://calendar.google.com/calendar/render?${params.toString()}`;
 }
@@ -220,9 +297,27 @@ export function detectFutureOrRecurringCue(rawText: string): FutureReminderCue |
   const todayISO = toLocalDateISO();
   const now = new Date();
 
-  const isRecurring = /\b(every\s+month|each\s+month|monthly|per\s+month|every\s+1st|every\s+\d{1,2}(?:st|nd|rd|th))\b/i.test(
-    lower
-  );
+  let detectedRepeat: ReminderRepeat = 'once';
+  if (/\b(every\s+year|each\s+year|yearly|annually|annual|per\s+year|every\s+12\s+months?)\b/i.test(lower)) {
+    detectedRepeat = 'yearly';
+  } else if (
+    /\b(every\s+6\s+months?|every\s+six\s+months?|half[\s-]?yearly|semi[\s-]?annual(?:ly)?|bi[\s-]?annual(?:ly)?)\b/i.test(
+      lower
+    )
+  ) {
+    detectedRepeat = 'half_yearly';
+  } else if (
+    /\b(every\s+3\s+months?|every\s+three\s+months?|quarterly|per\s+quarter)\b/i.test(lower)
+  ) {
+    detectedRepeat = 'quarterly';
+  } else if (
+    /\b(every\s+month|each\s+month|monthly|per\s+month|every\s+1st|every\s+\d{1,2}(?:st|nd|rd|th))\b/i.test(
+      lower
+    )
+  ) {
+    detectedRepeat = 'monthly';
+  }
+  const isRecurring = detectedRepeat !== 'once';
 
   let dueDate: string | null = null;
   let anchorDay: number | null = null;
@@ -350,14 +445,17 @@ export function detectFutureOrRecurringCue(rawText: string): FutureReminderCue |
     cleanedText = cleanedText.replace(matchedSnippet, ' ');
   }
   cleanedText = cleanedText
-    .replace(/\b(every\s+month|each\s+month|monthly|per\s+month|every\s+\d{1,2}(?:st|nd|rd|th)?|remind\s+me|reminder|remind)\b/gi, ' ')
+    .replace(
+      /\b(every\s+year|each\s+year|yearly|annually|annual|per\s+year|every\s+12\s+months?|every\s+6\s+months?|every\s+six\s+months?|half[\s-]?yearly|semi[\s-]?annual(?:ly)?|bi[\s-]?annual(?:ly)?|every\s+3\s+months?|every\s+three\s+months?|quarterly|per\s+quarter|every\s+month|each\s+month|monthly|per\s+month|every\s+\d{1,2}(?:st|nd|rd|th)?|remind\s+me|reminder|remind)\b/gi,
+      ' '
+    )
     .replace(/\s+/g, ' ')
     .trim();
 
   return {
     dueDate,
     anchorDay: anchorDay ?? getDayOfMonthFromISO(dueDate),
-    repeat: isRecurring ? 'monthly' : 'once',
+    repeat: detectedRepeat,
     cleanedText: cleanedText || original,
   };
 }

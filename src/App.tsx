@@ -1,6 +1,7 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Bell,
   Check,
   CheckCheck,
   Keyboard,
@@ -27,6 +28,7 @@ import { triggerHaptic } from './lib/haptics';
 import {
   checkUnusuallyHighAmount,
   formatReadableDate,
+  formatReadableDateTime,
   inferCategoryAndAlias,
   ParsedTransaction,
   parseLiveTokens,
@@ -91,10 +93,12 @@ import {
   User,
 } from './lib/firebase';
 import {
-  computeNextMonthlyDate,
+  computeNextDueDate,
   detectFutureOrRecurringCue,
   formatReminderDateLabel,
   getNextDueReminder,
+  getRepeatLabel,
+  isRecurringRepeat,
   makeReminderId,
   Reminder,
 } from './lib/reminders';
@@ -103,21 +107,37 @@ import { useVoiceRecognition } from './lib/useVoiceRecognition';
 import { speakText, stopSpeaking, tryAnswerInAppQuestion } from './lib/voiceAssistant';
 import { CategoryBar } from './components/CategoryBar';
 import { DueReminderCard } from './components/DueReminderCard';
-import { FeedbackModal } from './components/FeedbackModal';
 import { HeroDashboard } from './components/HeroDashboard';
-import { ImportFromAppModal } from './components/ImportFromAppModal';
 import { InterestOnboarding } from './components/InterestOnboarding';
 import { ManualEntryDrawer } from './components/ManualEntryDrawer';
-import { MicHelpModal } from './components/MicHelpModal';
 import { OpeningSplash } from './components/OpeningSplash';
-import { PrivacyFaqModal } from './components/PrivacyFaqModal';
 import { PwaUpdateBanner } from './components/PwaUpdateBanner';
 import { QuickGuideOverlay } from './components/QuickGuideOverlay';
-import { RemindersSheet } from './components/RemindersSheet';
 import { FestiveLogoMark } from './components/SeasonalBackdrop';
-import { SettingsModal } from './components/SettingsModal';
 import { VoiceConfirmSheet } from './components/VoiceConfirmSheet';
 import { VoiceDock, VoiceOrbState } from './components/VoiceDock';
+
+const SettingsModal = lazy(() =>
+  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+);
+const ImportFromAppModal = lazy(() =>
+  import('./components/ImportFromAppModal').then((m) => ({ default: m.ImportFromAppModal }))
+);
+const PrivacyFaqModal = lazy(() =>
+  import('./components/PrivacyFaqModal').then((m) => ({ default: m.PrivacyFaqModal }))
+);
+const FeedbackModal = lazy(() =>
+  import('./components/FeedbackModal').then((m) => ({ default: m.FeedbackModal }))
+);
+const MicHelpModal = lazy(() =>
+  import('./components/MicHelpModal').then((m) => ({ default: m.MicHelpModal }))
+);
+const RemindersSheet = lazy(() =>
+  import('./components/RemindersSheet').then((m) => ({ default: m.RemindersSheet }))
+);
+const VersionHistoryModal = lazy(() =>
+  import('./components/VersionHistoryModal').then((m) => ({ default: m.VersionHistoryModal }))
+);
 
 const CATEGORY_FILTER_ORDER: ReadonlyArray<{ tab: string; category: CategoryId }> = [
   { tab: 'Plans', category: 'Subscriptions' },
@@ -192,6 +212,13 @@ export default function App() {
   const [showPrivacy, setShowPrivacy] = useState(false);
   const [showImportHelper, setShowImportHelper] = useState(false);
   const [showReminders, setShowReminders] = useState(false);
+  const [showVersionHistory, setShowVersionHistory] = useState(false);
+  const [pendingReminderHighlightId, setPendingReminderHighlightId] = useState<string | null>(null);
+  const [activeReminderHighlightId, setActiveReminderHighlightId] = useState<string | null>(null);
+  const [reminderSavedBanner, setReminderSavedBanner] = useState<{
+    id: string;
+    label: string;
+  } | null>(null);
   const [searchHistory, setSearchHistory] = useState<SearchHistoryEntry[]>(() =>
     typeof window === 'undefined' ? [] : loadSearchHistory()
   );
@@ -280,6 +307,9 @@ export default function App() {
   const scrollTimerRef = useRef<number | null>(null);
   const personalizeBannerTimerRef = useRef<number | null>(null);
   const returnToRemindersRef = useRef(false);
+  const returnToSettingsRef = useRef(false);
+  const reminderBannerTimerRef = useRef<number | null>(null);
+  const reminderHighlightTimerRef = useRef<number | null>(null);
   const pendingCloudUpsertsRef = useRef<Map<string, Transaction>>(new Map());
   const pendingCloudDeletesRef = useRef<Set<string>>(new Set());
   const pendingCloudRemUpsertsRef = useRef<Map<string, Reminder>>(new Map());
@@ -637,50 +667,101 @@ export default function App() {
   }, []);
 
   const flashSuccess = useCallback(
-    (msg: string, isIncome = false) => {
+    (msg: string, isIncome = false, holdMs = 950) => {
       setOverrideOrbState('success');
       playSaveSuccessChime(isIncome);
       triggerHaptic([12, 26, 12]);
-      showHint(msg, 3000);
+      showHint(msg, Math.max(3000, holdMs + 1000));
       if (successTimerRef.current !== null) {
         window.clearTimeout(successTimerRef.current);
       }
       successTimerRef.current = window.setTimeout(() => {
         setOverrideOrbState('idle');
-      }, 950);
+      }, holdMs);
     },
     [showHint]
   );
 
-  const highlightNewEntry = useCallback((id: string, reason: 'added' | 'updated' = 'added') => {
-    setActiveFilter('All');
-    setSelectedPills([]);
-    setSearchQuery('');
-    setSelectedMonth(getMonthPrefix());
-    setVisibleLimit(PAGE_SIZE);
-    setHighlightedReason(reason);
-    setHighlightedId(id);
-    if (highlightTimerRef.current !== null) {
-      window.clearTimeout(highlightTimerRef.current);
-    }
-    highlightTimerRef.current = window.setTimeout(() => {
-      highlightTimerRef.current = null;
-      setHighlightedId(null);
-    }, HIGHLIGHT_DURATION_MS);
-
-    if (scrollTimerRef.current !== null) {
-      window.clearTimeout(scrollTimerRef.current);
-    }
-    scrollTimerRef.current = window.setTimeout(() => {
-      scrollTimerRef.current = null;
-      const node = rowNodesRef.current[id];
-      if (node) {
-        node.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      } else {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+  const highlightNewEntry = useCallback(
+    (id: string, reason: 'added' | 'updated' = 'added', targetDateISO?: string) => {
+      setActiveFilter('All');
+      setSelectedPills([]);
+      setSearchQuery('');
+      setSelectedMonth(targetDateISO ? targetDateISO.slice(0, 7) : getMonthPrefix());
+      setVisibleLimit(PAGE_SIZE);
+      setHighlightedReason(reason);
+      setHighlightedId(id);
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
       }
-    }, 120);
+      highlightTimerRef.current = window.setTimeout(() => {
+        highlightTimerRef.current = null;
+        setHighlightedId(null);
+      }, HIGHLIGHT_DURATION_MS);
+
+      if (scrollTimerRef.current !== null) {
+        window.clearTimeout(scrollTimerRef.current);
+      }
+      scrollTimerRef.current = window.setTimeout(() => {
+        scrollTimerRef.current = null;
+        const node = rowNodesRef.current[id];
+        if (node) {
+          node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } else {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      }, 120);
+    },
+    []
+  );
+
+  const triggerReminderSavedFeedback = useCallback((rem: Reminder, label: string) => {
+    setPendingReminderHighlightId(rem.id);
+    setActiveReminderHighlightId(rem.id);
+    setReminderSavedBanner({ id: rem.id, label });
+    if (reminderBannerTimerRef.current !== null) {
+      window.clearTimeout(reminderBannerTimerRef.current);
+    }
+    reminderBannerTimerRef.current = window.setTimeout(() => {
+      reminderBannerTimerRef.current = null;
+      setReminderSavedBanner(null);
+    }, 6000);
+    if (reminderHighlightTimerRef.current !== null) {
+      window.clearTimeout(reminderHighlightTimerRef.current);
+    }
+    reminderHighlightTimerRef.current = window.setTimeout(() => {
+      reminderHighlightTimerRef.current = null;
+      setActiveReminderHighlightId((cur) => (cur === rem.id ? null : cur));
+    }, 10000);
   }, []);
+
+  const openRemindersWithOptionalHighlight = useCallback((remId?: string) => {
+    setShowSettings(false);
+    setShowReminders(true);
+    setReminderSavedBanner(null);
+    if (remId) {
+      setActiveReminderHighlightId(remId);
+      setPendingReminderHighlightId(null);
+      if (reminderHighlightTimerRef.current !== null) {
+        window.clearTimeout(reminderHighlightTimerRef.current);
+      }
+      reminderHighlightTimerRef.current = window.setTimeout(() => {
+        reminderHighlightTimerRef.current = null;
+        setActiveReminderHighlightId((cur) => (cur === remId ? null : cur));
+      }, 6000);
+    } else if (pendingReminderHighlightId) {
+      const targetId = pendingReminderHighlightId;
+      setActiveReminderHighlightId(targetId);
+      setPendingReminderHighlightId(null);
+      if (reminderHighlightTimerRef.current !== null) {
+        window.clearTimeout(reminderHighlightTimerRef.current);
+      }
+      reminderHighlightTimerRef.current = window.setTimeout(() => {
+        reminderHighlightTimerRef.current = null;
+        setActiveReminderHighlightId((cur) => (cur === targetId ? null : cur));
+      }, 6000);
+    }
+  }, [pendingReminderHighlightId]);
 
   // Reset pagination back to 12 whenever filter, selected pills, search, or month changes
   useEffect(() => {
@@ -771,7 +852,7 @@ export default function App() {
             showHint('Saved on device — will sync to Google when online.', 3200);
           });
       }
-      highlightNewEntry(tx.id);
+      highlightNewEntry(tx.id, 'added', tx.date);
       const formattedAmt = formatMoney(tx.amount, stateRef.current.settings.currency, {
         compact: true,
       });
@@ -869,8 +950,9 @@ export default function App() {
                 .catch(() => setSyncStatus('offline'));
             }
             const label = formatReminderDateLabel(newRem.dueDate);
-            const msg = `Reminder set: ${newRem.note} (${newRem.repeat === 'monthly' ? 'Monthly · ' : ''}${label})`;
-            flashSuccess(msg, false);
+            const msg = `Saved to Reminders: ${newRem.note} (${isRecurringRepeat(newRem.repeat) ? `${getRepeatLabel(newRem.repeat)} · ` : ''}${label})`;
+            triggerReminderSavedFeedback(newRem, msg);
+            flashSuccess(msg, false, 1900);
             if (stateRef.current.settings.voiceRepliesEnabled ?? true) {
               speakText(
                 `Reminder set for ${newRem.note}, ${label}.`,
@@ -937,7 +1019,7 @@ export default function App() {
               .then(() => pendingCloudUpsertsRef.current.delete(target.id))
               .catch(() => setSyncStatus('offline'));
           }
-          highlightNewEntry(target.id, 'updated');
+          highlightNewEntry(target.id, 'updated', updated.date);
           flashSuccess(
             `Updated ${target.note} to ${formatMoney(result.amount, stateRef.current.settings.currency, { compact: true })}`,
             false
@@ -1139,27 +1221,56 @@ export default function App() {
       if (shouldReturn) setShowReminders(true);
       return true;
     }
+    if (showVersionHistory) {
+      setShowVersionHistory(false);
+      if (returnToSettingsRef.current) {
+        returnToSettingsRef.current = false;
+        setShowSettings(true);
+      }
+      return true;
+    }
     if (micHelpReason) {
       setMicHelpReason(null);
+      if (returnToSettingsRef.current) {
+        returnToSettingsRef.current = false;
+        setShowSettings(true);
+      }
       return true;
     }
     if (showReminders) {
       setShowReminders(false);
+      if (returnToSettingsRef.current) {
+        returnToSettingsRef.current = false;
+        setShowSettings(true);
+      }
       return true;
     }
     if (showImportHelper) {
       setShowImportHelper(false);
+      if (returnToSettingsRef.current) {
+        returnToSettingsRef.current = false;
+        setShowSettings(true);
+      }
       return true;
     }
     if (showPrivacy) {
       setShowPrivacy(false);
+      if (returnToSettingsRef.current) {
+        returnToSettingsRef.current = false;
+        setShowSettings(true);
+      }
       return true;
     }
     if (showFeedback) {
       setShowFeedback(false);
+      if (returnToSettingsRef.current) {
+        returnToSettingsRef.current = false;
+        setShowSettings(true);
+      }
       return true;
     }
     if (showSettings) {
+      returnToSettingsRef.current = false;
       setShowSettings(false);
       return true;
     }
@@ -1198,6 +1309,7 @@ export default function App() {
     showPrivacy,
     showReminders,
     showSettings,
+    showVersionHistory,
   ]);
 
   useEffect(() => {
@@ -1328,7 +1440,7 @@ export default function App() {
             setUndoEdit(null);
           }, UNDO_WINDOW_MS);
         }
-        highlightNewEntry(existingId, 'updated');
+        highlightNewEntry(existingId, 'updated', payload.date);
         flashSuccess('Entry updated', false);
         return;
       }
@@ -1546,6 +1658,25 @@ export default function App() {
     return computeDashboardStats(state.transactions, 0, prevPrefix).spentThisMonth;
   }, [currentMonth, state.transactions, stats.isCurrentMonth]);
 
+  // Next-month estimate: median of the last 3 completed months (or avg of 2 if only 2 have data).
+  // Median prevents a single unusual spike (annual bill / laptop / medical) from skewing the estimate.
+  const nextMonthEstimate = useMemo((): { amount: number | null; count: number } => {
+    if (!stats.isCurrentMonth) return { amount: null, count: 0 };
+    const totals: number[] = [];
+    for (let i = 1; i <= 3; i += 1) {
+      const prefix = shiftMonthPrefix(currentMonth, -i);
+      const val = computeDashboardStats(state.transactions, 0, prefix).spentThisMonth;
+      if (val > 0) totals.push(val);
+    }
+    if (totals.length < 2) return { amount: null, count: totals.length };
+    const sorted = [...totals].sort((a, b) => a - b);
+    const estimate =
+      sorted.length === 3
+        ? sorted[1]
+        : Math.round((sorted[0] + sorted[1]) / 2);
+    return { amount: estimate, count: sorted.length };
+  }, [currentMonth, state.transactions, stats.isCurrentMonth]);
+
   const activeReminders = state.reminders ?? [];
   const dueReminder = useMemo(() => getNextDueReminder(activeReminders), [activeReminders]);
 
@@ -1582,15 +1713,24 @@ export default function App() {
       setManualDraft(null);
       setEditingReminder(null);
       setForceReminderMode(false);
-      if (shouldReturn) setShowReminders(true);
+      if (shouldReturn) {
+        setShowReminders(true);
+        setActiveReminderHighlightId(saved.id);
+      } else {
+        triggerReminderSavedFeedback(
+          saved,
+          `Saved to Reminders: ${saved.note} (${isRecurringRepeat(saved.repeat) ? `${getRepeatLabel(saved.repeat)} · ` : ''}${formatReminderDateLabel(saved.dueDate)})`
+        );
+      }
       flashSuccess(
         existingId
           ? 'Reminder updated'
           : `Reminder set for ${formatReminderDateLabel(payload.dueDate)}`,
-        false
+        false,
+        1900
       );
     },
-    [flashSuccess]
+    [flashSuccess, triggerReminderSavedFeedback]
   );
 
   const handleDeleteReminder = useCallback(
@@ -1647,19 +1787,18 @@ export default function App() {
         date: todayISO,
         createdAt: Date.now(),
       };
-      const nextDueDate =
-        rem.repeat === 'monthly'
-          ? computeNextMonthlyDate(rem.dueDate, rem.anchorDay, todayISO)
-          : rem.dueDate;
-      const updatedRem: Reminder | null =
-        rem.repeat === 'monthly'
-          ? {
-              ...rem,
-              amount: keepAsUsual ? Math.abs(finalAmount) : rem.amount,
-              dueDate: nextDueDate,
-              lastHandledDate: rem.dueDate,
-            }
-          : null;
+      const recurring = isRecurringRepeat(rem.repeat);
+      const nextDueDate = recurring
+        ? computeNextDueDate(rem.dueDate, rem.anchorDay, rem.repeat, todayISO)
+        : rem.dueDate;
+      const updatedRem: Reminder | null = recurring
+        ? {
+            ...rem,
+            amount: keepAsUsual ? Math.abs(finalAmount) : rem.amount,
+            dueDate: nextDueDate,
+            lastHandledDate: rem.dueDate,
+          }
+        : null;
 
       setState((prev) => {
         const exists = prev.transactions.some((t) => t.id === txId);
@@ -1700,7 +1839,7 @@ export default function App() {
             .catch(() => setSyncStatus('offline'));
         }
       }
-      highlightNewEntry(txId);
+      highlightNewEntry(txId, 'added', newTx.date);
       flashSuccess(`Added ${rem.note}`, false);
       triggerHaptic(12);
     },
@@ -1731,14 +1870,14 @@ export default function App() {
   const handleSkipReminder = useCallback(
     (rem: Reminder) => {
       const todayISO = toLocalDateISO();
-      const updated: Reminder | null =
-        rem.repeat === 'monthly'
-          ? {
-              ...rem,
-              dueDate: computeNextMonthlyDate(rem.dueDate, rem.anchorDay, todayISO),
-              lastHandledDate: rem.dueDate,
-            }
-          : null;
+      const recurring = isRecurringRepeat(rem.repeat);
+      const updated: Reminder | null = recurring
+        ? {
+            ...rem,
+            dueDate: computeNextDueDate(rem.dueDate, rem.anchorDay, rem.repeat, todayISO),
+            lastHandledDate: rem.dueDate,
+          }
+        : null;
       if (updated) {
         pendingCloudRemDeletesRef.current.delete(rem.id);
         pendingCloudRemUpsertsRef.current.set(rem.id, updated);
@@ -1766,7 +1905,9 @@ export default function App() {
         }
       }
       showHint(
-        rem.repeat === 'monthly' ? 'Skipped — reminded next month.' : 'Reminder skipped.',
+        updated
+          ? `Skipped — next reminder ${formatReminderDateLabel(updated.dueDate)}.`
+          : 'Reminder skipped.',
         2400
       );
     },
@@ -1820,6 +1961,33 @@ export default function App() {
     }
   }, [activeFilter, visibleFilterTabs]);
 
+  // Temporary active pill shown right after "This Week" when a CategoryBar category
+  // is active but not part of the user's personalized pill row.
+  const tempCategoryTab = useMemo(() => {
+    const isRealCategory =
+      activeFilter !== 'Income' && Boolean(CATEGORY_MAP[activeFilter as CategoryId]);
+    if (
+      isRealCategory &&
+      !visibleFilterTabs.includes(activeFilter) &&
+      !searchQuery.trim() &&
+      selectedPills.length === 0
+    ) {
+      return activeFilter as CategoryId;
+    }
+    return null;
+  }, [activeFilter, searchQuery, selectedPills.length, visibleFilterTabs]);
+
+  // Keep the active filter pill (including temporary CategoryBar pill) scrolled into view
+  useEffect(() => {
+    const strip = filterStripRef.current;
+    if (!strip || searchQuery.trim() || selectedPills.length > 0) return;
+    const raf = window.requestAnimationFrame(() => {
+      const activeBtn = strip.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]');
+      activeBtn?.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [activeFilter, searchQuery, selectedPills.length, tempCategoryTab]);
+
   // Cap personalized item pills so TOTAL pills in the row NEVER exceed 10 (no endless horizontal scroll!)
   const personalizedChips = useMemo(() => {
     const remainingSlots = Math.max(0, MAX_TOTAL_PILLS - visibleFilterTabs.length);
@@ -1839,12 +2007,70 @@ export default function App() {
     return out;
   }, [state.settings.customQuickItems, visibleFilterTabs.length]);
 
+  // Top 4 most-repeated real expenses for 1-tap quick repeat chips inside Add Expense drawer
+  const frequentQuickItems = useMemo(() => {
+    const counts = new Map<
+      string,
+      {
+        count: number;
+        latestCreatedAt: number;
+        note: string;
+        amount: number;
+        category: CategoryId;
+        paymentMode?: Transaction['paymentMode'];
+      }
+    >();
+    for (const tx of state.transactions) {
+      if (tx.type !== 'expense' || !tx.note.trim()) continue;
+      const key = tx.note.trim().toLowerCase();
+      const prev = counts.get(key);
+      if (!prev) {
+        counts.set(key, {
+          count: 1,
+          latestCreatedAt: tx.createdAt,
+          note: tx.note.trim(),
+          amount: Math.abs(tx.amount),
+          category: tx.category,
+          paymentMode: tx.paymentMode,
+        });
+      } else {
+        prev.count += 1;
+        if (tx.createdAt >= prev.latestCreatedAt) {
+          prev.latestCreatedAt = tx.createdAt;
+          prev.amount = Math.abs(tx.amount);
+          prev.category = tx.category;
+          prev.paymentMode = tx.paymentMode;
+        }
+      }
+    }
+    return [...counts.values()]
+      .sort((a, b) => b.count - a.count || b.latestCreatedAt - a.latestCreatedAt)
+      .slice(0, 4)
+      .map(({ note, amount, category, paymentMode }) => ({ note, amount, category, paymentMode }));
+  }, [state.transactions]);
+
   // Smart real-data-only suggestions under the Search box:
   // 1) Most searched real terms  2) Recently added  3) Older (10+ days ago)
   const searchSuggestions = useMemo(() => {
     if (!searchFocused) return [];
     return buildSmartSearchSuggestions(state.transactions, searchQuery, searchHistory, 6);
   }, [searchFocused, searchHistory, searchQuery, state.transactions]);
+
+  // Saved reminders matching current search query so users never think a voice reminder vanished
+  const matchingReminders = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!searchFocused || !q || activeReminders.length === 0) return [];
+    const genericReminderQuery =
+      q.startsWith('remind') || q.startsWith('recurr') || q.startsWith('schedul') || q === 'bills';
+    return activeReminders
+      .filter(
+        (r) =>
+          genericReminderQuery ||
+          r.note.toLowerCase().includes(q) ||
+          getRepeatLabel(r.repeat).toLowerCase().includes(q)
+      )
+      .slice(0, 3);
+  }, [activeReminders, searchFocused, searchQuery]);
 
   const filteredTransactions = useMemo(() => {
     const todayISO = toLocalDateISO();
@@ -1908,8 +2134,8 @@ export default function App() {
     const start = listSwipeStartRef.current;
     listSwipeStartRef.current = null;
     if (!start || selectMode || e.changedTouches.length !== 1) return;
-    // Never silently wipe an active search or selected pills on horizontal swipe
-    if (searchQuery.trim() || selectedPills.length > 0) return;
+    // Never silently wipe an active search, selected pills, or temporary chart-category filter on horizontal swipe
+    if (searchQuery.trim() || selectedPills.length > 0 || tempCategoryTab) return;
     const dx = e.changedTouches[0].clientX - start.x;
     const dy = e.changedTouches[0].clientY - start.y;
     // Strict dominant horizontal swipe so vertical scrolling never misfires
@@ -2239,8 +2465,8 @@ export default function App() {
                 setAutoFocusBudget(false);
                 setShowSettings(true);
               }}
-              aria-label="Open settings"
-              className="flex h-10 items-center justify-center gap-2 rounded-full border border-white/[0.1] bg-[#121620]/90 text-[#CBD5E1] hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 px-1.5"
+              aria-label={pendingReminderHighlightId ? 'Open settings (new reminder)' : 'Open settings'}
+              className="relative flex h-10 items-center justify-center gap-2 rounded-full border border-white/[0.1] bg-[#121620]/90 text-[#CBD5E1] hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 px-1.5"
             >
               {user?.photoURL ? (
                 <img
@@ -2251,6 +2477,13 @@ export default function App() {
                 />
               ) : (
                 <Settings className="h-[18px] w-[18px] mx-1" />
+              )}
+              {pendingReminderHighlightId && (
+                <span
+                  aria-hidden="true"
+                  className="animate-breadcrumb-pulse absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#080A0E]"
+                  style={{ backgroundColor: 'var(--accent-bright)' }}
+                />
               )}
             </button>
           </header>
@@ -2278,6 +2511,8 @@ export default function App() {
               spentToday={stats.spentToday}
               spentThisMonth={stats.spentThisMonth}
               spentLastMonth={spentLastMonth}
+              estimatedNextMonth={nextMonthEstimate.amount}
+              estimatedMonthsCount={nextMonthEstimate.count}
               monthlyBudget={state.settings.monthlyBudget}
               remainingBalance={stats.remainingBalance}
               mobileExpanded={mobileSummaryExpanded}
@@ -2288,8 +2523,14 @@ export default function App() {
                   currency={state.settings.currency}
                   activeCategory={activeFilter}
                   onSelectCategory={(cat) => {
+                    const normalizedTab =
+                      cat === 'Subscriptions'
+                        ? 'Plans'
+                        : cat === 'Entertainment'
+                          ? 'Fun'
+                          : cat;
                     setSelectedPills([]);
-                    setActiveFilter(cat);
+                    setActiveFilter(normalizedTab);
                   }}
                 />
               }
@@ -2382,41 +2623,73 @@ export default function App() {
               </form>
 
               {/* Real-data-only Search suggestion dropdown (scrollable & capped cleanly above phone keyboard) */}
-              {searchFocused && (searchSuggestions.length > 0 || searchQuery.trim()) && (
-                <div
-                  role="listbox"
-                  aria-label="Search suggestions"
-                  className="animate-fade-in absolute inset-x-0 top-full mt-1.5 max-h-[34vh] overflow-y-auto rounded-2xl border border-white/[0.12] bg-[#131823] shadow-[0_18px_40px_rgba(0,0,0,0.6)]"
-                >
-                  {searchSuggestions.map((item) => (
-                    <button
-                      key={item}
-                      type="button"
-                      role="option"
-                      aria-selected={false}
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        setActiveFilter('All');
-                        setSelectedPills([]);
-                        setSearchQuery(item);
-                        setSearchFocused(false);
-                        recordSuccessfulSearch(item);
-                        setSearchHistory(loadSearchHistory());
-                        searchInputRef.current?.blur();
-                      }}
-                      className="flex min-h-[44px] w-full items-center gap-3 border-b border-white/[0.05] px-4 text-left text-[14px] font-medium text-[#E2E8F0] last:border-b-0 hover:bg-white/[0.07]"
-                    >
-                      <Search className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
-                      <span className="truncate">{item}</span>
-                    </button>
-                  ))}
-                  {searchQuery.trim() && searchSuggestions.length === 0 && (
-                    <p className="px-4 py-3 text-[13px] text-[#94A3B8]">
-                      No saved items match &ldquo;{searchQuery.trim()}&rdquo;
-                    </p>
-                  )}
-                </div>
-              )}
+              {searchFocused &&
+                (searchSuggestions.length > 0 || matchingReminders.length > 0 || searchQuery.trim()) && (
+                  <div
+                    role="listbox"
+                    aria-label="Search suggestions"
+                    className="animate-fade-in absolute inset-x-0 top-full mt-1.5 max-h-[34vh] overflow-y-auto rounded-2xl border border-white/[0.12] bg-[#131823] shadow-[0_18px_40px_rgba(0,0,0,0.6)]"
+                  >
+                    {matchingReminders.map((rem) => (
+                      <button
+                        key={`rem_${rem.id}`}
+                        type="button"
+                        role="option"
+                        aria-selected={false}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setSearchFocused(false);
+                          searchInputRef.current?.blur();
+                          returnToSettingsRef.current = false;
+                          openRemindersWithOptionalHighlight(rem.id);
+                        }}
+                        className="flex min-h-[46px] w-full items-center justify-between gap-2.5 border-b border-white/[0.06] bg-white/[0.02] px-4 text-left hover:bg-white/[0.08]"
+                      >
+                        <span className="flex min-w-0 items-center gap-2.5">
+                          <Bell
+                            className="h-3.5 w-3.5 shrink-0"
+                            style={{ color: 'var(--accent-text)' }}
+                          />
+                          <span className="truncate text-[13.5px] font-semibold text-white">
+                            {rem.note}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-[11.5px] text-[#94A3B8]">
+                          {formatReminderDateLabel(rem.dueDate)} · {getRepeatLabel(rem.repeat)}
+                        </span>
+                      </button>
+                    ))}
+                    {searchSuggestions.map((item) => (
+                      <button
+                        key={item}
+                        type="button"
+                        role="option"
+                        aria-selected={false}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setActiveFilter('All');
+                          setSelectedPills([]);
+                          setSearchQuery(item);
+                          setSearchFocused(false);
+                          recordSuccessfulSearch(item);
+                          setSearchHistory(loadSearchHistory());
+                          searchInputRef.current?.blur();
+                        }}
+                        className="flex min-h-[44px] w-full items-center gap-3 border-b border-white/[0.05] px-4 text-left text-[14px] font-medium text-[#E2E8F0] last:border-b-0 hover:bg-white/[0.07]"
+                      >
+                        <Search className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
+                        <span className="truncate">{item}</span>
+                      </button>
+                    ))}
+                    {searchQuery.trim() &&
+                      searchSuggestions.length === 0 &&
+                      matchingReminders.length === 0 && (
+                        <p className="px-4 py-3 text-[13px] text-[#94A3B8]">
+                          No saved items match &ldquo;{searchQuery.trim()}&rdquo;
+                        </p>
+                      )}
+                  </div>
+                )}
             </div>
 
             {/* Filter pills (full width — no crowded Select pill clipping Plans) */}
@@ -2466,27 +2739,48 @@ export default function App() {
                           ? 'Fun'
                           : tab === 'Subscriptions'
                             ? 'Plans'
-                            : tab;
+                            : tab === 'Bills'
+                              ? 'Bills & Utilities'
+                              : tab;
                 return (
-                  <button
-                    key={tab}
-                    role="tab"
-                    type="button"
-                    aria-selected={active}
-                    onClick={() => {
-                      if (filterDragRef.current.moved) return;
-                      setSearchQuery('');
-                      setSelectedPills([]);
-                      setActiveFilter(tab);
-                    }}
-                    className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-full px-3.5 text-[13px] font-medium transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
-                      active
-                        ? 'bg-white text-[#0F172A]'
-                        : 'bg-white/[0.06] text-[#94A3B8] hover:bg-white/[0.11] hover:text-white'
-                    }`}
-                  >
-                    {display}
-                  </button>
+                  <Fragment key={tab}>
+                    <button
+                      role="tab"
+                      type="button"
+                      aria-selected={active}
+                      onClick={() => {
+                        if (filterDragRef.current.moved) return;
+                        setSearchQuery('');
+                        setSelectedPills([]);
+                        setActiveFilter(tab);
+                      }}
+                      className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-full px-3.5 text-[13px] font-medium transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
+                        active
+                          ? 'bg-white text-[#0F172A]'
+                          : 'bg-white/[0.06] text-[#94A3B8] hover:bg-white/[0.11] hover:text-white'
+                      }`}
+                    >
+                      {display}
+                    </button>
+                    {tab === 'This Week' && tempCategoryTab && (
+                      <button
+                        role="tab"
+                        type="button"
+                        aria-selected={true}
+                        aria-label={`Clear ${CATEGORY_MAP[tempCategoryTab]?.label ?? tempCategoryTab} filter`}
+                        onClick={() => {
+                          if (filterDragRef.current.moved) return;
+                          setSearchQuery('');
+                          setSelectedPills([]);
+                          setActiveFilter('All');
+                        }}
+                        className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-white pl-3.5 pr-2 text-[13px] font-medium text-[#0F172A] transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                      >
+                        <span>{CATEGORY_MAP[tempCategoryTab]?.label ?? tempCategoryTab}</span>
+                        <X className="h-3.5 w-3.5 text-[#475569]" aria-hidden="true" />
+                      </button>
+                    )}
+                  </Fragment>
                 );
               })}
 
@@ -2806,7 +3100,9 @@ export default function App() {
                           <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-[#94A3B8]">
                             <span className="shrink-0">{meta.label}</span>
                             <span aria-hidden="true" className="shrink-0">·</span>
-                            <span className="shrink-0 whitespace-nowrap">{formatReadableDate(tx.date)}</span>
+                            <span className="shrink-0 whitespace-nowrap">
+                              {formatReadableDateTime(tx.date, tx.createdAt)}
+                            </span>
                             {tx.paymentMode && (
                               <>
                                 <span aria-hidden="true" className="shrink-0">·</span>
@@ -2915,6 +3211,32 @@ export default function App() {
         </div>
       )}
 
+      {/* Clickable 6-second Reminder Saved action banner — jumps straight to highlighted reminder */}
+      {reminderSavedBanner && deletedStack.length === 0 && !undoEdit && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-[148px] z-40 flex justify-center px-4">
+          <div
+            role="status"
+            className="animate-toast-in pointer-events-auto flex w-full max-w-[380px] items-center justify-between gap-2.5 rounded-2xl border border-white/[0.14] bg-[#161B26]/95 px-3.5 py-2.5 shadow-2xl backdrop-blur-md"
+          >
+            <span className="flex min-w-0 items-center gap-2 text-[12.5px] text-[#E2E8F0]">
+              <Bell className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--accent-text)' }} />
+              <span className="truncate">{reminderSavedBanner.label}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                returnToSettingsRef.current = false;
+                openRemindersWithOptionalHighlight(reminderSavedBanner.id);
+              }}
+              style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-text)' }}
+              className="min-h-[32px] shrink-0 rounded-full px-3 text-[12px] font-semibold hover:opacity-90 active:scale-95"
+            >
+              View
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Unified Calm Bottom Voice Dock — completely hidden whenever searching so results get full screen */}
       {!searchFocused && !searchQuery.trim() && (
         <VoiceDock
@@ -2990,6 +3312,22 @@ export default function App() {
           initialReminder={editingReminder}
           forceReminderMode={forceReminderMode}
           onSave={handleSaveManual}
+          onAddAgainToday={(payload) => {
+            setManualDraft(null);
+            commitNewTransaction(payload);
+          }}
+          frequentItems={frequentQuickItems}
+          onQuickRepeat={(item) => {
+            setManualDraft(null);
+            commitNewTransaction({
+              amount: item.amount,
+              type: 'expense',
+              category: item.category,
+              paymentMode: item.paymentMode,
+              date: toLocalDateISO(),
+              note: item.note,
+            });
+          }}
           onSaveReminder={handleSaveReminder}
           onDelete={handleDeleteEntry}
           onDeleteReminder={handleDeleteReminder}
@@ -3035,6 +3373,7 @@ export default function App() {
 
       {/* Settings Modal */}
       {showSettings && (
+        <Suspense fallback={null}>
         <SettingsModal
           settings={state.settings}
           isDemo={Boolean(state.isDemo)}
@@ -3117,9 +3456,6 @@ export default function App() {
           }}
           onUpdateSettings={(patch) => {
             handleUpdateSettings(patch);
-            if (patch.currency) {
-              showHint(`Currency set to ${patch.currency}`, 2000);
-            }
           }}
           onExportSheet={() => {
             setShowSettings(false);
@@ -3131,8 +3467,14 @@ export default function App() {
           }}
           onImportBackup={handleRestoreFile}
           onOpenImportHelper={() => {
+            returnToSettingsRef.current = true;
             setShowSettings(false);
             setShowImportHelper(true);
+          }}
+          onOpenVersionHistory={() => {
+            returnToSettingsRef.current = true;
+            setShowSettings(false);
+            setShowVersionHistory(true);
           }}
           onShare={() => {
             void handleShare();
@@ -3142,18 +3484,22 @@ export default function App() {
             setShowGuide(true);
           }}
           onOpenFeedback={() => {
+            returnToSettingsRef.current = true;
             setShowSettings(false);
             setShowFeedback(true);
           }}
           onOpenMicHelp={() => {
+            returnToSettingsRef.current = true;
             setShowSettings(false);
             setMicHelpReason('permission');
           }}
           onOpenPrivacy={() => {
+            returnToSettingsRef.current = true;
             setShowSettings(false);
             setShowPrivacy(true);
           }}
           reminderCount={activeReminders.filter((r) => !r.paused).length}
+          highlightReminders={Boolean(pendingReminderHighlightId)}
           latestSnapshotLabel={safetySnapshots[0]?.label ?? null}
           onRecoverSnapshot={() => {
             recordActionBreadcrumb('recover_snapshot');
@@ -3171,11 +3517,17 @@ export default function App() {
                 latest.state.settings
               );
             }
+            const newest = [...latest.state.transactions].sort(
+              (a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt
+            )[0];
+            if (newest) {
+              setSelectedMonth(newest.date.slice(0, 7));
+            }
             showHint(`Recovered ${latest.state.transactions.length} entries.`, 2800);
           }}
           onOpenReminders={() => {
-            setShowSettings(false);
-            setShowReminders(true);
+            returnToSettingsRef.current = true;
+            openRemindersWithOptionalHighlight();
           }}
           onInstallApp={async () => {
             const outcome = await installStatus.promptInstall();
@@ -3221,10 +3573,12 @@ export default function App() {
             );
           }}
           onClose={() => {
+            returnToSettingsRef.current = false;
             setAutoFocusBudget(false);
             setShowSettings(false);
           }}
         />
+        </Suspense>
       )}
 
       {/* Restore Choice Modal (Merge vs Replace when real entries already exist) */}
@@ -3602,92 +3956,163 @@ export default function App() {
 
       {/* Feedback Sheet (direct send — no Gmail redirect) */}
       {showFeedback && (
-        <FeedbackModal
-          onSent={() => {
-            setShowFeedback(false);
-            showHint('Feedback sent — thank you!', 2800);
-          }}
-          onClose={() => setShowFeedback(false)}
-        />
+        <Suspense fallback={null}>
+          <FeedbackModal
+            onSent={() => {
+              setShowFeedback(false);
+              if (returnToSettingsRef.current) {
+                returnToSettingsRef.current = false;
+                setShowSettings(true);
+              }
+              showHint('Feedback sent — thank you!', 2800);
+            }}
+            onClose={() => {
+              setShowFeedback(false);
+              if (returnToSettingsRef.current) {
+                returnToSettingsRef.current = false;
+                setShowSettings(true);
+              }
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Step-by-step Phone & Laptop Mic Help */}
       {micHelpReason && (
-        <MicHelpModal
-          reason={micHelpReason}
-          soundEnabled={state.settings.soundEnabled}
-          voiceRepliesEnabled={state.settings.voiceRepliesEnabled ?? true}
-          onEnableSound={() => {
-            handleUpdateSettings({ soundEnabled: true, voiceRepliesEnabled: true });
-            showHint('Sound & voice replies turned on.', 2200);
-          }}
-          onRetryMic={() => {
-            startVoice(false);
-          }}
-          onClose={() => setMicHelpReason(null)}
-        />
+        <Suspense fallback={null}>
+          <MicHelpModal
+            reason={micHelpReason}
+            soundEnabled={state.settings.soundEnabled}
+            voiceRepliesEnabled={state.settings.voiceRepliesEnabled ?? true}
+            onEnableSound={() => {
+              handleUpdateSettings({ soundEnabled: true, voiceRepliesEnabled: true });
+              showHint('Sound & voice replies turned on.', 2200);
+            }}
+            onRetryMic={() => {
+              startVoice(false);
+            }}
+            onClose={() => {
+              setMicHelpReason(null);
+              if (returnToSettingsRef.current) {
+                returnToSettingsRef.current = false;
+                setShowSettings(true);
+              }
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Privacy & Collapsible FAQ */}
-      {showPrivacy && <PrivacyFaqModal onClose={() => setShowPrivacy(false)} />}
+      {showPrivacy && (
+        <Suspense fallback={null}>
+          <PrivacyFaqModal
+            onClose={() => {
+              setShowPrivacy(false);
+              if (returnToSettingsRef.current) {
+                returnToSettingsRef.current = false;
+                setShowSettings(true);
+              }
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* Version History & Future List */}
+      {showVersionHistory && (
+        <Suspense fallback={null}>
+          <VersionHistoryModal
+            onClose={() => {
+              setShowVersionHistory(false);
+              if (returnToSettingsRef.current) {
+                returnToSettingsRef.current = false;
+                setShowSettings(true);
+              }
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Import from another app (Smart on-device CSV matcher + template + AI helper prompt) */}
       {showImportHelper && (
-        <ImportFromAppModal
-          currency={state.settings.currency}
-          onImportTransactions={(imported, skippedCount) => {
-            recordActionBreadcrumb('csv_import_app');
-            setShowImportHelper(false);
-            if (imported.length === 0) {
-              showHint('No expense rows found to import.', 2800);
-              return;
-            }
-            saveSafetySnapshot('Before CSV import', stateRef.current);
-            setSafetySnapshots(loadSafetySnapshots());
-            const existing = stateRef.current.isDemo ? [] : stateRef.current.transactions;
-            const { merged, addedCount } = mergeTransactions(existing, imported);
-            setState((prev) => ({
-              ...prev,
-              transactions: merged,
-              isDemo: false,
-            }));
-            if (userRef.current) {
-              void syncBackupToCloud('merge', merged, stateRef.current.reminders ?? []);
-            }
-            const skipText = skippedCount > 0 ? ` (${skippedCount} skipped)` : '';
-            showHint(
-              addedCount > 0
-                ? `Imported ${addedCount} new ${addedCount === 1 ? 'entry' : 'entries'}${skipText}.`
-                : `All ${imported.length} entries were already saved${skipText}.`,
-              3400
-            );
-          }}
-          onClose={() => setShowImportHelper(false)}
-        />
+        <Suspense fallback={null}>
+          <ImportFromAppModal
+            currency={state.settings.currency}
+            onImportTransactions={(imported, skippedCount) => {
+              recordActionBreadcrumb('csv_import_app');
+              setShowImportHelper(false);
+              returnToSettingsRef.current = false;
+              if (imported.length === 0) {
+                showHint('No expense rows found to import.', 2800);
+                return;
+              }
+              saveSafetySnapshot('Before CSV import', stateRef.current);
+              setSafetySnapshots(loadSafetySnapshots());
+              const existing = stateRef.current.isDemo ? [] : stateRef.current.transactions;
+              const { merged, addedCount } = mergeTransactions(existing, imported);
+              setState((prev) => ({
+                ...prev,
+                transactions: merged,
+                isDemo: false,
+              }));
+              if (userRef.current) {
+                void syncBackupToCloud('merge', merged, stateRef.current.reminders ?? []);
+              }
+              const newest = [...imported].sort(
+                (a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt
+              )[0];
+              if (newest && addedCount > 0) {
+                highlightNewEntry(newest.id, 'added', newest.date);
+              }
+              const skipText = skippedCount > 0 ? ` (${skippedCount} skipped)` : '';
+              showHint(
+                addedCount > 0
+                  ? `Imported ${addedCount} new ${addedCount === 1 ? 'entry' : 'entries'}${skipText}.`
+                  : `All ${imported.length} entries were already saved${skipText}.`,
+                3400
+              );
+            }}
+            onClose={() => {
+              setShowImportHelper(false);
+              if (returnToSettingsRef.current) {
+                returnToSettingsRef.current = false;
+                setShowSettings(true);
+              }
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Minimal Reminders Management Sheet (opened from Settings) */}
       {showReminders && (
-        <RemindersSheet
-          reminders={activeReminders}
-          currency={state.settings.currency}
-          onAddNew={() => {
-            returnToRemindersRef.current = true;
-            setShowReminders(false);
-            setEditingReminder(null);
-            setForceReminderMode(true);
-            setManualDraft({ date: shiftLocalDateISO(1) });
-          }}
-          onEditReminder={(r) => {
-            returnToRemindersRef.current = true;
-            setShowReminders(false);
-            setForceReminderMode(false);
-            setEditingReminder(r);
-          }}
-          onTogglePause={handleTogglePauseReminder}
-          onDelete={handleDeleteReminder}
-          onClose={() => setShowReminders(false)}
-        />
+        <Suspense fallback={null}>
+          <RemindersSheet
+            reminders={activeReminders}
+            currency={state.settings.currency}
+            highlightedReminderId={activeReminderHighlightId}
+            onAddNew={() => {
+              returnToRemindersRef.current = true;
+              setShowReminders(false);
+              setEditingReminder(null);
+              setForceReminderMode(true);
+              setManualDraft({ date: shiftLocalDateISO(1) });
+            }}
+            onEditReminder={(r) => {
+              returnToRemindersRef.current = true;
+              setShowReminders(false);
+              setForceReminderMode(false);
+              setEditingReminder(r);
+            }}
+            onTogglePause={handleTogglePauseReminder}
+            onDelete={handleDeleteReminder}
+            onClose={() => {
+              setShowReminders(false);
+              if (returnToSettingsRef.current) {
+                returnToSettingsRef.current = false;
+                setShowSettings(true);
+              }
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Once-ever 3-step quick guide (Language first with search!) */}

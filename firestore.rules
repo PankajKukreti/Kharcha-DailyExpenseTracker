@@ -236,7 +236,7 @@ service cloud.firestore {
             && data.category is string && isValidCategory(data.category)
             && data.dueDate is string && data.dueDate.size() == 10 && data.dueDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
             && data.anchorDay is number && data.anchorDay >= 1 && data.anchorDay <= 31
-            && data.repeat is string && data.repeat in ['once', 'monthly']
+            && data.repeat is string && data.repeat in ['once', 'monthly', 'quarterly', 'half_yearly', 'yearly']
             && data.paused is bool
             && (!('lastHandledDate' in data) || (data.lastHandledDate is string && data.lastHandledDate.size() == 10 && data.lastHandledDate.matches('^\\d{4}-\\d{2}-\\d{2}$')))
             && data.createdAt is number && data.createdAt > 0

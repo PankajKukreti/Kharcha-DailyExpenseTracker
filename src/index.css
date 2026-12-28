@@ -28,6 +28,18 @@
   --hl-bg-b: rgba(249, 115, 22, 0.13);
   --hl-ring-a: rgba(251, 191, 36, 0.85);
   --hl-ring-b: rgba(251, 146, 60, 0.55);
+
+  /* Shared Figma-style design tokens (change once, updates everywhere) */
+  --surface-card: #11141b;
+  --surface-sheet: #11151e;
+  --surface-inset: #0b0e15;
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --text-title: 16.5px;
+  --text-body: 13.5px;
+  --text-meta: 12px;
+  --radius-card: 16px;
+  --radius-sheet: 28px;
+  --radius-pill: 9999px;
 }
 
 [data-theme='blue'] {
@@ -600,6 +612,21 @@ body,
   animation: seasonalRain 2.8s linear infinite;
 }
 
+/* Gentle Android-style attention pulse for Settings gear / Reminders breadcrumb */
+@keyframes breadcrumbPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 var(--hl-ring-a);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(255, 255, 255, 0);
+  }
+}
+
+.animate-breadcrumb-pulse {
+  animation: breadcrumbPulse 1.8s ease-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-orb-morph,
   .animate-orb-morph-fast,
@@ -623,7 +650,8 @@ body,
   .animate-slide-from-right,
   .animate-slide-from-left,
   .animate-bump-right,
-  .animate-bump-left {
+  .animate-bump-left,
+  .animate-breadcrumb-pulse {
     animation-duration: 1ms;
     animation-iteration-count: 1;
   }

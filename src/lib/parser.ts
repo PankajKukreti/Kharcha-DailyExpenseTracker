@@ -71,7 +71,28 @@ export function formatReadableDate(iso: string): string {
   const [y, m, d] = iso.split('-').map(Number);
   if (!y || !m || !d) return iso;
   const dt = new Date(y, m - 1, d);
-  return dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const currentYear = Number(today.slice(0, 4));
+  return dt.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    ...(y !== currentYear ? { year: 'numeric' } : {}),
+  });
+}
+
+export function formatReadableTime(timestampMs?: number): string {
+  if (!timestampMs || !Number.isFinite(timestampMs)) return '';
+  const dt = new Date(timestampMs);
+  if (Number.isNaN(dt.getTime())) return '';
+  return dt.toLocaleTimeString(undefined, {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+export function formatReadableDateTime(iso: string, createdAt?: number): string {
+  const datePart = formatReadableDate(iso);
+  const timePart = formatReadableTime(createdAt);
+  return timePart ? `${datePart}, ${timePart}` : datePart;
 }
 
 // Convert spoken English/Hinglish number phrases to digits (e.g. "two fifty" -> "250")
@@ -1188,9 +1209,139 @@ const RELATED_CATEGORY_TERMS: Record<CategoryId, string[]> = {
   Other: ['other', 'misc'],
 };
 
-// Word-start + alias + related-category search ("te" -> Tea, NOT Internet/Detergent/Water)
+const SEARCH_MONTH_TOKENS: Record<string, string> = {
+  jan: '01',
+  january: '01',
+  feb: '02',
+  february: '02',
+  mar: '03',
+  march: '03',
+  apr: '04',
+  april: '04',
+  may: '05',
+  jun: '06',
+  june: '06',
+  jul: '07',
+  july: '07',
+  aug: '08',
+  august: '08',
+  sep: '09',
+  sept: '09',
+  september: '09',
+  oct: '10',
+  october: '10',
+  nov: '11',
+  november: '11',
+  dec: '12',
+  december: '12',
+};
+
+const SEARCH_SYNONYM_GROUPS: ReadonlyArray<readonly string[]> = [
+  ['gas', 'cylinder', 'cylinders', 'lpg', 'indane', 'png'],
+  ['milk', 'doodh', 'dudh', 'amul'],
+  ['electricity', 'electric', 'bijli', 'power'],
+  ['atta', 'aata', 'wheat', 'gehu', 'flour'],
+  ['dal', 'daal', 'pulse', 'pulses', 'lentil', 'lentils'],
+  ['chai', 'tea'],
+  ['wifi', 'wi-fi', 'broadband', 'fiber', 'fibre', 'internet'],
+  ['recharge', 'prepaid', 'postpaid'],
+  ['wiper', 'pocha', 'pochha', 'mop', 'broom', 'jhadu'],
+  ['rent', 'kiraya'],
+  ['sabzi', 'veggies', 'vegetable', 'vegetables'],
+  ['dawai', 'medicine', 'medicines', 'pharmacy'],
+  ['rice', 'chawal', 'basmati'],
+];
+
+function matchSingleSearchToken(
+  tx: { note: string; category: CategoryId; paymentMode?: PaymentMode; amount: number },
+  token: string,
+  allowCategoryFallback: boolean
+): boolean {
+  const noteLower = tx.note.toLowerCase();
+  const noteWords = noteLower.split(/[\s,&/-]+/).filter(Boolean);
+  const modeLower = (tx.paymentMode ?? '').toLowerCase();
+
+  // Numeric amount match for standalone numeric tokens (e.g. "205")
+  if (/^\d+(?:\.\d+)?$/.test(token)) {
+    return String(tx.amount).startsWith(token) || String(Math.round(tx.amount)) === token;
+  }
+
+  // Direct word-start match on note or payment mode
+  if (noteLower.startsWith(token) || noteWords.some((w) => w.startsWith(token))) {
+    return true;
+  }
+  if (
+    modeLower &&
+    (modeLower.startsWith(token) || modeLower.split(/[\s/]+/).some((w) => w.startsWith(token)))
+  ) {
+    return true;
+  }
+
+  // Synonym group match (e.g. "gas" <-> "cylinder" <-> "lpg", "doodh" <-> "milk")
+  for (const group of SEARCH_SYNONYM_GROUPS) {
+    const tokenInGroup = group.some((g) => g.startsWith(token) || token === g);
+    if (tokenInGroup && noteWords.some((w) => group.some((g) => w.startsWith(g) || g.startsWith(w)))) {
+      return true;
+    }
+  }
+
+  // Alias match (e.g. searching "chai" matches saved "Tea")
+  const alias = findAliasMatch(token);
+  if (alias && noteLower.includes(alias.canonical.toLowerCase())) {
+    return true;
+  }
+  for (const a of ITEM_ALIASES) {
+    if (a.spoken.startsWith(token) && noteLower.includes(a.canonical.toLowerCase())) {
+      return true;
+    }
+    if (a.canonical.toLowerCase().startsWith(token) && noteLower.includes(a.spoken)) {
+      return true;
+    }
+  }
+
+  // Related-category match (only when single token or category itself starts with token)
+  if (allowCategoryFallback) {
+    const terms = RELATED_CATEGORY_TERMS[tx.category] ?? [];
+    if (tx.category.toLowerCase().startsWith(token)) return true;
+    if (terms.some((t) => t.startsWith(token) || token.includes(t))) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+// Word-start + multi-word + synonym + year/month/day/time search
+// Examples: "cylinder 2025", "gas cylinder", "milk 24 dec", "milk 5pm", "coffee morning", "cash"
+function matchesTimeFilter(
+  createdAt: number | undefined,
+  filter: { kind: 'bucket'; bucket: 'morning' | 'afternoon' | 'evening' | 'night' } | { kind: 'clock'; hour24: number; minute: number | null }
+): boolean {
+  if (!createdAt || !Number.isFinite(createdAt)) return false;
+  const dt = new Date(createdAt);
+  if (Number.isNaN(dt.getTime())) return false;
+  const h = dt.getHours();
+  const m = dt.getMinutes();
+  if (filter.kind === 'bucket') {
+    if (filter.bucket === 'morning') return h >= 5 && h < 12;
+    if (filter.bucket === 'afternoon') return h >= 12 && h < 17;
+    if (filter.bucket === 'evening') return h >= 17 && h < 21;
+    return h >= 21 || h < 5;
+  }
+  if (h !== filter.hour24) return false;
+  if (filter.minute !== null && m !== filter.minute) return false;
+  return true;
+}
+
 export function smartSearchMatches(
-  tx: { note: string; category: CategoryId; paymentMode?: PaymentMode; amount: number; date?: string },
+  tx: {
+    note: string;
+    category: CategoryId;
+    paymentMode?: PaymentMode;
+    amount: number;
+    date?: string;
+    createdAt?: number;
+  },
   rawQuery: string
 ): boolean {
   const query = rawQuery.trim().toLowerCase();
@@ -1212,43 +1363,100 @@ export function smartSearchMatches(
     return tx.date === toLocalDateISO();
   }
 
-  // Numeric amount match
+  // Standalone numeric amount match
   if (/^\d+(?:\.\d+)?$/.test(query)) {
     return String(tx.amount).startsWith(query) || String(Math.round(tx.amount)) === query;
   }
 
-  const noteLower = tx.note.toLowerCase();
-  const noteWords = noteLower.split(/[\s,&/-]+/).filter(Boolean);
-  const modeLower = (tx.paymentMode ?? '').toLowerCase();
+  // Collapse spaced am/pm tokens ("5 pm" -> "5pm", "5:30 pm" -> "5:30pm")
+  const normalizedQuery = query.replace(/\b(\d{1,2}(?::\d{2})?)\s+(am|pm)\b/g, '$1$2');
+  const rawTokens = normalizedQuery.split(/[\s,]+/).filter(Boolean);
 
-  // Direct word-start match on note or payment mode
-  if (noteLower.startsWith(query) || noteWords.some((w) => w.startsWith(query))) {
-    return true;
-  }
-  if (modeLower && (modeLower.startsWith(query) || modeLower.split(/[\s/]+/).some((w) => w.startsWith(query)))) {
-    return true;
-  }
+  let yearFilter: string | null = null;
+  let monthFilter: string | null = null;
+  let dayFilter: string | null = null;
+  const timeFilters: Array<
+    | { kind: 'bucket'; bucket: 'morning' | 'afternoon' | 'evening' | 'night' }
+    | { kind: 'clock'; hour24: number; minute: number | null }
+  > = [];
+  const textTokens: string[] = [];
 
-  // Alias match (e.g. searching "chai" matches saved "Tea")
-  const alias = findAliasMatch(query);
-  if (alias && noteLower.includes(alias.canonical.toLowerCase())) {
-    return true;
-  }
-  for (const a of ITEM_ALIASES) {
-    if (a.spoken.startsWith(query) && noteLower.includes(a.canonical.toLowerCase())) {
-      return true;
+  // First pass: detect month token so "24 dec" / "dec 24" / "24th dec" binds dayFilter accurately
+  const hasMonthToken = rawTokens.some((tok) => Boolean(SEARCH_MONTH_TOKENS[tok]));
+
+  for (const tok of rawTokens) {
+    if (!yearFilter && /^(202\d|203[0-5])$/.test(tok) && rawTokens.length > 1) {
+      yearFilter = tok;
+      continue;
     }
-    if (a.canonical.toLowerCase().startsWith(query) && noteLower.includes(a.spoken)) {
-      return true;
+    if (!monthFilter && SEARCH_MONTH_TOKENS[tok] && rawTokens.length > 1) {
+      monthFilter = SEARCH_MONTH_TOKENS[tok];
+      continue;
     }
+    // Day number (1–31, optional ordinal st/nd/rd/th) paired with a month token
+    if (hasMonthToken && !dayFilter) {
+      const dm = tok.match(/^([0-2]?\d|3[01])(?:st|nd|rd|th)?$/);
+      if (dm) {
+        const dNum = Number(dm[1]);
+        if (dNum >= 1 && dNum <= 31) {
+          dayFilter = String(dNum).padStart(2, '0');
+          continue;
+        }
+      }
+    }
+    // Time-of-day words ("morning", "afternoon", "evening", "night")
+    if (tok === 'morning' || tok === 'afternoon' || tok === 'evening' || tok === 'night') {
+      // Allow matching a literal note word too if someone named an entry "Night snack"
+      if (rawTokens.length === 1 && tx.note.toLowerCase().includes(tok)) {
+        textTokens.push(tok);
+      } else {
+        timeFilters.push({ kind: 'bucket', bucket: tok });
+      }
+      continue;
+    }
+    // 12-hour clock ("5pm", "5:30pm", "12am")
+    const ampmMatch = tok.match(/^(\d{1,2})(?::(\d{2}))?(am|pm)$/);
+    if (ampmMatch) {
+      const hRaw = Number(ampmMatch[1]);
+      const min = ampmMatch[2] ? Number(ampmMatch[2]) : null;
+      if (hRaw >= 1 && hRaw <= 12 && (min === null || (min >= 0 && min <= 59))) {
+        let hour24 = hRaw % 12;
+        if (ampmMatch[3] === 'pm') hour24 += 12;
+        timeFilters.push({ kind: 'clock', hour24, minute: min });
+        continue;
+      }
+    }
+    // 24-hour clock ("17:00", "09:30")
+    const hhmmMatch = tok.match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
+    if (hhmmMatch) {
+      timeFilters.push({
+        kind: 'clock',
+        hour24: Number(hhmmMatch[1]),
+        minute: Number(hhmmMatch[2]),
+      });
+      continue;
+    }
+
+    textTokens.push(tok);
   }
 
-  // Related-category match (e.g. "fitness" -> Health, "movie" -> Fun, "plan" -> Subscriptions)
-  const terms = RELATED_CATEGORY_TERMS[tx.category] ?? [];
-  if (tx.category.toLowerCase().startsWith(query)) return true;
-  if (terms.some((t) => t.startsWith(query) || query.includes(t))) {
-    return true;
+  if (yearFilter && (!tx.date || !tx.date.startsWith(`${yearFilter}-`))) {
+    return false;
+  }
+  if (monthFilter && (!tx.date || tx.date.slice(5, 7) !== monthFilter)) {
+    return false;
+  }
+  if (dayFilter && (!tx.date || tx.date.slice(8, 10) !== dayFilter)) {
+    return false;
+  }
+  if (timeFilters.length > 0 && !timeFilters.every((tf) => matchesTimeFilter(tx.createdAt, tf))) {
+    return false;
   }
 
-  return false;
+  if (textTokens.length === 0) {
+    return Boolean(yearFilter || monthFilter || dayFilter || timeFilters.length > 0);
+  }
+
+  const allowCategoryFallback = textTokens.length === 1;
+  return textTokens.every((tok) => matchSingleSearchToken(tx, tok, allowCategoryFallback));
 }

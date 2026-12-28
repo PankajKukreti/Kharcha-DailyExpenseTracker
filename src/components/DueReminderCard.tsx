@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Bell, Check, Pencil } from 'lucide-react';
 import { getSmartEmoji } from '../data/categories';
 import { formatGroupedNumberInput, formatMoney, getCurrencySpec } from '../lib/currencies';
-import { Reminder } from '../lib/reminders';
+import { getRepeatLabel, isRecurringRepeat, Reminder } from '../lib/reminders';
 
 interface DueReminderCardProps {
   reminder: Reminder;
@@ -59,7 +59,7 @@ export function DueReminderCard({
               <span className="tabular-nums">
                 {formatMoney(reminder.amount, currency, { compact: true })}
               </span>
-              <span>· {reminder.repeat === 'monthly' ? 'Monthly' : 'Reminder'}</span>
+              <span>· {isRecurringRepeat(reminder.repeat) ? getRepeatLabel(reminder.repeat) : 'Reminder'}</span>
             </p>
           </div>
         </div>
@@ -99,7 +99,7 @@ export function DueReminderCard({
               Cancel
             </button>
           </div>
-          {reminder.repeat === 'monthly' && (
+          {isRecurringRepeat(reminder.repeat) && (
             <label className="flex cursor-pointer items-center gap-2 text-[12px] text-[#CBD5E1]">
               <input
                 type="checkbox"

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ChevronDown, Globe, Mic, SlidersHorizontal, X } from 'lucide-react';
+import { BellRing, ChevronDown, Globe, ShieldCheck, X } from 'lucide-react';
 import { AppLanguage, LANGUAGE_OPTIONS } from '../lib/i18n';
 
 interface QuickGuideOverlayProps {
@@ -92,11 +92,11 @@ export function QuickGuideOverlay({
             >
               <Globe className="h-6 w-6 stroke-[2.2]" />
             </div>
-            <h2 className="mt-4 text-[19px] font-semibold leading-snug text-white">
-              Choose your language
+            <h2 className="mt-4 text-[20px] font-semibold leading-snug text-white">
+              Welcome to Kharcha
             </h2>
-            <p className="mt-1.5 text-[13.5px] text-[#94A3B8]">
-              Change anytime later in Settings.
+            <p className="mt-1.5 text-[13.5px] leading-relaxed text-[#94A3B8]">
+              Track daily expenses in 2 seconds by voice or tap. Pick your language to start.
             </p>
 
             <div className="relative mt-4">
@@ -123,7 +123,7 @@ export function QuickGuideOverlay({
           </div>
         )}
 
-        {/* Step 2 of 3: Speak or type fast */}
+        {/* Step 2 of 3: Smart reminders & instant multi-year search */}
         {step === 1 && (
           <div className={slideClass}>
             <div
@@ -132,19 +132,21 @@ export function QuickGuideOverlay({
                 background: 'linear-gradient(145deg, var(--orb-1), var(--orb-2), var(--orb-3))',
               }}
             >
-              <Mic className="h-6 w-6 stroke-[2.2]" />
+              <BellRing className="h-6 w-6 stroke-[2.2]" />
             </div>
-            <h2 className="mt-4 text-[19px] font-semibold leading-snug text-white">
-              Speak or type in seconds
+            <h2 className="mt-4 text-[20px] font-semibold leading-snug text-white">
+              Bills, reminders &amp; instant search
             </h2>
             <p className="mt-2 text-[14px] leading-relaxed text-[#CBD5E1]">
-              Tap the glowing mic and say <strong className="text-white">&ldquo;Tea 20&rdquo;</strong> or{' '}
-              <strong className="text-white">&ldquo;Sweet laddu 150&rdquo;</strong> — Kharcha auto-picks the right emoji, category, and commas.
+              Say <strong className="text-white">&ldquo;Milk 60&rdquo;</strong> or{' '}
+              <strong className="text-white">&ldquo;Insurance 12000 every year&rdquo;</strong> — set
+              1 mo to 1 yr reminders and find any past bill in seconds (even{' '}
+              <strong className="text-white">&ldquo;cylinder 2025&rdquo;</strong>).
             </p>
           </div>
         )}
 
-        {/* Step 3 of 3: Swipe & customize */}
+        {/* Step 3 of 3: Private & offline-first storage + optional Google backup + CSV/Excel export */}
         {step === 2 && (
           <div className={slideClass}>
             <div
@@ -153,13 +155,15 @@ export function QuickGuideOverlay({
                 background: 'linear-gradient(145deg, var(--orb-1), var(--orb-2), var(--orb-3))',
               }}
             >
-              <SlidersHorizontal className="h-6 w-6 stroke-[2.2]" />
+              <ShieldCheck className="h-6 w-6 stroke-[2.2]" />
             </div>
-            <h2 className="mt-4 text-[19px] font-semibold leading-snug text-white">
-              Swipe &amp; customize anytime
+            <h2 className="mt-4 text-[20px] font-semibold leading-snug text-white">
+              Private on your phone
             </h2>
             <p className="mt-2 text-[14px] leading-relaxed text-[#CBD5E1]">
-              Swipe left/right on the spending card to switch months, swipe the list to switch filters, and open <strong className="text-white">Settings</strong> for budget, backups, or feedback.
+              Saved on your phone until you sign in. Sign in with Google for automatic cloud
+              backup — export to <strong className="text-white">Excel (CSV)</strong> or{' '}
+              <strong className="text-white">JSON</strong> anytime. No ads, no bank logins.
             </p>
           </div>
         )}
@@ -192,7 +196,7 @@ export function QuickGuideOverlay({
             className="min-h-[44px] rounded-full px-6 text-[14px] font-semibold text-white transition-opacity hover:opacity-90 active:scale-95"
             style={{ backgroundColor: 'var(--accent)' }}
           >
-            {isLast ? 'Start' : 'Next'}
+            {isLast ? 'Get Started' : 'Next'}
           </button>
         </div>
       </div>

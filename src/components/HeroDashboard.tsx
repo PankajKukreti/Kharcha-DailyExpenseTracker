@@ -17,6 +17,8 @@ interface HeroDashboardProps {
   spentToday: number;
   spentThisMonth: number;
   spentLastMonth?: number;
+  estimatedNextMonth?: number | null;
+  estimatedMonthsCount?: number;
   monthlyBudget: number;
   remainingBalance: number;
   mobileExpanded?: boolean;
@@ -37,6 +39,8 @@ export function HeroDashboard({
   spentToday,
   spentThisMonth,
   spentLastMonth = 0,
+  estimatedNextMonth = null,
+  estimatedMonthsCount = 0,
   monthlyBudget,
   remainingBalance,
   mobileExpanded = false,
@@ -316,6 +320,16 @@ export function HeroDashboard({
           )}
 
           {categoryBarSlot && <div className="mt-3.5">{categoryBarSlot}</div>}
+
+          {isCurrentMonth && estimatedNextMonth !== null && estimatedNextMonth > 0 && estimatedMonthsCount >= 2 && (
+            <p className="mt-3 border-t border-white/[0.06] pt-2.5 text-[11.5px] font-medium text-[#94A3B8] tabular-nums">
+              Est. next month{' '}
+              <span className="font-semibold text-[#E2E8F0]">
+                ~{formatMoney(estimatedNextMonth, currency, { compact: true })}
+              </span>{' '}
+              · {estimatedMonthsCount >= 3 ? 'median of last 3 months' : 'avg of last 2 months'}
+            </p>
+          )}
         </div>
       </div>
     </section>
