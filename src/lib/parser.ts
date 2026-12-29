@@ -346,7 +346,7 @@ const CATEGORY_RULES: Array<{ category: CategoryId; pattern: RegExp }> = [
   {
     category: 'Groceries',
     pattern:
-      /\b(grocer(?:y|ies)|household|ration|supermarket|milk|doodh|bread|eggs?|veggies?|vegetables?|sabzi|fruits?|apples?|bananas?|onions?|tomato(?:es)?|potato(?:es)?|rice|flour|atta|aata|dahi|masala|oil|sugar|salt|spices?|kirana|bigbasket|blinkit|instamart|zepto|walmart|costco|whole foods|aldi|trader joe|paneer|butter|cheese|yogurt|curd|soaps?|detergents?|shampoos?|maids?|cooks?|househelp|cleaners?|laundry|ironing|dhobi|brooms?|jhadu|mops?|pocha|pochha|wipers?|tissues?|toilet paper|garbage|plumbers?|electricians?|carpenters?|diapers?|baby)\b/i,
+      /\b(grocer(?:y|ies)|household|ration|supermarket|milk|doodh|bread|eggs?|veggies?|vegetables?|sabzi|fruits?|apples?|bananas?|onions?|tomato(?:es)?|potato(?:es)?|rice|flour|atta|aata|dahi|masala|oil|sugar|salt|spices?|kirana|bigbasket|blinkit|instamart|zepto|walmart|costco|whole foods|aldi|trader joe|paneer|butter|cheese|yogurt|curd|soaps?|detergents?|surf|ariel|tide|vim|harpic|phenyl|lizol|colin|scrubber|shampoos?|toothpaste|colgate|maids?|cooks?|househelp|clean(?:er|ers|ing)?|sweep(?:ing)?|dusting|wiping|washing|laundry|ironing|dhobi|brooms?|jhadu|mops?|mopping|pocha|pochha|wipers?|tissues?|toilet paper|garbage|plumbers?|electricians?|carpenters?|diapers?|baby)\b/i,
   },
   {
     category: 'Bills',
@@ -1203,7 +1203,7 @@ const RELATED_CATEGORY_TERMS: Record<CategoryId, string[]> = {
   Entertainment: ['fun', 'movie', 'movies', 'cinema', 'entertainment', 'game', 'gaming', 'travel', 'trip', 'trips', 'vacation', 'holiday', 'hotel', 'flight', 'outing'],
   Shopping: ['shopping', 'shop', 'clothes', 'style', 'impulse', 'gift', 'gifts', 'order', 'orders', 'gadgets', 'electronics'],
   Transport: ['transport', 'commute', 'ride', 'rides', 'cab', 'taxi', 'auto', 'fuel', 'petrol', 'uber', 'ola', 'metro'],
-  Groceries: ['groceries', 'grocery', 'household', 'home', 'kirana', 'ration', 'vegetables', 'veggies', 'sabzi', 'milk', 'doodh', 'daily', 'maid', 'laundry', 'diaper', 'diapers', 'pocha', 'jhadu', 'cleaning'],
+  Groceries: ['groceries', 'grocery', 'household', 'home', 'kirana', 'ration', 'vegetables', 'veggies', 'sabzi', 'milk', 'doodh', 'daily', 'maid', 'laundry', 'diaper', 'diapers', 'pocha', 'jhadu', 'mop', 'mopping', 'clean', 'cleaning', 'sweeping', 'washing', 'harpic', 'phenyl', 'vim', 'surf', 'lizol', 'colin'],
   Bills: ['bills', 'bill', 'utility', 'utilities', 'rent', 'wifi', 'internet', 'electricity', 'water', 'mobile', 'dth', 'cable', 'postpaid', 'tuition', 'newspaper'],
   Income: ['income', 'salary', 'earned', 'refund', 'bonus', 'cashback', 'received'],
   Other: ['other', 'misc'],

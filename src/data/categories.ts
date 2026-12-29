@@ -193,8 +193,9 @@ const SMART_EMOJI_RULES: ReadonlyArray<SmartEmojiRule> = [
   { pattern: /\b(apple|apples|fruit|fruits|mango|mangoes|banana|bananas|orange|oranges|grapes)\b/i, emoji: '🍎' },
   { pattern: /\b(veg|veggie|veggies|vegetable|vegetables|sabzi|onion|onions|potato|potatoes|tomato|tomatoes|spinach|palak)\b/i, emoji: '🥦' },
   { pattern: /\b(dry\s*fruit|dry\s*fruits|almond|almonds|badam|cashew|cashews|kaju|raisin|raisins|kishmish|walnut|walnuts|akhrot|makhana|dates?|khajoor|nuts)\b/i, emoji: '🥜' },
-  { pattern: /\b(wiper|pocha|pochha|mop|broom|jhadu)\b/i, emoji: '🧹' },
-  { pattern: /\b(soap|soaps|detergent|surf|ariel|tide|vim|harpic|phenyl|shampoo|toothpaste|colgate|tissue|tissues|clean|cleaner)\b/i, emoji: '🧴' },
+  // Shared household cleaning & housekeeping terms (reused by parser.ts so emoji & category never drift)
+  { pattern: /\b(wiper|wipers|pocha|pochha|mop|mops|mopping|broom|brooms|jhadu|sweep|sweeping|dusting|wiping)\b/i, emoji: '🧹' },
+  { pattern: /\b(soap|soaps|detergent|detergents|surf|ariel|tide|vim|harpic|phenyl|lizol|colin|scrubber|shampoo|shampoos|toothpaste|colgate|tissue|tissues|clean|cleaner|cleaners|cleaning|washing)\b/i, emoji: '🧴' },
 
   // Remaining cooked Food fallback for rice/dal/paneer
   { pattern: /\b(rice|dal|daal|paneer|food)\b/i, emoji: '🍛', categories: ['Food'] },

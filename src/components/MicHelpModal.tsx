@@ -125,6 +125,74 @@ export function MicHelpModal({
   const laptopPath = ['Settings', 'Privacy', 'Microphone', 'On'];
   const path = device === 'phone' ? phonePath : laptopPath;
 
+  const footer = isEmbeddedPreview ? (
+    <button
+      type="button"
+      onClick={handleCopyLink}
+      style={{ backgroundColor: 'var(--accent)' }}
+      className="flex min-h-[46px] w-full items-center justify-center gap-1.5 rounded-[14px] text-body font-semibold text-white transition-opacity hover:opacity-90 active:scale-[0.99]"
+    >
+      {copiedLink ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+      <span>{copiedLink ? 'Copied link' : 'Copy link'}</span>
+    </button>
+  ) : isUnsupported ? (
+    <button
+      type="button"
+      onClick={onClose}
+      style={{ backgroundColor: 'var(--accent)' }}
+      className="min-h-[46px] w-full rounded-[14px] text-body font-semibold text-white transition-opacity hover:opacity-90 active:scale-[0.99]"
+    >
+      Got it
+    </button>
+  ) : (
+    <div className="space-y-2">
+      <button
+        type="button"
+        onClick={() => {
+          onClose();
+          onRetryMic();
+        }}
+        style={{ backgroundColor: 'var(--accent)' }}
+        className="flex min-h-[46px] w-full items-center justify-center gap-1.5 rounded-[14px] text-body font-semibold text-white transition-opacity hover:opacity-90 active:scale-[0.99]"
+      >
+        <Mic className="h-4 w-4" />
+        <span>Try mic</span>
+      </button>
+
+      {step === 1 ? (
+        <button
+          type="button"
+          onClick={() => setStep(2)}
+          className="flex min-h-[42px] w-full items-center justify-center rounded-[14px] bg-white/[0.06] text-ui font-medium text-ink-secondary transition-colors hover:bg-white/[0.12] hover:text-ink-primary"
+        >
+          Still off? See steps
+        </button>
+      ) : (
+        <div className="flex items-center justify-between gap-2 pt-0.5">
+          {!isStandalone ? (
+            <button
+              type="button"
+              onClick={() => setStep(1)}
+              className="inline-flex min-h-[38px] items-center gap-1 rounded-xl px-2.5 text-meta font-medium text-ink-secondary hover:bg-white/[0.06] hover:text-ink-primary"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Back</span>
+            </button>
+          ) : (
+            <span />
+          )}
+          <button
+            type="button"
+            onClick={() => setDevice((d) => (d === 'phone' ? 'laptop' : 'phone'))}
+            className="text-meta font-medium text-ink-muted underline decoration-white/15 underline-offset-2 hover:text-ink-secondary"
+          >
+            {device === 'phone' ? 'Using a computer?' : 'Using a phone?'}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <>
       {showArrowPointer && (
@@ -156,9 +224,10 @@ export function MicHelpModal({
         icon={<MicOff className="h-[18px] w-[18px]" />}
         maxWidthClass="max-w-[390px]"
         zIndexClass="z-[75]"
+        footer={footer}
         onClose={onClose}
       >
-        <div className="space-y-4">
+        <div className="space-y-3.5">
           {!isEmbeddedPreview && (!soundEnabled || !voiceRepliesEnabled) && (
             <div className="flex items-center justify-between gap-2 rounded-[var(--radius-card)] border border-[#F59E0B]/30 bg-[#F59E0B]/10 px-3.5 py-2.5">
               <span className="flex items-center gap-2 text-meta font-medium text-[#FDE68A]">
@@ -252,93 +321,6 @@ export function MicHelpModal({
                   : 'Or tap the mic key on your phone keyboard to speak offline.'}
               </p>
             </div>
-          )}
-
-          <div className="grid grid-cols-2 gap-2.5">
-            {isEmbeddedPreview ? (
-              <>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="min-h-[46px] rounded-[14px] bg-white/[0.07] text-ui font-medium text-ink-secondary hover:bg-white/[0.13] hover:text-ink-primary active:scale-95"
-                >
-                  Close
-                </button>
-                <button
-                  type="button"
-                  onClick={handleCopyLink}
-                  style={{ backgroundColor: 'var(--accent)' }}
-                  className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-[14px] text-ui font-semibold text-white hover:opacity-90 active:scale-95"
-                >
-                  {copiedLink ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                  <span>{copiedLink ? 'Copied' : 'Copy link'}</span>
-                </button>
-              </>
-            ) : isUnsupported ? (
-              <button
-                type="button"
-                onClick={onClose}
-                style={{ backgroundColor: 'var(--accent)' }}
-                className="col-span-2 min-h-[46px] rounded-[14px] text-ui font-semibold text-white hover:opacity-90 active:scale-95"
-              >
-                Got it
-              </button>
-            ) : step === 1 ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setStep(2)}
-                  className="min-h-[46px] rounded-[14px] bg-white/[0.07] text-ui font-medium text-ink-secondary hover:bg-white/[0.13] hover:text-ink-primary active:scale-95"
-                >
-                  Still off?
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onRetryMic();
-                  }}
-                  style={{ backgroundColor: 'var(--accent)' }}
-                  className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-[14px] text-ui font-semibold text-white hover:opacity-90 active:scale-95"
-                >
-                  <Mic className="h-4 w-4" />
-                  <span>Try mic</span>
-                </button>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => (isStandalone ? onClose() : setStep(1))}
-                  className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-[14px] bg-white/[0.07] text-ui font-medium text-ink-secondary hover:bg-white/[0.13] hover:text-ink-primary active:scale-95"
-                >
-                  {!isStandalone && <ArrowLeft className="h-4 w-4" />}
-                  <span>{isStandalone ? 'Close' : 'Back'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onRetryMic();
-                  }}
-                  style={{ backgroundColor: 'var(--accent)' }}
-                  className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-[14px] text-ui font-semibold text-white hover:opacity-90 active:scale-95"
-                >
-                  <Mic className="h-4 w-4" />
-                  <span>Try mic</span>
-                </button>
-              </>
-            )}
-          </div>
-
-          {!isEmbeddedPreview && !isUnsupported && step === 2 && (
-            <button
-              type="button"
-              onClick={() => setDevice((d) => (d === 'phone' ? 'laptop' : 'phone'))}
-              className="mx-auto block text-meta text-ink-muted underline decoration-white/15 underline-offset-2 hover:text-ink-secondary"
-            >
-              {device === 'phone' ? 'Using a computer?' : 'Using a phone?'}
-            </button>
           )}
         </div>
       </SheetShell>

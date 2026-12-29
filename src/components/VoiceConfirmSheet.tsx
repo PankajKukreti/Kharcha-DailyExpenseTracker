@@ -10,6 +10,7 @@ import {
 } from '../data/categories';
 import { formatGroupedNumberInput, formatMoney, getCurrencySpec } from '../lib/currencies';
 import { formatReadableDate, ParsedTransaction } from '../lib/parser';
+import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 
 interface VoiceConfirmSheetProps {
   parsed: ParsedTransaction;
@@ -55,6 +56,8 @@ export function VoiceConfirmSheet({
     setKeptSpokenAlias(false);
     setPaused(Boolean(typicalAmount && typicalAmount > 0) || queueTotal > 1);
   }, [parsed, queueTotal, typicalAmount]);
+
+  useBodyScrollLock(true);
 
   useEffect(() => {
     if (editingField === 'amount') {
@@ -145,7 +148,7 @@ export function VoiceConfirmSheet({
       role="dialog"
       aria-modal="true"
       aria-label="Confirm voice entry"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 backdrop-blur-[2px] animate-fade-in"
+      className="fixed inset-0 z-50 flex items-end justify-center touch-none overscroll-none bg-black/55 backdrop-blur-[2px] animate-fade-in"
       onClick={onCancel}
     >
       <div
@@ -182,6 +185,7 @@ export function VoiceConfirmSheet({
             <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-2.5">
               {editingField === 'amount' ? (
                 <form
+                  autoComplete="off"
                   onSubmit={(e) => {
                     e.preventDefault();
                     handleSave();
@@ -196,6 +200,8 @@ export function VoiceConfirmSheet({
                     type="text"
                     inputMode="decimal"
                     enterKeyHint="done"
+                    autoComplete="off"
+                    spellCheck={false}
                     aria-label="Edit amount"
                     value={formatGroupedNumberInput(amountInput, currency)}
                     onChange={(e) => {
@@ -230,6 +236,7 @@ export function VoiceConfirmSheet({
 
               {editingField === 'note' ? (
                 <form
+                  autoComplete="off"
                   onSubmit={(e) => {
                     e.preventDefault();
                     commitInlineNote(noteInput);
@@ -242,6 +249,8 @@ export function VoiceConfirmSheet({
                     type="text"
                     maxLength={60}
                     enterKeyHint="done"
+                    autoComplete="off"
+                    spellCheck={false}
                     aria-label="Edit item name"
                     value={noteInput}
                     onChange={(e) => setNoteInput(e.target.value)}

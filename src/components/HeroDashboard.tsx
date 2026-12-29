@@ -57,6 +57,7 @@ export function HeroDashboard({
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const bumpTimerRef = useRef<number | null>(null);
   const pctHideTimerRef = useRef<number | null>(null);
+  const budgetBarRef = useRef<HTMLDivElement | null>(null);
   const [bumpClass, setBumpClass] = useState<'animate-bump-right' | 'animate-bump-left' | ''>('');
   const [showBudgetPct, setShowBudgetPct] = useState(false);
 
@@ -66,6 +67,28 @@ export function HeroDashboard({
       if (pctHideTimerRef.current !== null) window.clearTimeout(pctHideTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (!showBudgetPct) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (budgetBarRef.current && target && budgetBarRef.current.contains(target)) return;
+      clearPctTimer();
+      setShowBudgetPct(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        clearPctTimer();
+        setShowBudgetPct(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showBudgetPct]);
 
   const clearPctTimer = () => {
     if (pctHideTimerRef.current !== null) {
@@ -158,6 +181,45 @@ export function HeroDashboard({
         </p>
 
         <div className="flex shrink-0 items-center gap-1.5">
+          {/* Desktop month switcher lives cleanly in Row 1 opposite label */}
+          <div className="hidden shrink-0 items-center gap-0.5 rounded-full border border-[var(--border-subtle)] bg-white/[0.04] p-0.5 lg:flex">
+            <button
+              type="button"
+              onClick={() => (canGoPrev ? onShiftMonth(-1) : triggerEdgeBump('right'))}
+              disabled={!canGoPrev}
+              aria-label="Previous month"
+              title={canGoPrev ? 'Previous month' : 'No older entries'}
+              className="flex h-7 w-7 items-center justify-center rounded-full text-ink-muted hover:bg-white/[0.1] hover:text-ink-primary disabled:opacity-30 disabled:hover:bg-transparent"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!isCurrentMonth) onJumpToCurrentMonth();
+              }}
+              disabled={isCurrentMonth}
+              title={isCurrentMonth ? undefined : 'Tap to return to this month'}
+              className={`min-w-[68px] rounded-full px-1.5 text-center text-meta font-medium tabular-nums ${
+                isCurrentMonth
+                  ? 'cursor-default text-ink-secondary'
+                  : 'text-[var(--accent-text)] hover:bg-white/[0.08]'
+              }`}
+            >
+              {formatMonthLabel(monthPrefix)}
+            </button>
+            <button
+              type="button"
+              onClick={() => (canGoNext ? onShiftMonth(1) : triggerEdgeBump('left'))}
+              disabled={!canGoNext}
+              aria-label="Next month"
+              title={canGoNext ? 'Next month' : 'Already on this month'}
+              className="flex h-7 w-7 items-center justify-center rounded-full text-ink-muted hover:bg-white/[0.1] hover:text-ink-primary disabled:opacity-30 disabled:hover:bg-transparent"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+
           {!isCurrentMonth && (
             <button
               type="button"
@@ -186,18 +248,18 @@ export function HeroDashboard({
         </div>
       </div>
 
-      {/* Row 2: Hero Spent amount (left) + tappable < Month > switcher (right) */}
-      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+      {/* Row 2: Hero Spent amount (clean single-line) + reserved right slot for budget % (zero layout shift!) */}
+      <div className="mt-1 flex items-center justify-between gap-2">
         <div
           key={`amt-${monthPrefix}`}
           className={`flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 ${slideClass}`}
         >
           <p
-            className={`font-bold leading-[1.08] tracking-[-0.03em] tabular-nums ${
+            className={`font-bold leading-[1.08] tracking-[-0.03em] tabular-nums text-ink-primary ${
               mobileExpanded
                 ? 'text-hero'
                 : 'text-[clamp(1.5rem,6vw,2.5rem)] lg:text-[2.5rem]'
-            } ${isOverBudget ? 'text-[#FB7185]' : 'text-ink-primary'}`}
+            }`}
           >
             {formatMoney(spentThisMonth, currency, { compact: true })}
           </p>
@@ -208,47 +270,101 @@ export function HeroDashboard({
           )}
         </div>
 
-        {/* Tapping month label on past month jumps straight back to current month */}
-        <div
-          className={`${
-            mobileExpanded ? 'flex' : 'hidden lg:flex'
-          } shrink-0 items-center gap-0.5 rounded-full border border-[var(--border-subtle)] bg-white/[0.04] p-0.5`}
-        >
-          <button
-            type="button"
-            onClick={() => (canGoPrev ? onShiftMonth(-1) : triggerEdgeBump('right'))}
-            disabled={!canGoPrev}
-            aria-label="Previous month"
-            title={canGoPrev ? 'Previous month' : 'No older entries'}
-            className="flex h-7 w-7 items-center justify-center rounded-full text-ink-muted hover:bg-white/[0.1] hover:text-ink-primary disabled:opacity-30 disabled:hover:bg-transparent"
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (!isCurrentMonth) onJumpToCurrentMonth();
-            }}
-            disabled={isCurrentMonth}
-            title={isCurrentMonth ? undefined : 'Tap to return to this month'}
-            className={`min-w-[68px] rounded-full px-1.5 text-center text-meta font-medium tabular-nums ${
-              isCurrentMonth
-                ? 'cursor-default text-ink-secondary'
-                : 'text-[var(--accent-text)] hover:bg-white/[0.08]'
+        {/* Desktop reserved right-side readout for budget % — fades in without shifting ANY line */}
+        {hasBudget && (
+          <div
+            aria-hidden={!showBudgetPct}
+            className={`pointer-events-none hidden shrink-0 flex-col items-end justify-center text-right leading-tight tabular-nums transition-opacity duration-150 lg:flex ${
+              showBudgetPct ? 'opacity-100' : 'opacity-0'
             }`}
           >
-            {formatMonthLabel(monthPrefix)}
-          </button>
-          <button
-            type="button"
-            onClick={() => (canGoNext ? onShiftMonth(1) : triggerEdgeBump('left'))}
-            disabled={!canGoNext}
-            aria-label="Next month"
-            title={canGoNext ? 'Next month' : 'Already on this month'}
-            className="flex h-7 w-7 items-center justify-center rounded-full text-ink-muted hover:bg-white/[0.1] hover:text-ink-primary disabled:opacity-30 disabled:hover:bg-transparent"
+            <span
+              className={`text-body font-bold ${
+                isOverBudget ? 'text-[#FBBF24]' : 'text-ink-primary'
+              }`}
+            >
+              {rawPct}% used
+            </span>
+            <span
+              className={`text-meta font-medium ${
+                isOverBudget ? 'text-[#FBBF24]' : 'text-[var(--accent-text)]'
+              }`}
+            >
+              {isOverBudget ? `${overPct}% over` : `${leftPct}% left`}
+            </span>
+          </div>
+        )}
+
+        {/* Mobile-only month switcher inside expanded Details (cross-fades in place with budget % on tap) */}
+        <div
+          className={`relative shrink-0 items-center justify-end ${
+            mobileExpanded ? 'flex lg:hidden' : 'hidden'
+          }`}
+        >
+          <div
+            className={`flex items-center gap-0.5 rounded-full border border-[var(--border-subtle)] bg-white/[0.04] p-0.5 transition-opacity duration-150 ${
+              hasBudget && showBudgetPct ? 'pointer-events-none opacity-0' : 'opacity-100'
+            }`}
           >
-            <ChevronRight className="h-4 w-4" />
-          </button>
+            <button
+              type="button"
+              onClick={() => (canGoPrev ? onShiftMonth(-1) : triggerEdgeBump('right'))}
+              disabled={!canGoPrev}
+              aria-label="Previous month"
+              title={canGoPrev ? 'Previous month' : 'No older entries'}
+              className="flex h-7 w-7 items-center justify-center rounded-full text-ink-muted hover:bg-white/[0.1] hover:text-ink-primary disabled:opacity-30 disabled:hover:bg-transparent"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!isCurrentMonth) onJumpToCurrentMonth();
+              }}
+              disabled={isCurrentMonth}
+              title={isCurrentMonth ? undefined : 'Tap to return to this month'}
+              className={`min-w-[68px] rounded-full px-1.5 text-center text-meta font-medium tabular-nums ${
+                isCurrentMonth
+                  ? 'cursor-default text-ink-secondary'
+                  : 'text-[var(--accent-text)] hover:bg-white/[0.08]'
+              }`}
+            >
+              {formatMonthLabel(monthPrefix)}
+            </button>
+            <button
+              type="button"
+              onClick={() => (canGoNext ? onShiftMonth(1) : triggerEdgeBump('left'))}
+              disabled={!canGoNext}
+              aria-label="Next month"
+              title={canGoNext ? 'Next month' : 'Already on this month'}
+              className="flex h-7 w-7 items-center justify-center rounded-full text-ink-muted hover:bg-white/[0.1] hover:text-ink-primary disabled:opacity-30 disabled:hover:bg-transparent"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+          {hasBudget && (
+            <div
+              aria-hidden={!showBudgetPct}
+              className={`pointer-events-none absolute inset-0 flex flex-col items-end justify-center text-right leading-tight tabular-nums transition-opacity duration-150 ${
+                showBudgetPct ? 'opacity-100' : 'opacity-0'
+              }`}
+            >
+              <span
+                className={`whitespace-nowrap text-ui font-bold ${
+                  isOverBudget ? 'text-[#FBBF24]' : 'text-ink-primary'
+                }`}
+              >
+                {rawPct}% used
+              </span>
+              <span
+                className={`whitespace-nowrap text-meta font-medium ${
+                  isOverBudget ? 'text-[#FBBF24]' : 'text-[var(--accent-text)]'
+                }`}
+              >
+                {isOverBudget ? `${overPct}% over` : `${leftPct}% left`}
+              </span>
+            </div>
+          )}
         </div>
       </div>
 
@@ -274,6 +390,7 @@ export function HeroDashboard({
 
           {hasBudget && (
             <div
+              ref={budgetBarRef}
               className="group relative mt-1.5"
               onMouseEnter={() => {
                 clearPctTimer();
@@ -287,11 +404,18 @@ export function HeroDashboard({
               <button
                 type="button"
                 onClick={handleToggleBudgetPct}
-                aria-expanded={showBudgetPct}
+                onFocus={() => {
+                  clearPctTimer();
+                  setShowBudgetPct(true);
+                }}
+                onBlur={() => {
+                  clearPctTimer();
+                  setShowBudgetPct(false);
+                }}
                 aria-label={
                   isOverBudget
-                    ? `Budget ${rawPct}% used, ${overPct}% over. Tap to toggle details`
-                    : `Budget ${rawPct}% used, ${leftPct}% left. Tap to toggle details`
+                    ? `Budget ${rawPct}% used, ${overPct}% over. Tap to show above`
+                    : `Budget ${rawPct}% used, ${leftPct}% left. Tap to show above`
                 }
                 className="flex w-full cursor-pointer items-center py-2 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-ring)] rounded-full"
               >
@@ -301,7 +425,7 @@ export function HeroDashboard({
                     style={{
                       width: `${Math.max(spentRatio > 0 ? 4 : 0, Math.round(spentRatio * 100))}%`,
                       background: isOverBudget
-                        ? 'linear-gradient(90deg, #F43F5E, #FB7185)'
+                        ? 'linear-gradient(90deg, #F59E0B, #FBBF24)'
                         : spentRatio > 0.78
                           ? 'linear-gradient(90deg, #F97316, #FBBF24)'
                           : 'linear-gradient(90deg, var(--orb-1), var(--orb-2))',
@@ -309,17 +433,6 @@ export function HeroDashboard({
                   />
                 </div>
               </button>
-
-              {showBudgetPct && (
-                <div className="animate-fade-in -mt-0.5 mb-1 flex items-center justify-between text-meta font-medium tabular-nums">
-                  <span className={isOverBudget ? 'text-[#FB7185]' : 'text-ink-secondary'}>
-                    {rawPct}% used
-                  </span>
-                  <span className={isOverBudget ? 'text-[#FB7185]' : 'text-[var(--accent-text)]'}>
-                    {isOverBudget ? `${overPct}% over` : `${leftPct}% left`}
-                  </span>
-                </div>
-              )}
             </div>
           )}
 
@@ -346,7 +459,7 @@ export function HeroDashboard({
                   </p>
                   <p
                     className={`mt-0.5 truncate text-body font-semibold tabular-nums ${
-                      isOverBudget ? 'text-[#FB7185]' : 'text-[var(--accent-text)]'
+                      isOverBudget ? 'text-[#FBBF24]' : 'text-[var(--accent-text)]'
                     }`}
                   >
                     {formatMoney(Math.abs(remainingBalance), currency, { compact: true })}
@@ -364,7 +477,7 @@ export function HeroDashboard({
                     </p>
                     <p
                       className={`mt-0.5 truncate text-body font-semibold tabular-nums ${
-                        isOverBudget ? 'text-[#FB7185]' : 'text-[var(--accent-text)]'
+                        isOverBudget ? 'text-[#FBBF24]' : 'text-[var(--accent-text)]'
                       }`}
                     >
                       {formatMoney(Math.abs(remainingBalance), currency, { compact: true })}

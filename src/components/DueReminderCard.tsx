@@ -66,7 +66,7 @@ export function DueReminderCard({
       </div>
 
       {editingAmount ? (
-        <form onSubmit={handleCustomSubmit} className="mt-2.5 space-y-2">
+        <form autoComplete="off" onSubmit={handleCustomSubmit} className="mt-2.5 space-y-2">
           <div className="flex items-center gap-2">
             <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-1.5 focus-within:border-[var(--accent-bright)]">
               <span className="text-ui font-medium text-ink-muted">{spec.symbol}</span>
@@ -74,6 +74,8 @@ export function DueReminderCard({
                 type="text"
                 inputMode="decimal"
                 enterKeyHint="done"
+                autoComplete="off"
+                spellCheck={false}
                 autoFocus
                 aria-label="New amount"
                 value={formatGroupedNumberInput(digits, currency)}

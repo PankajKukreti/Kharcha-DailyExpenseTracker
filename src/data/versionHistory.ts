@@ -7,6 +7,18 @@ export interface VersionLogEntry {
 // Keep entries short, user-facing feature names so anyone can scan what changed.
 export const VERSION_HISTORY: ReadonlyArray<VersionLogEntry> = [
   {
+    version: '11.7.4',
+    items: [
+      'Standardized every sheet onto one layout: background scroll lock, clean header (Title + ×), and pinned full-width bottom button',
+      'Replaced all raw browser dropdowns with dark in-app picker sheets (searchable Currency, clean Language & CSV pickers)',
+      'Monthly budget On/Off switch, ranked Settings order, inline entry count, matching Recover/Restore fonts & honest Danger zone colors',
+      'Add/Edit entry now uses your phone’s native number pad (no duplicate keypad or clipped Date row) + compact category row with Other top-right',
+      'Smooth Check for update overlay (never suddenly reloads when already up to date) + autoComplete off across all forms/inputs',
+      'Desktop Hero puts month switcher cleanly on row 1 & removes redundant Month pace card; synced household cleaning words (mopping, harpic, phenyl, vim, lizol)',
+      'Cleaner Reminders empty state, single-button Voice preview sheet, calm Feedback form, and permanent LESSONS.md bug diary',
+    ],
+  },
+  {
     version: '11.7.3',
     items: [
       'Smart split Search: direct matches & honest total on top, related items cleanly separated under More in <Category>',

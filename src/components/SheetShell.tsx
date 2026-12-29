@@ -1,12 +1,15 @@
 import { ReactNode, useRef } from 'react';
 import { X } from 'lucide-react';
+import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 
 interface SheetShellProps {
   ariaLabel: string;
   title: string;
+  titleMeta?: string;
   subtitle?: string;
   icon?: ReactNode;
   headerRight?: ReactNode;
+  footer?: ReactNode;
   maxWidthClass?: string;
   zIndexClass?: string;
   onClose: () => void;
@@ -15,21 +18,25 @@ interface SheetShellProps {
 }
 
 /**
- * Reusable Figma-style bottom-sheet / modal shell powered by shared CSS design tokens
- * (backdrop, rounded corners, drag handle, scrollTop <= 2 swipe-down-to-close, safe area).
+ * Reusable bottom-sheet / modal shell enforcing one unified standard across every screen:
+ * locked background scroll, touch-safe backdrop/header, optional inline titleMeta, and pinned footer.
  */
 export function SheetShell({
   ariaLabel,
   title,
+  titleMeta,
   subtitle,
   icon,
   headerRight,
+  footer,
   maxWidthClass = 'max-w-[420px]',
   zIndexClass = 'z-[70]',
   onClose,
   children,
   scrollBodyRef,
 }: SheetShellProps) {
+  useBodyScrollLock(true);
+
   const internalScrollRef = useRef<HTMLDivElement | null>(null);
   const swipeStartRef = useRef<{ x: number; y: number; canDismiss: boolean } | null>(null);
 
@@ -62,11 +69,11 @@ export function SheetShell({
       role="dialog"
       aria-modal="true"
       aria-label={ariaLabel}
-      className={`fixed inset-0 ${zIndexClass} flex items-end justify-center bg-black/72 animate-fade-in sm:items-center sm:p-4`}
+      className={`fixed inset-0 ${zIndexClass} flex items-end justify-center touch-none overscroll-none bg-black/72 animate-fade-in sm:items-center sm:p-4`}
       onClick={onClose}
     >
       <div
-        className={`animate-sheet-up flex max-h-[85dvh] w-full ${maxWidthClass} flex-col overflow-hidden rounded-t-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)] shadow-2xl sm:rounded-[var(--radius-sheet)]`}
+        className={`animate-sheet-up flex max-h-[88dvh] w-full ${maxWidthClass} flex-col overflow-hidden rounded-t-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)] shadow-2xl sm:rounded-[var(--radius-sheet)]`}
         onClick={(e) => e.stopPropagation()}
       >
         <div
@@ -86,9 +93,16 @@ export function SheetShell({
                 </span>
               )}
               <div className="min-w-0">
-                <h2 className="truncate text-title font-semibold tracking-[-0.01em] text-ink-primary">
-                  {title}
-                </h2>
+                <div className="flex min-w-0 items-baseline gap-2">
+                  <h2 className="truncate text-title font-semibold tracking-[-0.01em] text-ink-primary">
+                    {title}
+                  </h2>
+                  {titleMeta && (
+                    <span className="shrink-0 text-meta font-medium text-ink-muted tabular-nums">
+                      · {titleMeta}
+                    </span>
+                  )}
+                </div>
                 {subtitle && (
                   <p className="truncate text-meta text-ink-muted">{subtitle}</p>
                 )}
@@ -112,10 +126,18 @@ export function SheetShell({
           ref={assignScrollRef}
           onTouchStart={(e) => handleTouchStart(e, false)}
           onTouchEnd={handleTouchEnd}
-          className="no-scrollbar flex-1 overflow-y-auto overscroll-contain px-5 pb-[max(22px,env(safe-area-inset-bottom))] pt-4"
+          className={`no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y px-5 pt-4 ${
+            footer ? 'pb-4' : 'pb-[max(22px,env(safe-area-inset-bottom))]'
+          }`}
         >
           {children}
         </div>
+
+        {footer && (
+          <div className="shrink-0 touch-none border-t border-[var(--border-subtle)] bg-[var(--surface-sheet)] px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-3">
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );

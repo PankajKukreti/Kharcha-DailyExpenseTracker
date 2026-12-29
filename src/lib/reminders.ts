@@ -10,7 +10,7 @@ export const REMINDER_REPEAT_OPTIONS: ReadonlyArray<{
   label: string;
   months: number;
 }> = [
-  { value: 'once', shortLabel: 'Once', label: 'Once', months: 0 },
+  { value: 'once', shortLabel: 'Off', label: 'Does not repeat', months: 0 },
   { value: 'monthly', shortLabel: '1 mo', label: 'Monthly', months: 1 },
   { value: 'quarterly', shortLabel: '3 mo', label: 'Every 3 months', months: 3 },
   { value: 'half_yearly', shortLabel: '6 mo', label: 'Every 6 months', months: 6 },
@@ -59,7 +59,7 @@ export function getRepeatLabel(repeat: ReminderRepeat): string {
     case 'yearly':
       return 'Yearly';
     default:
-      return 'Once';
+      return 'One-time';
   }
 }
 

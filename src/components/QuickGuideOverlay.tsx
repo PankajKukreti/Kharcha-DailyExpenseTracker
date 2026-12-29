@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
-import { BellRing, ChevronDown, Globe, ShieldCheck, X } from 'lucide-react';
+import { BellRing, Check, Globe, ShieldCheck, X } from 'lucide-react';
 import { AppLanguage, LANGUAGE_OPTIONS } from '../lib/i18n';
+import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 
 interface QuickGuideOverlayProps {
   language: AppLanguage;
@@ -18,6 +19,7 @@ export function QuickGuideOverlay({
   const [step, setStep] = useState(0);
   const [stepDir, setStepDir] = useState<'next' | 'prev' | null>(null);
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
+  useBodyScrollLock(true);
 
   const isLast = step === TOTAL_STEPS - 1;
   const slideClass =
@@ -32,7 +34,7 @@ export function QuickGuideOverlay({
       role="dialog"
       aria-modal="true"
       aria-label="Quick start guide"
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 px-5 backdrop-blur-xs animate-fade-in"
+      className="fixed inset-0 z-[80] flex items-center justify-center touch-none overscroll-none bg-black/75 px-5 backdrop-blur-xs animate-fade-in"
       onClick={onDone}
     >
       <div
@@ -99,26 +101,30 @@ export function QuickGuideOverlay({
               Track daily expenses in 2 seconds by voice or tap. Pick your language to start.
             </p>
 
-            <div className="relative mt-4">
-              <label htmlFor="guide-language" className="sr-only">
-                Language
-              </label>
-              <select
-                id="guide-language"
-                value={language}
-                onChange={(e) => onSelectLanguage(e.target.value as AppLanguage)}
-                className="min-h-[46px] w-full appearance-none rounded-[14px] border border-[var(--border-subtle)] bg-[var(--surface-inset)] pl-4 pr-10 text-body font-semibold text-ink-primary focus:border-[var(--accent-bright)] focus:outline-none"
-              >
-                {LANGUAGE_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id} className="bg-[#0F131C] text-white">
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown
-                className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
-                aria-hidden="true"
-              />
+            <div
+              role="radiogroup"
+              aria-label="Language"
+              className="mt-4 divide-y divide-[var(--border-subtle)] overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-inset)]"
+            >
+              {LANGUAGE_OPTIONS.map((opt) => {
+                const active = language === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => onSelectLanguage(opt.id as AppLanguage)}
+                    style={active ? { backgroundColor: 'var(--accent-soft)' } : undefined}
+                    className="flex min-h-[46px] w-full items-center justify-between px-4 text-left text-ui transition-colors hover:bg-white/[0.04]"
+                  >
+                    <span className={active ? 'font-semibold text-ink-primary' : 'font-medium text-ink-secondary'}>
+                      {opt.label}
+                    </span>
+                    {active && <Check className="h-4 w-4 text-[var(--accent-text)]" aria-hidden="true" />}
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}

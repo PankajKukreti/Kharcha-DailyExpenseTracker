@@ -22,7 +22,8 @@ interface RemindersSheetProps {
   onClose: () => void;
 }
 
-// Uses the same compact grouped inset list-row style as Home and Settings.
+// Standardized sheet: clean header (no competing +Add button), honest empty state with centered CTA,
+// pinned bottom primary button when reminders exist.
 export function RemindersSheet({
   reminders,
   currency,
@@ -47,31 +48,43 @@ export function RemindersSheet({
     return () => window.clearTimeout(timer);
   }, [highlightedReminderId]);
 
+  const footer =
+    reminders.length > 0 ? (
+      <button
+        type="button"
+        onClick={onAddNew}
+        style={{ backgroundColor: 'var(--accent)' }}
+        className="flex min-h-[46px] w-full items-center justify-center gap-1.5 rounded-[14px] text-body font-semibold text-white transition-opacity hover:opacity-90 active:scale-[0.99]"
+      >
+        <Plus className="h-4 w-4" aria-hidden="true" />
+        <span>Add reminder</span>
+      </button>
+    ) : undefined;
+
   return (
     <SheetShell
       ariaLabel="Reminders"
       title="Reminders"
       subtitle="Recurring & upcoming"
       icon={<Bell className="h-4 w-4" />}
-      headerRight={
-        <button
-          type="button"
-          onClick={onAddNew}
-          style={{ backgroundColor: 'var(--accent)' }}
-          className="inline-flex min-h-[34px] items-center gap-1 rounded-full px-3 text-meta font-semibold text-white hover:opacity-90 active:scale-95"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          <span>Add</span>
-        </button>
-      }
+      footer={footer}
       onClose={onClose}
     >
       {reminders.length === 0 ? (
-        <div className="rounded-[var(--radius-card)] border border-dashed border-[var(--border-subtle)] bg-[var(--surface-inset)] px-4 py-8 text-center">
-          <p className="text-ui font-medium text-ink-secondary">No reminders yet</p>
+        <div className="flex flex-col items-center rounded-[var(--radius-card)] border border-dashed border-[var(--border-subtle)] bg-[var(--surface-inset)] px-5 py-9 text-center">
+          <p className="text-body font-semibold text-ink-primary">No reminders yet</p>
           <p className="mt-1 text-meta text-ink-muted">
-            Say &ldquo;Netflix 649 every month&rdquo; or pick a future date when adding.
+            Track upcoming bills and recurring expenses.
           </p>
+          <button
+            type="button"
+            onClick={onAddNew}
+            style={{ backgroundColor: 'var(--accent)' }}
+            className="mt-5 inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[14px] px-5 text-ui font-semibold text-white transition-opacity hover:opacity-90 active:scale-95"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>Add reminder</span>
+          </button>
         </div>
       ) : (
         <div className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-inset)]">

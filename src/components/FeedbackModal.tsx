@@ -84,12 +84,26 @@ export function FeedbackModal({ onSent, onClose }: FeedbackModalProps) {
     }
   };
 
+  const footer = !sentOk ? (
+    <button
+      type="submit"
+      form="feedback-form"
+      disabled={submitting}
+      style={{ backgroundColor: 'var(--accent)' }}
+      className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-[14px] text-body font-semibold text-white transition-opacity hover:opacity-90 active:scale-[0.99] disabled:opacity-60"
+    >
+      {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+      <span>{submitting ? 'Sending…' : 'Send'}</span>
+    </button>
+  ) : undefined;
+
   return (
     <SheetShell
       ariaLabel="Send feedback"
       title="Send feedback"
       maxWidthClass="max-w-[420px]"
       zIndexClass="z-[70]"
+      footer={footer}
       onClose={onClose}
     >
       {sentOk ? (
@@ -103,28 +117,31 @@ export function FeedbackModal({ onSent, onClose }: FeedbackModalProps) {
           </p>
         </div>
       ) : (
-        <form onSubmit={handleSubmit} className="space-y-3.5">
-          <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Feedback type">
+        <form
+          id="feedback-form"
+          autoComplete="off"
+          onSubmit={handleSubmit}
+          className="space-y-3.5"
+        >
+          {/* Single calm segmented track so Send stays the only primary orange button */}
+          <div
+            className="grid grid-cols-3 gap-1 rounded-[14px] border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-1"
+            role="radiogroup"
+            aria-label="Feedback type"
+          >
             {(['Suggestion', 'Bug', 'Other'] as const).map((item) => {
               const active = kind === item;
               return (
                 <button
                   key={item}
                   type="button"
-                  aria-pressed={active}
+                  role="radio"
+                  aria-checked={active}
                   onClick={() => setKind(item)}
-                  style={
+                  className={`min-h-[38px] rounded-[10px] text-ui font-medium transition-colors ${
                     active
-                      ? {
-                          backgroundColor: 'var(--accent)',
-                          color: '#FFFFFF',
-                        }
-                      : undefined
-                  }
-                  className={`min-h-[42px] rounded-full text-ui font-semibold transition-all duration-300 ease-in-out active:scale-95 ${
-                    active
-                      ? ''
-                      : 'bg-white/[0.06] text-ink-muted hover:bg-white/[0.12] hover:text-ink-primary'
+                      ? 'bg-white/[0.12] text-ink-primary'
+                      : 'text-ink-muted hover:text-ink-secondary'
                   }`}
                 >
                   {item}
@@ -135,6 +152,7 @@ export function FeedbackModal({ onSent, onClose }: FeedbackModalProps) {
 
           <input
             type="text"
+            name="company-website"
             tabIndex={-1}
             autoComplete="off"
             aria-hidden="true"
@@ -144,9 +162,11 @@ export function FeedbackModal({ onSent, onClose }: FeedbackModalProps) {
           />
 
           <textarea
+            name="feedback-message"
             value={message}
             maxLength={600}
             rows={4}
+            autoComplete="off"
             onChange={(e) => {
               setMessage(e.target.value);
               setError(null);
@@ -156,20 +176,23 @@ export function FeedbackModal({ onSent, onClose }: FeedbackModalProps) {
             className="w-full resize-none rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-3.5 text-body text-ink-primary placeholder:text-ink-muted focus:border-[var(--accent-bright)] focus:outline-none"
           />
 
-          <div className="flex items-center justify-between gap-3 rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 py-2.5">
+          <div className="flex items-center justify-between gap-3 rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-4 py-2.5">
             <label
               htmlFor="feedback-captcha"
               className="text-ui font-medium text-ink-secondary"
             >
-              Quick check:{' '}
+              Human check:{' '}
               <strong className="text-ink-primary tabular-nums">
-                {challenge.a} + {challenge.b} = ?
+                {challenge.a} + {challenge.b} =
               </strong>
             </label>
             <input
               id="feedback-captcha"
+              name="human-check"
               type="text"
               inputMode="numeric"
+              autoComplete="off"
+              spellCheck={false}
               maxLength={3}
               enterKeyHint="done"
               value={captchaInput}
@@ -177,26 +200,12 @@ export function FeedbackModal({ onSent, onClose }: FeedbackModalProps) {
                 setCaptchaInput(e.target.value.replace(/[^0-9]/g, ''));
                 setError(null);
               }}
-              placeholder="?"
-              className="min-h-[38px] w-16 rounded-xl border border-[var(--border-subtle)] bg-white/[0.06] text-center text-body font-bold text-ink-primary tabular-nums focus:border-[var(--accent-bright)] focus:outline-none"
+              placeholder="Answer"
+              className="min-h-[40px] w-24 rounded-xl border border-[var(--border-subtle)] bg-white/[0.06] px-3 text-center text-ui font-semibold text-ink-primary tabular-nums placeholder:text-ink-muted/70 focus:border-[var(--accent-bright)] focus:outline-none"
             />
           </div>
 
           {error && <p className="text-meta font-medium text-[#FB7185]">{error}</p>}
-
-          <button
-            type="submit"
-            disabled={submitting}
-            style={{ backgroundColor: 'var(--accent)' }}
-            className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-[14px] text-body font-semibold text-white transition-opacity hover:opacity-90 active:scale-[0.99] disabled:opacity-60"
-          >
-            {submitting ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Send className="h-4 w-4" />
-            )}
-            <span>{submitting ? 'Sending…' : 'Send'}</span>
-          </button>
         </form>
       )}
     </SheetShell>

@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   Bell,
   Check,
-  CheckCheck,
   Keyboard,
   Loader2,
   Mic,
@@ -102,6 +101,7 @@ import {
   makeReminderId,
   Reminder,
 } from './lib/reminders';
+import { useBodyScrollLock } from './lib/useBodyScrollLock';
 import { useInstallPrompt } from './lib/useInstallPrompt';
 import { useVoiceRecognition } from './lib/useVoiceRecognition';
 import { speakText, stopSpeaking, tryAnswerInAppQuestion } from './lib/voiceAssistant';
@@ -118,6 +118,8 @@ import { FestiveLogoMark } from './components/SeasonalBackdrop';
 import { ToastBanner } from './components/ToastBanner';
 import { VoiceConfirmSheet } from './components/VoiceConfirmSheet';
 import { VoiceDock, VoiceOrbState } from './components/VoiceDock';
+
+import { matchSettingsSearch, type SettingSearchId } from './components/SettingsModal';
 
 const SettingsModal = lazy(() =>
   import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
@@ -255,6 +257,8 @@ export default function App() {
   const [selectedPills, setSelectedPills] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
+  const [filterEdgeFade, setFilterEdgeFade] = useState({ left: false, right: false });
+  const [highlightSetting, setHighlightSetting] = useState<SettingSearchId | null>(null);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [highlightedReason, setHighlightedReason] = useState<'added' | 'updated'>('added');
   const [visibleLimit, setVisibleLimit] = useState<number>(PAGE_SIZE);
@@ -262,6 +266,16 @@ export default function App() {
   const [overrideOrbState, setOverrideOrbState] = useState<'idle' | 'processing' | 'success'>('idle');
   const [statusHint, setStatusHint] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<'restoring' | 'clearing' | null>(null);
+  useBodyScrollLock(
+    Boolean(
+      pendingCloudMerge ||
+        pendingQtyItem ||
+        showExportConfirm ||
+        pendingRestore ||
+        duplicateCandidate ||
+        busyAction
+    )
+  );
   const [dockClearance, setDockClearance] = useState(156);
   const handleDockHeightChange = useCallback((heightPx: number) => {
     setDockClearance(heightPx > 0 ? heightPx : 0);
@@ -1375,8 +1389,14 @@ export default function App() {
       setSearchQuery('');
       return true;
     }
+    if (activeFilter !== 'All' || selectedPills.length > 0) {
+      setActiveFilter('All');
+      setSelectedPills([]);
+      return true;
+    }
     return false;
   }, [
+    activeFilter,
     duplicateCandidate,
     editingReminder,
     manualDraft,
@@ -1386,6 +1406,7 @@ export default function App() {
     pendingVoice,
     searchFocused,
     searchQuery,
+    selectedPills.length,
     selectMode,
     showExportConfirm,
     showFeedback,
@@ -2112,6 +2133,31 @@ export default function App() {
     return null;
   }, [activeFilter, searchQuery, selectedPills.length, visibleFilterTabs]);
 
+  const updateFilterEdgeFade = useCallback(() => {
+    const el = filterStripRef.current;
+    if (!el) return;
+    const left = el.scrollLeft > 4;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+    setFilterEdgeFade((prev) =>
+      prev.left === left && prev.right === right ? prev : { left, right }
+    );
+  }, []);
+
+  useEffect(() => {
+    updateFilterEdgeFade();
+    const el = filterStripRef.current;
+    window.addEventListener('resize', updateFilterEdgeFade);
+    const ro =
+      typeof ResizeObserver !== 'undefined' && el
+        ? new ResizeObserver(updateFilterEdgeFade)
+        : null;
+    if (ro && el) ro.observe(el);
+    return () => {
+      window.removeEventListener('resize', updateFilterEdgeFade);
+      ro?.disconnect();
+    };
+  }, [updateFilterEdgeFade, visibleFilterTabs.length, tempCategoryTab, selectedPills.length]);
+
   // Keep the active filter pill (including temporary CategoryBar pill) scrolled into view
   useEffect(() => {
     const strip = filterStripRef.current;
@@ -2119,9 +2165,10 @@ export default function App() {
     const raf = window.requestAnimationFrame(() => {
       const activeBtn = strip.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]');
       activeBtn?.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+      window.setTimeout(updateFilterEdgeFade, 260);
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [activeFilter, searchQuery, selectedPills.length, tempCategoryTab]);
+  }, [activeFilter, searchQuery, selectedPills.length, tempCategoryTab, updateFilterEdgeFade]);
 
   // Cap personalized item pills so TOTAL pills in the row NEVER exceed 10 (no endless horizontal scroll!)
   const personalizedChips = useMemo(() => {
@@ -2206,6 +2253,12 @@ export default function App() {
       )
       .slice(0, 3);
   }, [activeReminders, searchFocused, searchQuery]);
+
+  // Matching Settings & actions so the main search bar finds settings too (e.g. "language")
+  const matchingSettings = useMemo(() => {
+    if (!searchFocused || !searchQuery.trim()) return [];
+    return matchSettingsSearch(searchQuery);
+  }, [searchFocused, searchQuery]);
 
   const { directTransactions: filteredTransactions, relatedTransactions: relatedSearchTransactions } =
     useMemo(() => {
@@ -2417,16 +2470,24 @@ export default function App() {
     });
   };
 
-  const toggleSelectAll = () => {
-    const visibleIds = filteredTransactions.map((t) => t.id);
-    if (visibleIds.length === 0) return;
-    const allSelected = visibleIds.every((id) => selectedIds.includes(id));
-    if (allSelected) {
-      setSelectedIds([]);
+  const handleBlankSurfaceClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (typeof window !== 'undefined' && window.getSelection()?.toString().trim()) return;
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+    if (
+      target.closest(
+        'button, a, input, textarea, select, label, form, [role="dialog"], [role="listbox"], [role="switch"], [data-keep-filter], section[aria-label="Recent transactions"], section[aria-label="Upcoming reminders"]'
+      )
+    ) {
+      return;
+    }
+    if (activeFilter !== 'All' || selectedPills.length > 0) {
+      setActiveFilter('All');
+      setSelectedPills([]);
+    }
+    if (selectMode) {
       setSelectMode(false);
-    } else {
-      setSelectedIds(visibleIds);
-      setSelectMode(true);
+      setSelectedIds([]);
     }
   };
 
@@ -2493,6 +2554,7 @@ export default function App() {
     <div
       data-theme={state.settings.accentTheme ?? 'amber'}
       style={{ '--dock-clearance': `${dockClearance}px` } as React.CSSProperties}
+      onClick={handleBlankSurfaceClick}
       className="relative flex min-h-[100dvh] w-full flex-col bg-[#080A0E] text-[#F1F5F9] lg:h-[100dvh] lg:overflow-hidden"
     >
       {/* Calm full-width ambient edge wash synced to selected theme color */}
@@ -2550,42 +2612,21 @@ export default function App() {
               >
                 <ArrowLeft className="h-5 w-5" />
               </button>
-              <span className="min-w-[20px] text-title font-semibold text-ink-primary tabular-nums">
-                {selectedIds.length}
+              <span className="min-w-[20px] text-ui font-semibold text-ink-primary tabular-nums">
+                {selectedIds.length} selected
               </span>
             </div>
 
             <div className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={toggleSelectAll}
-                aria-label={
-                  filteredTransactions.length > 0 &&
-                  filteredTransactions.every((t) => selectedIds.includes(t.id))
-                    ? 'Deselect all'
-                    : 'Select all'
-                }
-                title="Select all"
-                style={
-                  filteredTransactions.length > 0 &&
-                  filteredTransactions.every((t) => selectedIds.includes(t.id))
-                    ? { color: 'var(--accent-text)', backgroundColor: 'var(--accent-soft)' }
-                    : undefined
-                }
-                className="flex h-10 items-center gap-1.5 rounded-full px-3 text-ui font-medium text-ink-secondary transition-colors hover:bg-white/[0.1] hover:text-ink-primary active:scale-95"
-              >
-                <CheckCheck className="h-[18px] w-[18px]" />
-                <span>All</span>
-              </button>
-
-              <button
-                type="button"
                 disabled={selectedIds.length === 0}
                 onClick={handleDeleteSelected}
                 aria-label={`Delete ${selectedIds.length} selected`}
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-[#DC2626]/18 text-[#FB7185] transition-colors hover:bg-[#DC2626] hover:text-white active:scale-95 disabled:opacity-35"
+                className="flex h-10 items-center gap-1.5 rounded-full bg-[#DC2626]/18 px-3.5 text-ui font-medium text-[#FB7185] transition-colors hover:bg-[#DC2626] hover:text-white active:scale-95 disabled:opacity-35"
               >
                 <Trash2 className="h-[18px] w-[18px]" />
+                <span>Delete</span>
               </button>
             </div>
           </header>
@@ -2693,16 +2734,8 @@ export default function App() {
               </div>
             )}
             <DesktopInsightsPanel
-              monthPrefix={selectedMonth}
-              isCurrentMonth={stats.isCurrentMonth}
-              transactions={state.transactions}
               currency={state.settings.currency}
-              monthlyBudget={state.settings.monthlyBudget}
-              remainingBalance={stats.remainingBalance}
               reminders={activeReminders}
-              onJumpToEntry={(tx) => {
-                highlightNewEntry(tx.id, 'added', tx.date);
-              }}
               onOpenReminder={(remId) => {
                 returnToSettingsRef.current = false;
                 openRemindersWithOptionalHighlight(remId);
@@ -2784,14 +2817,48 @@ export default function App() {
                 </div>
               </form>
 
-              {/* Real-data-only Search suggestion dropdown (scrollable & capped cleanly above phone keyboard) */}
+              {/* Multi-use Search suggestion dropdown: Settings, Reminders & real-data Expenses */}
               {searchFocused &&
-                (searchSuggestions.length > 0 || matchingReminders.length > 0 || searchQuery.trim()) && (
+                (matchingSettings.length > 0 ||
+                  searchSuggestions.length > 0 ||
+                  matchingReminders.length > 0 ||
+                  searchQuery.trim()) && (
                   <div
                     role="listbox"
                     aria-label="Search suggestions"
-                    className="animate-fade-in absolute inset-x-0 top-full mt-1.5 max-h-[34vh] overflow-y-auto rounded-2xl border border-white/[0.12] bg-[#131823] shadow-[0_18px_40px_rgba(0,0,0,0.6)]"
+                    className="no-scrollbar animate-fade-in absolute inset-x-0 top-full mt-2 max-h-[min(380px,52vh)] overflow-y-auto overscroll-contain rounded-2xl border border-white/[0.16] bg-[#151A25]/98 shadow-[0_24px_64px_rgba(0,0,0,0.85)] backdrop-blur-xl"
                   >
+                    {matchingSettings.map((setting) => (
+                      <button
+                        key={`set_${setting.id}`}
+                        type="button"
+                        role="option"
+                        aria-selected={false}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setSearchFocused(false);
+                          setSearchQuery('');
+                          searchInputRef.current?.blur();
+                          setAutoFocusBudget(setting.id === 'budget');
+                          setHighlightSetting(setting.id);
+                          setShowSettings(true);
+                        }}
+                        className="flex min-h-[46px] w-full items-center justify-between gap-2.5 border-b border-white/[0.06] bg-white/[0.02] px-4 text-left hover:bg-white/[0.08]"
+                      >
+                        <span className="flex min-w-0 items-center gap-2.5">
+                          <Settings
+                            className="h-3.5 w-3.5 shrink-0"
+                            style={{ color: 'var(--accent-text)' }}
+                          />
+                          <span className="truncate text-ui font-semibold text-ink-primary">
+                            {setting.label}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-meta text-ink-muted">
+                          Setting · {setting.section}
+                        </span>
+                      </button>
+                    ))}
                     {matchingReminders.map((rem) => (
                       <button
                         key={`rem_${rem.id}`}
@@ -2844,21 +2911,24 @@ export default function App() {
                       </button>
                     ))}
                     {searchQuery.trim() &&
+                      matchingSettings.length === 0 &&
                       searchSuggestions.length === 0 &&
                       matchingReminders.length === 0 && (
                         <p className="px-4 py-3 text-meta text-ink-muted">
-                          No saved items match &ldquo;{searchQuery.trim()}&rdquo;
+                          No matching items or settings for &ldquo;{searchQuery.trim()}&rdquo;
                         </p>
                       )}
                   </div>
                 )}
             </div>
 
-            {/* Filter pills (full width — no crowded Select pill clipping Plans) */}
+            {/* Filter pills with smooth edge fade cue when more pills scroll off-screen */}
+            <div className="relative min-w-0">
             <div
               ref={filterStripRef}
               role="tablist"
               aria-label="Filter transactions"
+              onScroll={updateFilterEdgeFade}
               onWheel={handleFilterWheel}
               onPointerDown={(e) => {
                 const el = filterStripRef.current;
@@ -2885,7 +2955,7 @@ export default function App() {
               onPointerCancel={() => {
                 filterDragRef.current.down = false;
               }}
-              className="no-scrollbar flex w-full min-w-0 touch-pan-x overscroll-x-contain items-center gap-1.5 overflow-x-auto pb-0.5 [-webkit-overflow-scrolling:touch]"
+              className="no-scrollbar flex w-full min-w-0 touch-pan-x overscroll-x-contain items-center gap-1.5 overflow-x-auto pb-0.5 pr-1 [-webkit-overflow-scrolling:touch]"
             >
               {visibleFilterTabs.map((tab) => {
                 const active =
@@ -2916,9 +2986,9 @@ export default function App() {
                         if (filterDragRef.current.moved) return;
                         setSearchQuery('');
                         setSelectedPills([]);
-                        setActiveFilter(tab);
+                        setActiveFilter(active && tab !== 'All' ? 'All' : tab);
                       }}
-                      className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-full px-3.5 text-meta font-medium transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
+                      className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-full px-3 text-meta font-medium transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
                         active
                           ? 'bg-white text-[#0F172A]'
                           : 'bg-white/[0.06] text-ink-secondary hover:bg-white/[0.11] hover:text-ink-primary'
@@ -3023,6 +3093,19 @@ export default function App() {
                 </button>
               )}
             </div>
+            {filterEdgeFade.left && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-0 w-7 bg-gradient-to-r from-[#080A0E] to-transparent"
+              />
+            )}
+            {filterEdgeFade.right && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-[#080A0E] to-transparent"
+              />
+            )}
+            </div>
 
             {/* Tiny inline filtered total when searching or filtering */}
             {isFilterActive && filteredTransactions.length > 0 && (
@@ -3054,7 +3137,7 @@ export default function App() {
                   : listSlideDir === 'next'
                     ? 'animate-slide-from-right'
                     : 'animate-filter-slide'
-              } divide-y divide-[var(--border-subtle)] rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-card)]/85 px-2 backdrop-blur-sm`}
+              } overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-card)]/85 backdrop-blur-sm`}
             >
               {state.transactions.length === 0 ? (
                 <div className="px-5 py-11 text-center">
@@ -3151,12 +3234,13 @@ export default function App() {
                       {showDayDivider && (
                         <div
                           aria-hidden="true"
-                          className="flex items-center gap-2 px-3 pb-1 pt-3 first:pt-2"
+                          className={`px-4 pb-1.5 ${
+                            idx === 0 ? 'pt-3.5' : 'border-t border-[var(--border-subtle)] pt-3.5'
+                          }`}
                         >
-                          <span className="shrink-0 text-badge font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                          <span className="text-badge font-semibold uppercase tracking-[0.06em] text-ink-muted">
                             {formatReadableDate(tx.date)}
                           </span>
-                          <span className="h-px flex-1 bg-white/[0.06]" />
                         </div>
                       )}
                       <button
@@ -3196,7 +3280,9 @@ export default function App() {
                               }
                             : undefined
                         }
-                        className={`flex min-h-[66px] w-full select-none items-center gap-3 rounded-2xl px-2.5 py-2.5 text-left transition-colors hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
+                        className={`flex min-h-[66px] w-full select-none items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/50 ${
+                          !showDayDivider ? 'border-t border-[var(--border-subtle)]' : ''
+                        } ${
                           isHighlighted ? 'animate-entry-highlight' : idx >= 12 ? 'tx-row-cv' : ''
                         }`}
                       >
@@ -3268,14 +3354,13 @@ export default function App() {
                 <>
                   <div
                     aria-hidden="true"
-                    className="flex items-center gap-2 px-3 pb-1 pt-3.5"
+                    className="border-t border-[var(--border-subtle)] px-4 pb-1.5 pt-3.5"
                   >
-                    <span className="shrink-0 text-badge font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                    <span className="text-badge font-semibold uppercase tracking-[0.06em] text-ink-muted">
                       {relatedSectionLabel}
                     </span>
-                    <span className="h-px flex-1 bg-white/[0.08]" />
                   </div>
-                  {relatedSearchTransactions.slice(0, 10).map((tx) => {
+                  {relatedSearchTransactions.slice(0, 10).map((tx, relIdx) => {
                     const meta = getCategoryMeta(tx.category as CategoryId);
                     const smartEmoji = getSmartEmoji(tx.note, tx.category as CategoryId);
                     return (
@@ -3283,7 +3368,9 @@ export default function App() {
                         key={`rel_${tx.id}`}
                         type="button"
                         onClick={() => setManualDraft(tx)}
-                        className="flex min-h-[62px] w-full select-none items-center gap-3 rounded-2xl px-2.5 py-2 text-left opacity-90 transition-colors hover:bg-white/[0.05] hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                        className={`flex min-h-[62px] w-full select-none items-center gap-3 px-4 py-2 text-left opacity-90 transition-colors hover:bg-white/[0.05] hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/50 ${
+                          relIdx > 0 ? 'border-t border-[var(--border-subtle)]' : ''
+                        }`}
                       >
                         <div
                           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-[18px]"
@@ -3322,9 +3409,11 @@ export default function App() {
                 >
                   {t(lang, 'showMore')} {Math.min(PAGE_SIZE, filteredTransactions.length - effectiveLimit)}
                   {t(lang, 'more') ? ` ${t(lang, 'more')}` : ''}
-                  <span className="ml-1.5 text-ink-muted">
-                    ({filteredTransactions.length - effectiveLimit} {t(lang, 'left')})
-                  </span>
+                  {filteredTransactions.length - effectiveLimit > PAGE_SIZE && (
+                    <span className="ml-1.5 text-ink-muted">
+                      ({filteredTransactions.length - effectiveLimit} {t(lang, 'left')})
+                    </span>
+                  )}
                 </button>
               </div>
             )}
@@ -3547,6 +3636,7 @@ export default function App() {
           authError={authError}
           syncStatus={syncStatus}
           autoFocusBudget={autoFocusBudget}
+          highlightSetting={highlightSetting}
           onSignIn={async () => {
             recordActionBreadcrumb('sign_in');
             setAuthBusy(true);
@@ -3740,6 +3830,7 @@ export default function App() {
           onClose={() => {
             returnToSettingsRef.current = false;
             setAutoFocusBudget(false);
+            setHighlightSetting(null);
             setShowSettings(false);
           }}
         />
@@ -3752,15 +3843,15 @@ export default function App() {
           role="dialog"
           aria-modal="true"
           aria-label="Restore entries"
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 px-5 backdrop-blur-xs animate-fade-in"
+          className="fixed inset-0 z-[60] flex items-center justify-center touch-none overscroll-none bg-black/70 px-5 backdrop-blur-xs animate-fade-in"
           onClick={() => setPendingRestore(null)}
         >
           <div
-            className="w-full max-w-[360px] rounded-[24px] border border-white/[0.1] bg-[#121620] p-5 shadow-2xl"
+            className="w-full max-w-[360px] rounded-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)] p-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-[17px] font-semibold text-white">Restore {pendingRestore.transactions.length} entries</h3>
-            <p className="mt-1.5 text-[13.5px] leading-relaxed text-[#94A3B8]">
+            <h3 className="text-title font-semibold text-ink-primary">Restore {pendingRestore.transactions.length} entries</h3>
+            <p className="mt-1.5 text-ui leading-relaxed text-ink-muted">
               You already have {state.transactions.length} saved{' '}
               {state.transactions.length === 1 ? 'entry' : 'entries'}. Would you like to merge them
               or replace everything with the backup?
@@ -3798,7 +3889,7 @@ export default function App() {
                   );
                 }}
                 style={{ backgroundColor: 'var(--accent)' }}
-                className="min-h-[44px] w-full rounded-xl text-[14px] font-semibold text-white hover:opacity-90"
+                className="min-h-[44px] w-full rounded-xl text-ui font-semibold text-white hover:opacity-90"
               >
                 Merge with current entries
               </button>
@@ -3820,14 +3911,14 @@ export default function App() {
                   );
                   showHint(`Replaced with ${next.transactions.length} entries.`, 2800);
                 }}
-                className="min-h-[44px] w-full rounded-xl bg-white/[0.08] text-[14px] font-medium text-[#E2E8F0] hover:bg-white/[0.14]"
+                className="min-h-[44px] w-full rounded-xl bg-white/[0.08] text-ui font-medium text-ink-primary hover:bg-white/[0.14]"
               >
                 Replace with backup only
               </button>
               <button
                 type="button"
                 onClick={() => setPendingRestore(null)}
-                className="min-h-[40px] w-full rounded-xl text-[13.5px] text-[#94A3B8] hover:text-white"
+                className="min-h-[40px] w-full rounded-xl text-ui text-ink-muted hover:text-ink-primary"
               >
                 Cancel
               </button>
@@ -3842,16 +3933,16 @@ export default function App() {
           role="dialog"
           aria-modal="true"
           aria-label="Possible duplicate entry"
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 px-5 backdrop-blur-xs animate-fade-in"
+          className="fixed inset-0 z-[60] flex items-center justify-center touch-none overscroll-none bg-black/70 px-5 backdrop-blur-xs animate-fade-in"
           onClick={() => setDuplicateCandidate(null)}
         >
           <div
-            className="w-full max-w-[360px] rounded-[24px] border border-white/[0.1] bg-[#121620] p-5 shadow-2xl"
+            className="w-full max-w-[360px] rounded-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)] p-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-[17px] font-semibold text-white">Already added just now</h3>
-            <p className="mt-1.5 text-[13.5px] leading-relaxed text-[#94A3B8]">
-              You saved <strong className="text-white">{duplicateCandidate.note}</strong> (
+            <h3 className="text-title font-semibold text-ink-primary">Already added just now</h3>
+            <p className="mt-1.5 text-ui leading-relaxed text-ink-muted">
+              You saved <strong className="text-ink-primary">{duplicateCandidate.note}</strong> (
               {formatMoney(duplicateCandidate.amount, state.settings.currency, { compact: true })})
               a moment ago. Add it again?
             </p>
@@ -3859,7 +3950,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setDuplicateCandidate(null)}
-                className="min-h-[44px] flex-1 rounded-xl bg-white/[0.08] text-[14px] font-medium text-[#E2E8F0] hover:bg-white/[0.14]"
+                className="min-h-[44px] flex-1 rounded-xl bg-white/[0.08] text-ui font-medium text-ink-primary hover:bg-white/[0.14]"
               >
                 Skip
               </button>
@@ -3871,7 +3962,7 @@ export default function App() {
                   commitNewTransaction(next);
                 }}
                 style={{ backgroundColor: 'var(--accent)' }}
-                className="min-h-[44px] flex-1 rounded-xl text-[14px] font-semibold text-white hover:opacity-90"
+                className="min-h-[44px] flex-1 rounded-xl text-ui font-semibold text-white hover:opacity-90"
               >
                 Add again
               </button>
@@ -3886,15 +3977,15 @@ export default function App() {
           role="dialog"
           aria-modal="true"
           aria-label="Download your expenses"
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 px-5 backdrop-blur-xs animate-fade-in"
+          className="fixed inset-0 z-[60] flex items-center justify-center touch-none overscroll-none bg-black/70 px-5 backdrop-blur-xs animate-fade-in"
           onClick={() => setShowExportConfirm(false)}
         >
           <div
-            className="w-full max-w-[360px] rounded-[24px] border border-white/[0.1] bg-[#121620] p-5 shadow-2xl"
+            className="w-full max-w-[360px] rounded-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)] p-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-[17px] font-semibold text-white">Download your expenses?</h3>
-            <p className="mt-1.5 text-[13.5px] leading-relaxed text-[#94A3B8]">
+            <h3 className="text-title font-semibold text-ink-primary">Download your expenses?</h3>
+            <p className="mt-1.5 text-ui leading-relaxed text-ink-muted">
               Save all {state.transactions.length}{' '}
               {state.transactions.length === 1 ? 'entry' : 'entries'} as a spreadsheet that opens in
               Excel or Google Sheets — and can be restored anytime.
@@ -3903,7 +3994,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setShowExportConfirm(false)}
-                className="min-h-[44px] flex-1 rounded-xl bg-white/[0.08] text-[14px] font-medium text-[#E2E8F0] hover:bg-white/[0.14]"
+                className="min-h-[44px] flex-1 rounded-xl bg-white/[0.08] text-ui font-medium text-ink-primary hover:bg-white/[0.14]"
               >
                 Cancel
               </button>
@@ -3915,7 +4006,7 @@ export default function App() {
                   showHint('Spreadsheet downloaded.', 2400);
                 }}
                 style={{ backgroundColor: 'var(--accent)' }}
-                className="min-h-[44px] flex-1 rounded-xl text-[14px] font-semibold text-white hover:opacity-90"
+                className="min-h-[44px] flex-1 rounded-xl text-ui font-semibold text-white hover:opacity-90"
               >
                 Download
               </button>
@@ -3930,13 +4021,13 @@ export default function App() {
           role="dialog"
           aria-modal="true"
           aria-label="Choose which entries to keep"
-          className="fixed inset-0 z-[85] flex items-center justify-center bg-black/75 px-5 backdrop-blur-xs animate-fade-in"
+          className="fixed inset-0 z-[85] flex items-center justify-center touch-none overscroll-none bg-black/75 px-5 backdrop-blur-xs animate-fade-in"
         >
-          <div className="animate-sheet-up w-full max-w-[360px] rounded-[26px] border border-white/[0.12] bg-[#121620] p-5 shadow-2xl">
-            <h2 className="text-[18px] font-semibold text-white">Choose how to sync</h2>
-            <p className="mt-2 text-[13.5px] leading-relaxed text-[#CBD5E1]">
-              <strong className="text-white">{state.transactions.length}</strong> entries on this device and{' '}
-              <strong className="text-white">{pendingCloudMerge.cloudTransactions.length}</strong> in your Google account.
+          <div className="animate-sheet-up w-full max-w-[360px] rounded-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)] p-5 shadow-2xl">
+            <h2 className="text-title font-semibold text-ink-primary">Choose how to sync</h2>
+            <p className="mt-2 text-ui leading-relaxed text-ink-secondary">
+              <strong className="text-ink-primary">{state.transactions.length}</strong> entries on this device and{' '}
+              <strong className="text-ink-primary">{pendingCloudMerge.cloudTransactions.length}</strong> in your Google account.
             </p>
             <input
               ref={mergeFileInputRef}
@@ -3986,7 +4077,7 @@ export default function App() {
                   await syncBackupToCloud('merge', merged, mergedRems, mergedSettings);
                 }}
                 style={{ backgroundColor: 'var(--accent)' }}
-                className="min-h-[46px] w-full rounded-full text-[14px] font-semibold text-white hover:opacity-90"
+                className="min-h-[46px] w-full rounded-full text-ui font-semibold text-white hover:opacity-90"
               >
                 Merge both (keep all)
               </button>
@@ -4007,14 +4098,14 @@ export default function App() {
                   }));
                   showHint('Loaded Google account entries.', 2400);
                 }}
-                className="min-h-[44px] w-full rounded-full bg-white/[0.08] text-[13.5px] font-medium text-[#E2E8F0] hover:bg-white/[0.14]"
+                className="min-h-[44px] w-full rounded-full bg-white/[0.08] text-ui font-medium text-ink-primary hover:bg-white/[0.14]"
               >
                 Use Google account only
               </button>
               <button
                 type="button"
                 onClick={() => mergeFileInputRef.current?.click()}
-                className="min-h-[42px] w-full rounded-full border border-white/[0.12] bg-transparent text-[13px] font-medium text-[#CBD5E1] hover:bg-white/[0.06] hover:text-white"
+                className="min-h-[42px] w-full rounded-full border border-[var(--border-subtle)] bg-transparent text-ui font-medium text-ink-secondary hover:bg-white/[0.06] hover:text-ink-primary"
               >
                 Import backup file &amp; merge
               </button>
@@ -4029,17 +4120,17 @@ export default function App() {
           role="dialog"
           aria-modal="true"
           aria-label="How many items?"
-          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 px-5 backdrop-blur-xs animate-fade-in"
+          className="fixed inset-0 z-[80] flex items-center justify-center touch-none overscroll-none bg-black/70 px-5 backdrop-blur-xs animate-fade-in"
           onClick={() => setPendingQtyItem(null)}
         >
           <div
-            className="animate-sheet-up w-full max-w-[340px] rounded-[24px] border border-white/[0.12] bg-[#121620] p-5 shadow-2xl"
+            className="animate-sheet-up w-full max-w-[340px] rounded-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)] p-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-[17px] font-semibold text-white">How many?</h3>
-            <p className="mt-1 text-[13px] text-[#94A3B8]">
+            <h3 className="text-title font-semibold text-ink-primary">How many?</h3>
+            <p className="mt-1 text-ui text-ink-muted">
               {pendingQtyItem.note} ·{' '}
-              <span className="font-semibold text-white">
+              <span className="font-semibold text-ink-primary">
                 {formatMoney(pendingQtyItem.unitPrice, state.settings.currency, { compact: true })}
               </span>{' '}
               each
@@ -4061,10 +4152,10 @@ export default function App() {
                       date: item.date,
                     });
                   }}
-                  className="flex min-h-[52px] flex-col items-center justify-center rounded-2xl border border-white/[0.1] bg-white/[0.05] text-white transition-colors hover:bg-white/[0.12] active:scale-95"
+                  className="flex min-h-[52px] flex-col items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-white/[0.05] text-ink-primary transition-colors hover:bg-white/[0.12] active:scale-95"
                 >
-                  <span className="text-[16px] font-bold">{qty}</span>
-                  <span className="text-[10.5px] text-[#94A3B8] tabular-nums">
+                  <span className="text-body font-bold">{qty}</span>
+                  <span className="text-badge text-ink-muted tabular-nums">
                     {formatMoney(qty * pendingQtyItem.unitPrice, state.settings.currency, {
                       compact: true,
                     })}
@@ -4073,6 +4164,7 @@ export default function App() {
               ))}
             </div>
             <form
+              autoComplete="off"
               className="mt-3 flex gap-2"
               onSubmit={(e) => {
                 e.preventDefault();
@@ -4092,18 +4184,20 @@ export default function App() {
             >
               <input
                 type="number"
+                name="kharcha-qty"
+                autoComplete="off"
                 min={1}
                 max={500}
                 inputMode="numeric"
                 value={customQtyInput}
                 onChange={(e) => setCustomQtyInput(e.target.value)}
                 placeholder="Other count (e.g. 6)"
-                className="min-h-[42px] flex-1 rounded-xl border border-white/[0.1] bg-[#0B0E15] px-3 text-[13.5px] text-white placeholder:text-[#64748B] focus:border-white/30 focus:outline-none"
+                className="min-h-[42px] flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 text-ui text-ink-primary placeholder:text-ink-muted focus:border-white/30 focus:outline-none"
               />
               <button
                 type="submit"
                 style={{ backgroundColor: 'var(--accent)' }}
-                className="min-h-[42px] rounded-xl px-4 text-[13.5px] font-semibold text-white hover:opacity-90"
+                className="min-h-[42px] rounded-xl px-4 text-ui font-semibold text-white hover:opacity-90"
               >
                 Add
               </button>
@@ -4111,7 +4205,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setPendingQtyItem(null)}
-              className="mt-2.5 min-h-[38px] w-full rounded-xl text-[13px] text-[#94A3B8] hover:text-white"
+              className="mt-2.5 min-h-[38px] w-full rounded-xl text-ui text-ink-muted hover:text-ink-primary"
             >
               Cancel
             </button>
@@ -4298,9 +4392,9 @@ export default function App() {
           role="status"
           aria-live="polite"
           aria-label={busyAction === 'restoring' ? 'Restoring your entries' : 'Clearing data'}
-          className="fixed inset-0 z-[95] flex items-center justify-center bg-[#080A0E]/88 px-6 backdrop-blur-md animate-fade-in"
+          className="fixed inset-0 z-[95] flex items-center justify-center touch-none overscroll-none bg-[#080A0E]/88 px-6 backdrop-blur-md animate-fade-in"
         >
-          <div className="w-full max-w-[340px] rounded-[26px] border border-white/[0.1] bg-[#11151E]/95 p-5 shadow-2xl">
+          <div className="w-full max-w-[340px] rounded-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)]/95 p-5 shadow-2xl">
             <div className="flex items-center gap-3">
               <img
                 src="/pwa-192x192.png"
@@ -4308,10 +4402,10 @@ export default function App() {
                 className="h-9 w-9 shrink-0 rounded-xl border border-white/[0.15]"
               />
               <div className="min-w-0 flex-1">
-                <p className="text-[15px] font-semibold text-white">
+                <p className="text-body font-semibold text-ink-primary">
                   {busyAction === 'restoring' ? 'Restoring your entries…' : 'Clearing data…'}
                 </p>
-                <p className="text-[12px] text-[#94A3B8]">Just a moment</p>
+                <p className="text-meta text-ink-muted">Just a moment</p>
               </div>
             </div>
 

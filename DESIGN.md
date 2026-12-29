@@ -1,30 +1,45 @@
-# DESIGN.md — Kharcha: Daily Expense Tracker (v9)
+# DESIGN.md — Kharcha Standardized UI Blueprint (`v11.7.4`)
 
-## Visual Direction
-- **Canvas:** Obsidian dark (`#000000`) keeping visual focus on the lower thumb zone.
-- **Bottom Edge Wash (everywhere):** Smooth full-width midnight-blue bottom edge gradient rising cleanly into pure black (`animate-edge-wash`, `9s ease-in-out infinite`) on the opening screen, home screen, and `ErrorBoundary` recovery card — zero circular spotlight patch anywhere.
-- **Elevated Surfaces:** Charcoal sheets (`#16171B`), secondary tiles (`#212328` / `#17181C`), subtle hairline dividers (`rgba(255,255,255,0.08)`).
-- **Primary Accent:** Sapphire Blue (`#2563EB` / `#60A5FA` / `#93C5FD`) strictly for active selections, primary buttons, recent-item dot, pulsing voice ring, and Undo/action affordances.
-- **Category Semantic Colours (subtle front icons + History bars only):**
-  - Household: `#60A5FA` (Blue)
-  - Shopping: `#A78BFA` (Violet)
-  - Utility: `#22D3EE` (Cyan)
-  - Extra: `#34D399` (Emerald)
+Every screen in Kharcha follows **one exact blueprint** grounded in **Material Design 3** and **iOS HIG** so screens never drift or fluctuate. Read `LESSONS.md` before changing any layout.
 
-## Single Opening Screen & App Icon
-- **Seamless pre-mount backdrop (`index.html` `#root`):** Matches the exact midnight-blue bottom edge gradient with zero duplicate logo or second flash screen.
-- **One clean opening view (`OpeningSplash.tsx`, fresh open only):** Shows skeleton shapes in the top bar (no duplicate logo/name), **one** centered Kharcha icon + `Kharcha` name + slim progress bar, `2×2` category skeletons, and bottom bar skeleton. Holds smoothly ~1.5s, fades (`500ms ease-in-out`) straight into Home, allows 1-tap skip / `Esc`, and guarantees exit within 3.2s.
-- **Approved Option B Icon:** Unbroken matte 3D white curved receipt scroll + glossy yellow lightning bolt on Royal Blue gradient, paired with circle-safe `public/pwa-maskable-512x512.png`.
+## 1. Visual Tokens (`@theme` in `src/index.css`)
+- **Font:** `Plus Jakarta Sans` (`tabular-nums` for amounts, dates, counts).
+- **Dynamic Type Scale (never hardcode `text-[13px]` or `text-[var(--type-*)]`):**
+  - `text-hero` · `text-title` · `text-body` · `text-ui` · `text-meta` · `text-badge`
+- **3-Level Ink Hierarchy (never use `text-[var(--ink-*)]`):**
+  - `text-ink-primary` (`#f1f5f9`) — main data, amounts, titles, primary controls
+  - `text-ink-secondary` (`#a8b5c7`) — categories, secondary rows, inactive choices
+  - `text-ink-muted` (`#7c8ba1`) — quiet dates, hints, section labels
+- **Surfaces & Radii:** `--surface-sheet`, `--surface-card`, `--surface-inset`, `--border-subtle`, `--radius-sheet`, `--radius-card`.
+- **Accent:** User-selectable (`Amber`, `Blue`, `Green`) via `--accent`, `--accent-soft`, `--accent-text`, `--accent-bright`. **Only the single primary action or active selection uses bright accent.**
 
-## Typography & Layout
-- **Font Family:** `Plus Jakarta Sans` (400, 500, 600, 700), `tabular-nums` for amounts/bars/ticks.
-- **Headline Lock:** Fixed 2-line center headline (`Track your` on line 1, `whitespace-nowrap` cycling word on line 2).
-- **Uniform tile symmetry (`ExpenseSheet`):** Equal `h-[96px] w-[92px]` tiles with locked top icon and centered 2-line label slot.
-- **Auto-expanding phrase box:** Compact 1-line pill for short input that expands smoothly up to 4 lines (`rounded-[26px]`) for long typed or spoken sentences.
+## 2. Standard Sheet Blueprint (`SheetShell.tsx`)
+Every modal/sheet uses `SheetShell` with this exact structure:
+```text
+┌──────────────────────────────┐
+│  ──── (drag handle)          │  <- touch-none
+│  [Icon] Title · meta     [×] │  <- NO orange +Add buttons in header
+├──────────────────────────────┤
+│  Scrollable body             │  <- background locked via useBodyScrollLock
+│  (overscroll-contain)        │  <- grouped inset cards, zero raw <select>
+├──────────────────────────────┤
+│  [ Primary full-width CTA ]  │  <- pinned footer slot (safe-area aware)
+│  [ Optional quiet secondary] │  <- neutral / caution / danger below
+└──────────────────────────────┘
+```
+- **Close:** Header **`×`** or swipe-down when `scrollTop <= 2` or `Esc`/Back. Never put a duplicate `Close` button next to a primary action button.
+- **Background scroll:** Always locked via `useBodyScrollLock`.
 
-## Motion & Accessibility (Rule #7 & Rule #21)
-- Every transition and keyframe uses **`ease-in-out`** and duration **`>= 500ms` (0.5s)**, respecting `prefers-reduced-motion: reduce`.
-- Gboard-style voice feedback (`animate-mic-ring`, `animate-mic-glow`) + `EN` badge while listening.
-- Unified `StatusSlot` animates smoothly (`animate-popup-up`, `500ms`) above keyboard/bar or open sheet.
-- Touch targets `>= 44px` everywhere; full keyboard navigation + `Esc` dismissal.
-- **Fail-open recovery:** Opening screen auto-exits within 3.2s and supports tap-to-open; `ErrorBoundary` provides plain **"Something went wrong"** recovery with **Go back** and **Reload app**.
+## 3. Standard Control Patterns
+- **Pickers (Language, Currency, CSV columns):** Always `OptionPickerSheet` (dark sheet, full-width rows, checkmark, Search when > 6 options). **Zero raw `<select>` tags anywhere.**
+- **Optional Features with Values (e.g. Monthly budget):** Always include an explicit **On / Off `role="switch"` toggle**. Off hides the feature everywhere and remembers the previous value if turned back on.
+- **Choice Controls (Suggestion | Bug | Other):** Calm segmented bar (`bg-[var(--surface-inset)]` track, subtle active fill) so the bottom submit button stays the **only** bright accent button.
+- **Inputs & Forms:** Always `autoComplete="off"` (and `spellCheck={false}` on numeric/search/code inputs). On phones, use the native numeric keyboard (`inputMode="decimal"`) — **never** render a duplicate custom keypad alongside it.
+- **Empty States:** Short honest title (*"No reminders yet"*), 1-line subtitle, and **one centered action button**. No confusing example sentences.
+- **Settings Order (M3 + iOS HIG):** Account → Money → Preferences → Voice & smart input → Data & backup → Standalone Install → Help & about → Session (`Sign out`, neutral) → Danger zone (Amber caution *Clear this device*, Red permanent *Delete cloud copy* + 3.5s double-tap confirm).
+- **Update Checks:** Always show calm full-screen checking overlay (`Checking for updates…` → `You're up to date` with no reload, `You're offline`, or `Updating…` only when a newer build exists).
+
+## 4. Motion & Accessibility
+- Standardized tokens: `--motion-fast` (140ms), `--motion-base` (220ms), `--motion-sheet` (300ms), `--ease-standard`.
+- Respects `prefers-reduced-motion: reduce`, pauses ambient animations when tab is hidden (`data-app-hidden='true'`), and adapts to low-power devices (`data-motion='lite'`).
+- Touch targets `>= 44px`, full keyboard navigation, `Esc` dismissal, `ErrorBoundary` recovery.

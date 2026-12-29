@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { Check, Copy, Download, FileSpreadsheet, Upload } from 'lucide-react';
+import { Check, ChevronRight, Copy, Download, FileSpreadsheet, Upload } from 'lucide-react';
 import { formatMoney } from '../lib/currencies';
 import {
   applyCsvMapping,
@@ -11,6 +11,7 @@ import {
   ParsedCsvTable,
 } from '../lib/csvImport';
 import { Transaction } from '../lib/store';
+import { OptionPickerSheet } from './OptionPickerSheet';
 import { SheetShell } from './SheetShell';
 
 interface ImportFromAppModalProps {
@@ -29,6 +30,11 @@ export function ImportFromAppModal({
   const [mapping, setMapping] = useState<CsvColumnMapping | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [activeColPicker, setActiveColPicker] = useState<{
+    key: 'dateIdx' | 'amountIdx' | 'noteIdx' | 'categoryIdx' | 'modeIdx';
+    label: string;
+    allowNone: boolean;
+  } | null>(null);
 
   const preview = useMemo(() => {
     if (!table || !mapping) return null;
@@ -235,30 +241,43 @@ export function ImportFromAppModal({
                 { label: 'Item / Note', key: 'noteIdx' as const, allowNone: true },
                 { label: 'Category', key: 'categoryIdx' as const, allowNone: true },
                 { label: 'Payment mode', key: 'modeIdx' as const, allowNone: true },
-              ].map(({ label, key, allowNone }) => (
-                <label
-                  key={key}
-                  className="flex items-center justify-between gap-3 text-ui"
-                >
-                  <span className="text-ink-secondary">{label}</span>
-                  <select
-                    value={mapping[key]}
-                    onChange={(e) =>
-                      setMapping((prev) =>
-                        prev ? { ...prev, [key]: Number(e.target.value) } : prev
-                      )
-                    }
-                    className="min-h-[38px] max-w-[200px] flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 text-meta text-ink-primary focus:border-[var(--accent-bright)] focus:outline-none"
+              ].map(({ label, key, allowNone }) => {
+                const currentIdx = mapping[key];
+                const currentLabel =
+                  currentIdx === -1 ? 'Skip / auto' : columnOptions[currentIdx] ?? 'Choose';
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setActiveColPicker({ key, label, allowNone })}
+                    className="flex min-h-[42px] w-full items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 text-ui transition-colors hover:bg-white/[0.04]"
                   >
-                    {allowNone && <option value={-1}>Skip / auto</option>}
-                    {columnOptions.map((col, idx) => (
-                      <option key={`${col}-${idx}`} value={idx}>
-                        {col}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ))}
+                    <span className="text-ink-secondary">{label}</span>
+                    <span className="inline-flex min-w-0 items-center gap-1 text-meta font-medium text-ink-primary">
+                      <span className="max-w-[160px] truncate">{currentLabel}</span>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
+                    </span>
+                  </button>
+                );
+              })}
+
+              {activeColPicker && (
+                <OptionPickerSheet
+                  title={`Choose ${activeColPicker.label} column`}
+                  zIndexClass="z-[85]"
+                  selectedValue={String(mapping[activeColPicker.key])}
+                  options={[
+                    ...(activeColPicker.allowNone ? [{ value: '-1', label: 'Skip / auto' }] : []),
+                    ...columnOptions.map((col, idx) => ({ value: String(idx), label: col })),
+                  ]}
+                  onSelect={(val) =>
+                    setMapping((prev) =>
+                      prev ? { ...prev, [activeColPicker.key]: Number(val) } : prev
+                    )
+                  }
+                  onClose={() => setActiveColPicker(null)}
+                />
+              )}
 
               {table.hasAmbiguousDates && (
                 <div className="flex items-center justify-between gap-3 pt-1 text-meta">
