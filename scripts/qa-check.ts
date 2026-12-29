@@ -4,6 +4,8 @@ import { sanitizeDiagnosticText } from '../src/lib/diagnostics';
 import { resolveSeasonalTheme } from '../src/lib/seasonalTheme';
 import { getSmartEmoji } from '../src/data/categories';
 import {
+  classifySearchMatch,
+  findAliasMatch,
   formatReadableDate,
   formatReadableDateTime,
   formatReadableTime,
@@ -24,6 +26,7 @@ import {
 import {
   buildSmartSearchSuggestions,
   createDefaultSettings,
+  createTransaction,
   mergeSafeSettings,
   mergeTransactions,
   parseBackupJSON,
@@ -340,9 +343,9 @@ check('Search mic removed, month swipe skips empty months, and sheets guard scro
   assert(heroCode.indexOf('backToThisMonth') < heroCode.indexOf('summary-accordion'), 'Back to this month must stay visible outside collapsed accordion');
   assert(cssCode.includes('entryHighlightGlow 15s'), 'Highlight glow CSS must match 15s HIGHLIGHT_DURATION_MS');
   const sheetShellCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/SheetShell.tsx'), 'utf8');
-  assert(privacyCode.includes('scrollTop'), 'PrivacyFaqModal must check scrollTop before swipe-down close');
+  assert(privacyCode.includes('<SheetShell') && sheetShellCode.includes('scrollTop'), 'PrivacyFaqModal must use SheetShell with scrollTop dismiss guard');
   assert(remindersCode.includes('<SheetShell') && sheetShellCode.includes('scrollTop'), 'RemindersSheet must use SheetShell with scrollTop dismiss guard');
-  assert(importCode.includes('scrollTop'), 'ImportFromAppModal must check scrollTop before swipe-down close');
+  assert(importCode.includes('<SheetShell') && sheetShellCode.includes('scrollTop'), 'ImportFromAppModal must use SheetShell with scrollTop dismiss guard');
 });
 
 // 12. v11.4.3 Updated pill, Bills & Utilities label, all categories visible, and disabled month arrow tooltip
@@ -497,6 +500,227 @@ check('v11.6.0 exact time, day/month/time search, modular shell, Version History
   assert(drawerCode.includes('Add again today') && drawerCode.includes('frequentItems'), 'ManualEntryDrawer must include Add again today and frequentItems');
   assert(settingsCode.includes('onOpenVersionHistory') && settingsCode.includes('Add future or recurring'), 'SettingsModal must link Version History and use recurring copy');
   assert(appCode.includes('lazy(') && appCode.includes('returnToSettingsRef') && appCode.includes('targetDateISO') && appCode.includes('pendingReminderHighlightId'), 'App.tsx must include lazy modals, Settings return ref, targetDateISO, and reminder breadcrumb');
+});
+
+// 16. v11.6.1 Dynamic viewport height, ResizeObserver dock clearance, and subtle desktop-only insights panel
+check('v11.6.1 dynamic dock clearance, desktop split scroll, and desktop-only insights guards pass', () => {
+  const dockCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/VoiceDock.tsx'), 'utf8');
+  const appCode = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+  const panelCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/DesktopInsightsPanel.tsx'), 'utf8');
+  assert(dockCode.includes('ResizeObserver') && dockCode.includes('onHeightChange'), 'VoiceDock must dynamically measure height via ResizeObserver');
+  assert(appCode.includes('--dock-clearance') && appCode.includes('lg:h-[100dvh] lg:overflow-hidden'), 'App.tsx must use dynamic --dock-clearance and desktop split-scroll shell');
+  assert(panelCode.includes('hidden flex-col gap-3 lg:flex') && panelCode.includes('Month pace') && panelCode.includes('Upcoming'), 'DesktopInsightsPanel must be desktop-only with Month pace and Upcoming');
+  assert(!panelCode.includes('Est. next month') && !panelCode.includes('Budget left'), 'DesktopInsightsPanel must not repeat HeroDashboard metrics');
+});
+
+// 17. v11.7.0 Unified design tokens, all modals on SheetShell, decimal keypad, priority Settings & budget % bar
+check('v11.7.0 unified design tokens, SheetShell modals, decimal keypad, and layout polish guards pass', () => {
+  const cssCode = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
+  const drawerCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/ManualEntryDrawer.tsx'), 'utf8');
+  const dueCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/DueReminderCard.tsx'), 'utf8');
+  const settingsCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/SettingsModal.tsx'), 'utf8');
+  const heroCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/HeroDashboard.tsx'), 'utf8');
+  const feedbackCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/FeedbackModal.tsx'), 'utf8');
+  const privacyCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/PrivacyFaqModal.tsx'), 'utf8');
+  const micHelpCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/MicHelpModal.tsx'), 'utf8');
+  const importCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/ImportFromAppModal.tsx'), 'utf8');
+  const appCode = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+
+  for (const token of [
+    '--text-hero',
+    '--text-title',
+    '--text-body',
+    '--text-ui',
+    '--text-meta',
+    '--text-badge',
+    '--color-ink-primary',
+    '--color-ink-secondary',
+    '--color-ink-muted',
+  ]) {
+    assert(cssCode.includes(token), `Missing @theme token ${token} in src/index.css`);
+  }
+
+  assert(!drawerCode.includes('Math.round(initial'), 'ManualEntryDrawer must not round initial decimal amounts');
+  assert(!dueCode.includes('Math.round(reminder.amount)'), 'DueReminderCard must preserve decimal reminder amounts');
+  assert(drawerCode.includes("'.'") && drawerCode.includes('grid-cols-3') && drawerCode.includes("t(language, 'editEntry')"), 'ManualEntryDrawer must support decimal keypad, 3x3 categories, and plain edit header');
+  assert(!drawerCode.includes('Edit ${note.trim()}'), 'ManualEntryDrawer header must not duplicate the item name');
+  assert(drawerCode.includes('Add again today') && drawerCode.includes("t(language, 'deleteBtn')"), 'ManualEntryDrawer footer must include Add again today and Delete');
+
+  assert(settingsCode.includes('<SheetShell') && settingsCode.includes('RefreshCw') && settingsCode.includes('Everyday'), 'SettingsModal must use SheetShell, RefreshCw update action, and Everyday group');
+  assert(heroCode.includes('% used') && heroCode.includes('% left') && heroCode.includes('% over'), 'HeroDashboard budget bar must show % used and % left/% over');
+
+  assert(feedbackCode.includes('<SheetShell'), 'FeedbackModal must use SheetShell');
+  assert(privacyCode.includes('<SheetShell'), 'PrivacyFaqModal must use SheetShell');
+  assert(micHelpCode.includes('<SheetShell'), 'MicHelpModal must use SheetShell');
+  assert(importCode.includes('<SheetShell'), 'ImportFromAppModal must use SheetShell');
+
+  assert(appCode.includes('minmax(0,420px)') && appCode.includes('text-ink-secondary'), 'App.tsx must use 420px desktop column and distinct category ink');
+});
+
+// 18. v11.7.1 Anti-regression guardrails: ban broken Tailwind v4 var(--type/ink) utilities, day-grouping, ToastBanner, Reminders, Household keywords
+check('v11.7.1 @theme CSS safety, no repeated dates, ToastBanner, Reminders & Household guards pass', () => {
+  const srcRoot = path.resolve(process.cwd(), 'src');
+  const walk = (dir: string, out: string[] = []): string[] => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full, out);
+      else if (/\.(ts|tsx)$/.test(entry.name)) out.push(full);
+    }
+    return out;
+  };
+  for (const file of walk(srcRoot)) {
+    const content = fs.readFileSync(file, 'utf8');
+    assert(
+      !content.includes('text-[var(--type-') && !content.includes('text-[var(--ink-'),
+      `Broken Tailwind v4 ambiguous token found in ${path.relative(process.cwd(), file)} — use @theme text-* classes`
+    );
+  }
+
+  const appCode = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+  const toastCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/ToastBanner.tsx'), 'utf8');
+  const remCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/RemindersSheet.tsx'), 'utf8');
+  const catCode = fs.readFileSync(path.resolve(process.cwd(), 'src/data/categories.ts'), 'utf8');
+
+  assert(appCode.includes('list[idx - 1].date !== tx.date'), 'App.tsx must group expenses by exact day');
+  assert(!appCode.includes('formatReadableDateTime('), 'App.tsx list must not repeat date inside every row');
+  assert(toastCode.includes('line-clamp-2') && appCode.includes('<ToastBanner'), 'ToastBanner must wrap up to 2 lines and be reused in App.tsx');
+  assert(remCode.includes('Recurring & upcoming') && remCode.includes('divide-y divide-[var(--border-subtle)]'), 'RemindersSheet must use non-truncating subtitle and compact grouped inset rows');
+  assert(catCode.includes("label: 'Household'"), 'Groceries category display label must read Household');
+
+  for (const [phrase, expectedCat] of [
+    ['Maid salary 3000', 'Groceries'],
+    ['Laundry 180', 'Groceries'],
+    ['Pocha 120', 'Groceries'],
+    ['Diapers 650', 'Groceries'],
+    ['Aata 420', 'Groceries'],
+    ['Dahi 45', 'Groceries'],
+    ['DTH 350', 'Bills'],
+    ['DTH bill 350', 'Bills'],
+    ['Postpaid bill 599', 'Bills'],
+  ] as const) {
+    const parsed = parseVoiceInput(phrase, 'INR', []);
+    assert(
+      parsed.kind === 'transaction' && parsed.data.category === expectedCat,
+      `Expected "${phrase}" -> ${expectedCat}, got ${JSON.stringify(parsed)}`
+    );
+  }
+
+  // Verify compiled CSS bundle (when dist/assets exists) emits real font-size & color rules
+  const distAssetsDir = path.resolve(process.cwd(), 'dist/assets');
+  if (fs.existsSync(distAssetsDir)) {
+    const cssFiles = fs.readdirSync(distAssetsDir).filter((f) => f.endsWith('.css'));
+    if (cssFiles.length > 0) {
+      const bundle = cssFiles.map((f) => fs.readFileSync(path.join(distAssetsDir, f), 'utf8')).join('\n');
+      assert(/\.text-meta\s*\{[^}]*font-size\s*:/.test(bundle), 'Compiled .text-meta must set font-size');
+      assert(/\.text-ink-muted\s*\{[^}]*color\s*:/.test(bundle), 'Compiled .text-ink-muted must set color');
+      assert(!/\.text-meta\s*\{[^}]*color\s*:/.test(bundle), 'Compiled .text-meta must NOT set color');
+    }
+  }
+});
+
+// 19. v11.7.2 Persistent offline queue, adaptive motion, preview-safe mic help, and Home declutter
+check('v11.7.2 offline queue, adaptive motion, mic help adaptation, and Home declutter guards pass', () => {
+  const cssCode = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
+  const hapticsCode = fs.readFileSync(path.resolve(process.cwd(), 'src/lib/haptics.ts'), 'utf8');
+  const queueCode = fs.readFileSync(path.resolve(process.cwd(), 'src/lib/offlineQueue.ts'), 'utf8');
+  const micCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/MicHelpModal.tsx'), 'utf8');
+  const drawerCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/ManualEntryDrawer.tsx'), 'utf8');
+  const heroCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/HeroDashboard.tsx'), 'utf8');
+  const barCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/CategoryBar.tsx'), 'utf8');
+  const dockCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/VoiceDock.tsx'), 'utf8');
+  const appCode = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+
+  assert(cssCode.includes('--motion-fast') && cssCode.includes('--motion-sheet') && cssCode.includes('--ease-standard'), 'Shared motion tokens must exist in src/index.css');
+  assert(cssCode.includes('tx-row-cv') && cssCode.includes("data-app-hidden='true'") && cssCode.includes("data-motion='lite'"), 'CSS must include content-visibility, hidden pause, and lite-device mode');
+  const reducedBlock = cssCode.slice(cssCode.indexOf('@media (prefers-reduced-motion: reduce)'));
+  assert(reducedBlock.includes('.animate-toast-in'), 'prefers-reduced-motion must include .animate-toast-in');
+
+  assert(hapticsCode.includes('initAdaptiveMotion') && hapticsCode.includes('prefersReducedMotion'), 'haptics.ts must expose initAdaptiveMotion and respect reduced motion');
+  assert(queueCode.includes('kharcha_sync_queue_v1') && queueCode.includes('parsed.uid !== uid'), 'offlineQueue.ts must scope persisted queue per signed-in uid');
+
+  assert(micCode.includes('window.self !== window.top') && micCode.includes('Copy link') && !/ai studio|gemini/i.test(micCode), 'MicHelpModal must detect embedded previews without platform/AI branding');
+  assert(drawerCode.includes('Added {label}') && drawerCode.includes('formatReadableDateTime('), 'ManualEntryDrawer edit mode must show Added timestamp metadata');
+  assert(!appCode.includes('formatReadableTime(') && !appCode.includes('offlineNotice') && !appCode.includes('will sync to Google when online'), 'Home screen must stay decluttered with calm saved feedback');
+  assert(appCode.includes('persistPendingQueue') && appCode.includes('loadOfflineQueue') && appCode.includes('clearOfflineQueue'), 'App.tsx must persist, hydrate, and clear offline queue');
+  assert(appCode.includes('hideIdleLabel='), 'App.tsx must hide idle VoiceDock label for experienced users');
+  assert(heroCode.indexOf('less than last month') > heroCode.indexOf('summary-accordion'), 'HeroDashboard must tuck last-month comparison inside Details');
+  assert(!heroCode.includes('median of last 3 months'), 'HeroDashboard estimate line must stay compact');
+  assert(!barCode.includes('Tap a category to filter'), 'CategoryBar must omit redundant helper label');
+  assert(dockCode.includes('hideIdleLabel'), 'VoiceDock must support hideIdleLabel');
+});
+
+// 20. v11.7.3 Strict split Search (direct vs related), short-query guard, neutral shortcut chips, backdated midday, askWhenUnsure
+check('v11.7.3 split search, short-query guard, Household alias, backdated time & ask-to-learn pass', () => {
+  // Tea vs Chai vs Dining/Peanut
+  assert(
+    classifySearchMatch({ note: 'Tea', category: 'Food', amount: 12 }, 'Tea') === 'direct',
+    'Tea must be a direct match for "Tea"'
+  );
+  assert(
+    classifySearchMatch({ note: 'Chai', category: 'Food', amount: 20 }, 'Tea') === 'direct',
+    'Chai must be a direct synonym match for "Tea"'
+  );
+  assert(
+    classifySearchMatch({ note: 'Dining', category: 'Food', amount: 500 }, 'Tea') === 'related',
+    'Dining must be separated as related for "Tea"'
+  );
+  assert(
+    classifySearchMatch({ note: 'Peanut', category: 'Food', amount: 50 }, 'Tea') === 'related',
+    'Peanut must be separated as related for "Tea"'
+  );
+  assert(
+    classifySearchMatch({ note: 'Uber', category: 'Transport', amount: 180 }, 'Tea') === 'none',
+    'Uber must not match "Tea"'
+  );
+
+  // Explicit category display labels are direct matches
+  assert(
+    classifySearchMatch({ note: 'Maid', category: 'Groceries', amount: 3000 }, 'Household') === 'direct',
+    'Household category search must directly match Groceries entries'
+  );
+  assert(
+    classifySearchMatch({ note: 'Netflix', category: 'Subscriptions', amount: 649 }, 'Plans') === 'direct',
+    'Plans category search must directly match Subscriptions entries'
+  );
+
+  // Short-query guard (1-2 letters match ONLY direct word-starts)
+  assert(
+    classifySearchMatch({ note: 'Tea', category: 'Food', amount: 12 }, 't') === 'direct',
+    'Single letter "t" must match "Tea"'
+  );
+  assert(
+    classifySearchMatch({ note: 'Dining', category: 'Food', amount: 500 }, 't') === 'none',
+    'Single letter "t" must NOT match "Dining"'
+  );
+  assert(
+    classifySearchMatch({ note: 'Tea', category: 'Food', amount: 12 }, 'c') === 'none',
+    'Single letter "c" must NOT alias-match "Tea" via "chai"'
+  );
+
+  // Household alias sync
+  assert(
+    findAliasMatch('grocery')?.canonical === 'Household',
+    'grocery alias should canonicalize to Household'
+  );
+
+  // Backdated entry gets neutral local midday timestamp instead of current clock time
+  const backdated = createTransaction({
+    amount: 100,
+    type: 'expense',
+    category: 'Food',
+    note: 'Lunch',
+    date: '2025-11-15',
+  });
+  assert(new Date(backdated.createdAt).getHours() === 12, 'Backdated entry must use neutral midday hour');
+
+  const appCode = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+  const settingsCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/SettingsModal.tsx'), 'utf8');
+  const drawerCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/ManualEntryDrawer.tsx'), 'utf8');
+  assert(appCode.includes('relatedSearchTransactions') && appCode.includes('More in '), 'App.tsx must render separated More in <Category> section');
+  assert(appCode.includes('tempCategoryTab && !searchQuery.trim()'), 'App.tsx must hide tempCategoryTab while searching');
+  assert(!appCode.includes("boxShadow: 'inset 0 0 0 1px var(--accent-soft)'"), 'Inactive personalized shortcut chips must stay neutral gray');
+  assert(settingsCode.includes('Ask when unsure') && settingsCode.includes('askWhenUnsure'), 'SettingsModal must include Ask when unsure toggle');
+  assert(drawerCode.includes('isUnsureCategory') && drawerCode.includes("I&apos;ll remember it"), 'ManualEntryDrawer must include Ask-to-learn category prompt');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed\n`);

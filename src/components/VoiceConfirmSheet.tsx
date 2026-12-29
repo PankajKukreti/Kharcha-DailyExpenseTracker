@@ -149,7 +149,7 @@ export function VoiceConfirmSheet({
       onClick={onCancel}
     >
       <div
-        className="animate-sheet-up relative w-full max-w-[460px] overflow-hidden rounded-t-[28px] border border-white/[0.1] bg-[#131720] pb-[max(20px,env(safe-area-inset-bottom))] shadow-[0_-18px_60px_rgba(0,0,0,0.65)]"
+        className="animate-sheet-up relative w-full max-w-[460px] overflow-hidden rounded-t-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)] pb-[max(20px,env(safe-area-inset-bottom))] shadow-[0_-18px_60px_rgba(0,0,0,0.65)] sm:rounded-[var(--radius-sheet)]"
         onClick={(e) => e.stopPropagation()}
         onTouchStart={(e) => {
           if (e.touches.length !== 1) return;
@@ -186,9 +186,9 @@ export function VoiceConfirmSheet({
                     e.preventDefault();
                     handleSave();
                   }}
-                  className="inline-flex items-center rounded-xl border border-[var(--accent-bright)] bg-[#0B0E15] px-2.5 py-1"
+                  className="inline-flex items-center rounded-xl border border-[var(--accent-bright)] bg-[var(--surface-inset)] px-2.5 py-1"
                 >
-                  <span className="mr-1 text-[20px] font-semibold text-[#94A3B8]">
+                  <span className="mr-1 text-title font-semibold text-ink-muted">
                     {spec.symbol}
                   </span>
                   <input
@@ -210,7 +210,7 @@ export function VoiceConfirmSheet({
                       commitInlineAmount(amountInput);
                       setEditingField(null);
                     }}
-                    className="w-[104px] bg-transparent text-[26px] font-bold leading-none text-white tabular-nums focus:outline-none"
+                    className="w-[104px] bg-transparent text-[clamp(1.4rem,5vw,1.7rem)] font-bold leading-none text-ink-primary tabular-nums focus:outline-none"
                   />
                 </form>
               ) : (
@@ -222,7 +222,7 @@ export function VoiceConfirmSheet({
                     setAmountInput(String(draft.amount));
                     setEditingField('amount');
                   }}
-                  className="rounded-lg border-b border-dashed border-white/25 pb-0.5 text-[34px] font-bold leading-none tracking-[-0.03em] text-white tabular-nums transition-colors duration-500 ease-in-out hover:border-white/60"
+                  className="rounded-lg border-b border-dashed border-white/25 pb-0.5 text-hero font-bold leading-none tracking-[-0.03em] text-ink-primary tabular-nums transition-colors duration-300 ease-in-out hover:border-white/60"
                 >
                   {formatMoney(Math.abs(draft.amount), currency, { compact: true })}
                 </button>
@@ -249,7 +249,7 @@ export function VoiceConfirmSheet({
                       commitInlineNote(noteInput);
                       setEditingField(null);
                     }}
-                    className="w-full rounded-xl border border-[var(--accent-bright)] bg-[#0B0E15] px-2.5 py-1.5 text-[16px] font-medium text-white focus:outline-none"
+                    className="w-full rounded-xl border border-[var(--accent-bright)] bg-[var(--surface-inset)] px-2.5 py-1.5 text-body font-medium text-ink-primary focus:outline-none"
                   />
                 </form>
               ) : (
@@ -261,7 +261,7 @@ export function VoiceConfirmSheet({
                     setNoteInput(draft.note);
                     setEditingField('note');
                   }}
-                  className="min-w-0 truncate rounded-lg border-b border-dashed border-white/20 pb-0.5 text-[17px] font-medium text-[#CBD5E1] transition-colors duration-500 ease-in-out hover:border-white/50 hover:text-white"
+                  className="min-w-0 truncate rounded-lg border-b border-dashed border-white/20 pb-0.5 text-title font-medium text-ink-secondary transition-colors duration-300 ease-in-out hover:border-white/50 hover:text-ink-primary"
                 >
                   {draft.note}
                 </button>
@@ -272,9 +272,9 @@ export function VoiceConfirmSheet({
               type="button"
               onClick={onCancel}
               aria-label="Cancel entry"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-[#94A3B8] hover:bg-white/[0.12] hover:text-white"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-ink-muted hover:bg-white/[0.12] hover:text-ink-primary"
             >
-              <X className="h-5 w-5" />
+              <X className="h-[18px] w-[18px]" />
             </button>
           </div>
 
@@ -288,20 +288,20 @@ export function VoiceConfirmSheet({
                   (quickCategories.indexOf(draft.category) + 1) % quickCategories.length;
                 setDraft((prev) => ({ ...prev, category: quickCategories[nextIdx] }));
               }}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-white/[0.08] px-3.5 text-[13px] font-medium text-[#F1F5F9] hover:bg-white/[0.14]"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-white/[0.08] px-3.5 text-meta font-medium text-ink-primary hover:bg-white/[0.14]"
             >
               <span aria-hidden="true">{getSmartEmoji(draft.note, draft.category)}</span>
               <span>{meta.label}</span>
             </button>
 
-            <span className="inline-flex min-h-[40px] items-center rounded-full bg-white/[0.06] px-3.5 text-[13px] font-medium text-[#CBD5E1]">
+            <span className="inline-flex min-h-[38px] items-center rounded-full bg-white/[0.06] px-3.5 text-meta font-medium text-ink-secondary">
               {formatReadableDate(draft.date)}
             </span>
 
             <button
               type="button"
               onClick={pauseAndCycleMode}
-              className="min-h-[40px] rounded-full bg-white/[0.06] px-3.5 text-[13px] font-medium text-[#94A3B8] hover:bg-white/[0.14] hover:text-white"
+              className="min-h-[38px] rounded-full bg-white/[0.06] px-3.5 text-meta font-medium text-ink-muted hover:bg-white/[0.14] hover:text-ink-primary"
             >
               {draft.paymentMode ?? 'Payment mode'}
             </button>
@@ -313,9 +313,9 @@ export function VoiceConfirmSheet({
               type="button"
               onClick={handleSave}
               style={{ backgroundColor: 'var(--accent)' }}
-              className="flex min-h-[50px] items-center justify-center gap-2 rounded-2xl px-4 text-[15px] font-semibold text-white transition-opacity duration-500 ease-in-out hover:opacity-90"
+              className="flex min-h-[48px] items-center justify-center gap-2 rounded-[14px] px-4 text-body font-semibold text-white transition-opacity hover:opacity-90"
             >
-              <Check className="h-4.5 w-4.5 stroke-[2.5]" />
+              <Check className="h-4 w-4 stroke-[2.5]" />
               <span>{queueTotal > 1 && queueIndex + 1 < queueTotal ? 'Save & next' : 'Save'}</span>
             </button>
 
@@ -332,7 +332,7 @@ export function VoiceConfirmSheet({
                 onEditFull(latest);
               }}
               aria-label="Edit details manually"
-              className="flex h-[50px] items-center justify-center gap-1.5 rounded-2xl bg-white/[0.08] px-4 text-[14px] font-medium text-[#E2E8F0] hover:bg-white/[0.14]"
+              className="flex h-[48px] items-center justify-center gap-1.5 rounded-[14px] bg-white/[0.08] px-4 text-ui font-medium text-ink-secondary hover:bg-white/[0.14] hover:text-ink-primary"
             >
               <Pencil className="h-4 w-4" />
               <span>Edit</span>
@@ -341,7 +341,7 @@ export function VoiceConfirmSheet({
             <button
               type="button"
               onClick={onCancel}
-              className="flex h-[50px] items-center justify-center rounded-2xl bg-white/[0.06] px-4 text-[14px] font-medium text-[#94A3B8] hover:bg-white/[0.12] hover:text-white"
+              className="flex h-[48px] items-center justify-center rounded-[14px] bg-white/[0.06] px-4 text-ui font-medium text-ink-muted hover:bg-white/[0.12] hover:text-ink-primary"
             >
               {queueTotal > 1 ? 'Skip' : 'Cancel'}
             </button>
@@ -349,7 +349,7 @@ export function VoiceConfirmSheet({
 
           {/* 4. Secondary info quietly BELOW buttons (only when relevant) */}
           {(hasTypoWarning || (draft.aliasMatch && !keptSpokenAlias) || queueTotal > 1) && (
-            <div className="mt-3 space-y-2 border-t border-white/[0.06] pt-2.5 text-[12px] text-[#94A3B8]">
+            <div className="mt-3 space-y-2 border-t border-[var(--border-subtle)] pt-2.5 text-meta text-ink-muted">
               {hasTypoWarning && (
                 <p className="text-[#FDE68A]">
                   Usually {formatMoney(typicalAmount!, currency, { compact: true })} — please double-check.
@@ -369,7 +369,7 @@ export function VoiceConfirmSheet({
                       setNoteInput(nextNote);
                       setDraft((prev) => ({ ...prev, note: nextNote }));
                     }}
-                    className="shrink-0 font-medium text-[#CBD5E1] underline-offset-2 hover:text-white hover:underline"
+                    className="shrink-0 font-medium text-ink-secondary underline-offset-2 hover:text-ink-primary hover:underline"
                   >
                     Keep &ldquo;{draft.aliasMatch.spoken}&rdquo;
                   </button>

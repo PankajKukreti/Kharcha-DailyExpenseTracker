@@ -24,12 +24,12 @@ export function VersionHistoryModal({ onClose }: VersionHistoryModalProps) {
               className="rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 py-3"
             >
               <div className="mb-1.5 flex items-center justify-between gap-2">
-                <h3 className="text-[var(--text-body)] font-semibold text-white tabular-nums">
+                <h3 className="text-ui font-semibold text-ink-primary tabular-nums">
                   v{entry.version}
                 </h3>
                 {idx === 0 && (
                   <span
-                    className="rounded-[var(--radius-pill)] px-2 py-0.5 text-[10.5px] font-semibold"
+                    className="rounded-[var(--radius-pill)] px-2 py-0.5 text-badge font-semibold"
                     style={{
                       backgroundColor: 'var(--accent-soft)',
                       color: 'var(--accent-text)',
@@ -39,10 +39,10 @@ export function VersionHistoryModal({ onClose }: VersionHistoryModalProps) {
                   </span>
                 )}
               </div>
-              <ul className="space-y-1 text-[var(--text-meta)] leading-relaxed text-[#CBD5E1]">
+              <ul className="space-y-1 text-meta leading-relaxed text-ink-secondary">
                 {entry.items.map((item) => (
                   <li key={item} className="flex gap-2">
-                    <span className="mt-[6px] h-1 w-1 shrink-0 rounded-full bg-[#64748B]" aria-hidden="true" />
+                    <span className="mt-[6px] h-1 w-1 shrink-0 rounded-full bg-ink-muted" aria-hidden="true" />
                     <span>{item}</span>
                   </li>
                 ))}
@@ -51,18 +51,18 @@ export function VersionHistoryModal({ onClose }: VersionHistoryModalProps) {
           ))}
         </div>
 
-        <section className="rounded-[var(--radius-card)] border border-dashed border-white/[0.14] bg-[var(--surface-inset)] px-3.5 py-3">
-          <div className="mb-1.5 flex items-center gap-1.5 text-[var(--text-body)] font-semibold text-white">
+        <section className="rounded-[var(--radius-card)] border border-dashed border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 py-3">
+          <div className="mb-1.5 flex items-center gap-1.5 text-ui font-semibold text-ink-primary">
             <Sparkles className="h-3.5 w-3.5 text-[var(--accent-text)]" />
             <h3>Future List</h3>
           </div>
-          <p className="mb-2 text-[11px] text-[#64748B]">
+          <p className="mb-2 text-badge text-ink-muted">
             Planned for upcoming updates based on feedback.
           </p>
-          <ul className="space-y-1 text-[var(--text-meta)] leading-relaxed text-[#94A3B8]">
+          <ul className="space-y-1 text-meta leading-relaxed text-ink-secondary">
             {FUTURE_LIST.map((item) => (
               <li key={item} className="flex gap-2">
-                <span className="mt-[6px] h-1 w-1 shrink-0 rounded-full bg-[#475569]" aria-hidden="true" />
+                <span className="mt-[6px] h-1 w-1 shrink-0 rounded-full bg-ink-muted" aria-hidden="true" />
                 <span>{item}</span>
               </li>
             ))}

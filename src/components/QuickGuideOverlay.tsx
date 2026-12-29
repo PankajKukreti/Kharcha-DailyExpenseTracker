@@ -36,7 +36,7 @@ export function QuickGuideOverlay({
       onClick={onDone}
     >
       <div
-        className="animate-sheet-up w-full max-w-[368px] rounded-[28px] border border-white/[0.12] bg-[#121620] p-6 shadow-2xl"
+        className="animate-sheet-up w-full max-w-[368px] rounded-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)] p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
         onTouchStart={(e) => {
           swipeStartRef.current = {
@@ -67,14 +67,14 @@ export function QuickGuideOverlay({
         }}
       >
         <div className="flex items-center justify-between">
-          <span className="text-[12px] font-semibold text-[var(--accent-text)]">
+          <span className="text-meta font-semibold text-[var(--accent-text)]">
             Step {step + 1} of {TOTAL_STEPS}
           </span>
           <button
             type="button"
             onClick={onDone}
             aria-label="Skip guide"
-            className="inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-[12.5px] font-medium text-[#94A3B8] hover:bg-white/[0.08] hover:text-white"
+            className="inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-meta font-medium text-ink-muted hover:bg-white/[0.08] hover:text-ink-primary"
           >
             <span>Skip</span>
             <X className="h-3.5 w-3.5" />
@@ -92,10 +92,10 @@ export function QuickGuideOverlay({
             >
               <Globe className="h-6 w-6 stroke-[2.2]" />
             </div>
-            <h2 className="mt-4 text-[20px] font-semibold leading-snug text-white">
+            <h2 className="mt-4 text-title font-semibold leading-snug text-ink-primary">
               Welcome to Kharcha
             </h2>
-            <p className="mt-1.5 text-[13.5px] leading-relaxed text-[#94A3B8]">
+            <p className="mt-1.5 text-ui leading-relaxed text-ink-muted">
               Track daily expenses in 2 seconds by voice or tap. Pick your language to start.
             </p>
 
@@ -107,7 +107,7 @@ export function QuickGuideOverlay({
                 id="guide-language"
                 value={language}
                 onChange={(e) => onSelectLanguage(e.target.value as AppLanguage)}
-                className="min-h-[48px] w-full appearance-none rounded-2xl border border-white/[0.16] bg-[#0B0E15] pl-4 pr-10 text-[15px] font-semibold text-white focus:border-[var(--accent-bright)] focus:outline-none"
+                className="min-h-[46px] w-full appearance-none rounded-[14px] border border-[var(--border-subtle)] bg-[var(--surface-inset)] pl-4 pr-10 text-body font-semibold text-ink-primary focus:border-[var(--accent-bright)] focus:outline-none"
               >
                 {LANGUAGE_OPTIONS.map((opt) => (
                   <option key={opt.id} value={opt.id} className="bg-[#0F131C] text-white">
@@ -116,7 +116,7 @@ export function QuickGuideOverlay({
                 ))}
               </select>
               <ChevronDown
-                className="pointer-events-none absolute right-3.5 top-1/2 h-4.5 w-4.5 -translate-y-1/2 text-[#94A3B8]"
+                className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
                 aria-hidden="true"
               />
             </div>
@@ -134,14 +134,14 @@ export function QuickGuideOverlay({
             >
               <BellRing className="h-6 w-6 stroke-[2.2]" />
             </div>
-            <h2 className="mt-4 text-[20px] font-semibold leading-snug text-white">
+            <h2 className="mt-4 text-title font-semibold leading-snug text-ink-primary">
               Bills, reminders &amp; instant search
             </h2>
-            <p className="mt-2 text-[14px] leading-relaxed text-[#CBD5E1]">
-              Say <strong className="text-white">&ldquo;Milk 60&rdquo;</strong> or{' '}
-              <strong className="text-white">&ldquo;Insurance 12000 every year&rdquo;</strong> — set
+            <p className="mt-2 text-ui leading-relaxed text-ink-secondary">
+              Say <strong className="text-ink-primary">&ldquo;Milk 60&rdquo;</strong> or{' '}
+              <strong className="text-ink-primary">&ldquo;Insurance 12000 every year&rdquo;</strong> — set
               1 mo to 1 yr reminders and find any past bill in seconds (even{' '}
-              <strong className="text-white">&ldquo;cylinder 2025&rdquo;</strong>).
+              <strong className="text-ink-primary">&ldquo;cylinder 2025&rdquo;</strong>).
             </p>
           </div>
         )}
@@ -157,13 +157,13 @@ export function QuickGuideOverlay({
             >
               <ShieldCheck className="h-6 w-6 stroke-[2.2]" />
             </div>
-            <h2 className="mt-4 text-[20px] font-semibold leading-snug text-white">
+            <h2 className="mt-4 text-title font-semibold leading-snug text-ink-primary">
               Private on your phone
             </h2>
-            <p className="mt-2 text-[14px] leading-relaxed text-[#CBD5E1]">
+            <p className="mt-2 text-ui leading-relaxed text-ink-secondary">
               Saved on your phone until you sign in. Sign in with Google for automatic cloud
-              backup — export to <strong className="text-white">Excel (CSV)</strong> or{' '}
-              <strong className="text-white">JSON</strong> anytime. No ads, no bank logins.
+              backup — export to <strong className="text-ink-primary">Excel (CSV)</strong> or{' '}
+              <strong className="text-ink-primary">JSON</strong> anytime. No ads, no bank logins.
             </p>
           </div>
         )}
@@ -193,7 +193,7 @@ export function QuickGuideOverlay({
                 setStep((s) => s + 1);
               }
             }}
-            className="min-h-[44px] rounded-full px-6 text-[14px] font-semibold text-white transition-opacity hover:opacity-90 active:scale-95"
+            className="min-h-[44px] rounded-full px-6 text-ui font-semibold text-white transition-opacity hover:opacity-90 active:scale-95"
             style={{ backgroundColor: 'var(--accent)' }}
           >
             {isLast ? 'Get Started' : 'Next'}

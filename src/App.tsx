@@ -11,7 +11,6 @@ import {
   Settings,
   Trash2,
   Undo2,
-  WifiOff,
   X,
 } from 'lucide-react';
 import {
@@ -24,11 +23,12 @@ import {
 import { resolveSeasonalTheme } from './lib/seasonalTheme';
 import { formatMoney, getCurrencySpec } from './lib/currencies';
 import { t } from './lib/i18n';
-import { triggerHaptic } from './lib/haptics';
+import { initAdaptiveMotion, triggerHaptic } from './lib/haptics';
+import { clearOfflineQueue, loadOfflineQueue, saveOfflineQueue } from './lib/offlineQueue';
 import {
   checkUnusuallyHighAmount,
+  classifySearchMatch,
   formatReadableDate,
-  formatReadableDateTime,
   inferCategoryAndAlias,
   ParsedTransaction,
   parseLiveTokens,
@@ -106,6 +106,7 @@ import { useInstallPrompt } from './lib/useInstallPrompt';
 import { useVoiceRecognition } from './lib/useVoiceRecognition';
 import { speakText, stopSpeaking, tryAnswerInAppQuestion } from './lib/voiceAssistant';
 import { CategoryBar } from './components/CategoryBar';
+import { DesktopInsightsPanel } from './components/DesktopInsightsPanel';
 import { DueReminderCard } from './components/DueReminderCard';
 import { HeroDashboard } from './components/HeroDashboard';
 import { InterestOnboarding } from './components/InterestOnboarding';
@@ -114,6 +115,7 @@ import { OpeningSplash } from './components/OpeningSplash';
 import { PwaUpdateBanner } from './components/PwaUpdateBanner';
 import { QuickGuideOverlay } from './components/QuickGuideOverlay';
 import { FestiveLogoMark } from './components/SeasonalBackdrop';
+import { ToastBanner } from './components/ToastBanner';
 import { VoiceConfirmSheet } from './components/VoiceConfirmSheet';
 import { VoiceDock, VoiceOrbState } from './components/VoiceDock';
 
@@ -155,33 +157,6 @@ const UNDO_WINDOW_MS = 5000;
 const PAGE_SIZE = 12;
 const HIGHLIGHT_DURATION_MS = 15000;
 const MAX_TOTAL_PILLS = 10;
-
-function getDateGroupLabel(
-  dateISO: string,
-  todayISO: string
-): 'Today' | 'This week' | 'Last week' | 'Earlier' {
-  if (dateISO === todayISO) return 'Today';
-  const toLocalDay = (iso: string) => {
-    const [y, m, d] = iso.split('-').map(Number);
-    return new Date(y, (m || 1) - 1, d || 1);
-  };
-  const today = toLocalDay(todayISO);
-  const mondayOffset = (today.getDay() + 6) % 7;
-  const thisWeekStart = new Date(
-    today.getFullYear(),
-    today.getMonth(),
-    today.getDate() - mondayOffset
-  );
-  const lastWeekStart = new Date(
-    thisWeekStart.getFullYear(),
-    thisWeekStart.getMonth(),
-    thisWeekStart.getDate() - 7
-  );
-  const item = toLocalDay(dateISO);
-  if (item >= thisWeekStart) return 'This week';
-  if (item >= lastWeekStart) return 'Last week';
-  return 'Earlier';
-}
 
 function isNotFoundPath(): boolean {
   try {
@@ -287,9 +262,14 @@ export default function App() {
   const [overrideOrbState, setOverrideOrbState] = useState<'idle' | 'processing' | 'success'>('idle');
   const [statusHint, setStatusHint] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<'restoring' | 'clearing' | null>(null);
+  const [dockClearance, setDockClearance] = useState(156);
+  const handleDockHeightChange = useCallback((heightPx: number) => {
+    setDockClearance(heightPx > 0 ? heightPx : 0);
+  }, []);
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine
   );
+  const [queueFlushTick, setQueueFlushTick] = useState(0);
 
   const stateRef = useRef(state);
   const manualDraftRef = useRef(manualDraft);
@@ -362,14 +342,41 @@ export default function App() {
   const pendingVoice = voiceQueue[voiceQueueIndex] ?? null;
   const lang = state.settings.language ?? 'en';
 
+  const persistPendingQueue = useCallback(() => {
+    const uid = userRef.current?.uid;
+    if (!uid) return;
+    saveOfflineQueue({
+      uid,
+      upsertTxs: Array.from(pendingCloudUpsertsRef.current.values()),
+      deleteTxIds: Array.from(pendingCloudDeletesRef.current.values()),
+      upsertRems: Array.from(pendingCloudRemUpsertsRef.current.values()),
+      deleteRemIds: Array.from(pendingCloudRemDeletesRef.current.values()),
+      pendingSettings: pendingSettingsSyncRef.current,
+    });
+  }, []);
+
   useEffect(() => {
-    const onOnline = () => setIsOnline(true);
+    return initAdaptiveMotion();
+  }, []);
+
+  useEffect(() => {
+    const onOnline = () => {
+      setIsOnline(true);
+      setQueueFlushTick((n) => n + 1);
+    };
     const onOffline = () => setIsOnline(false);
+    const onVisible = () => {
+      if (!document.hidden && navigator.onLine) {
+        setQueueFlushTick((n) => n + 1);
+      }
+    };
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, []);
 
@@ -413,9 +420,71 @@ export default function App() {
       }
       if (cloudInitializedUidRef.current === nextUser.uid) return;
       cloudInitializedUidRef.current = nextUser.uid;
+      // Hydrate any persisted offline changes saved before a reload/close
+      const savedQueue = loadOfflineQueue(nextUser.uid);
+      if (savedQueue.upsertTxs.length > 0) {
+        savedQueue.upsertTxs.forEach((tx) => pendingCloudUpsertsRef.current.set(tx.id, tx));
+      }
+      if (savedQueue.deleteTxIds.length > 0) {
+        savedQueue.deleteTxIds.forEach((id) => pendingCloudDeletesRef.current.add(id));
+      }
+      if (savedQueue.upsertRems.length > 0) {
+        savedQueue.upsertRems.forEach((r) => pendingCloudRemUpsertsRef.current.set(r.id, r));
+      }
+      if (savedQueue.deleteRemIds.length > 0) {
+        savedQueue.deleteRemIds.forEach((id) => pendingCloudRemDeletesRef.current.add(id));
+      }
+      if (savedQueue.pendingSettings) {
+        pendingSettingsSyncRef.current = savedQueue.pendingSettings;
+      }
+      const hasQueuedWork =
+        pendingCloudUpsertsRef.current.size > 0 ||
+        pendingCloudDeletesRef.current.size > 0 ||
+        pendingCloudRemUpsertsRef.current.size > 0 ||
+        pendingCloudRemDeletesRef.current.size > 0 ||
+        Boolean(pendingSettingsSyncRef.current);
+
+      const applyPendingToTxs = (cloudList: Transaction[]) => {
+        const merged = new Map<string, Transaction>();
+        for (const tx of cloudList) {
+          if (!pendingCloudDeletesRef.current.has(tx.id)) merged.set(tx.id, tx);
+        }
+        for (const [id, localTx] of pendingCloudUpsertsRef.current.entries()) {
+          if (!pendingCloudDeletesRef.current.has(id)) merged.set(id, localTx);
+        }
+        return Array.from(merged.values()).sort(
+          (a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt
+        );
+      };
+
+      const applyPendingToRems = (cloudList: Reminder[]) => {
+        const merged = new Map<string, Reminder>();
+        for (const r of cloudList) {
+          if (!pendingCloudRemDeletesRef.current.has(r.id)) merged.set(r.id, r);
+        }
+        for (const [id, localRem] of pendingCloudRemUpsertsRef.current.entries()) {
+          if (!pendingCloudRemDeletesRef.current.has(id)) merged.set(id, localRem);
+        }
+        return Array.from(merged.values()).sort(
+          (a, b) => a.dueDate.localeCompare(b.dueDate) || a.createdAt - b.createdAt
+        );
+      };
+
       setSyncStatus('syncing');
       try {
         const snap = await fetchCloudSnapshot(nextUser.uid);
+        if (hasQueuedWork) {
+          setState((prev) => ({
+            ...prev,
+            transactions: applyPendingToTxs(snap.transactions),
+            reminders: applyPendingToRems(snap.reminders),
+            settings: mergeSafeSettings(prev.settings, pendingSettingsSyncRef.current ?? snap.settings),
+            isDemo: false,
+          }));
+          setQueueFlushTick((n) => n + 1);
+          setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
+          return;
+        }
         const localIsReal =
           !stateRef.current.isDemo &&
           (stateRef.current.transactions.length > 0 ||
@@ -543,12 +612,14 @@ export default function App() {
           await deleteReminderInCloud(uid, id);
           pendingCloudRemDeletesRef.current.delete(id);
         }
+        persistPendingQueue();
         setSyncStatus('synced');
       } catch {
+        persistPendingQueue();
         setSyncStatus('offline');
       }
     })();
-  }, [authReady, isOnline, pendingCloudMerge, user]);
+  }, [authReady, isOnline, pendingCloudMerge, persistPendingQueue, queueFlushTick, user]);
 
   // Simultaneous real-time mobile <-> laptop expense & reminder sync (protects in-flight local writes!)
   useEffect(() => {
@@ -812,12 +883,14 @@ export default function App() {
       pendingCloudDeletesRef.current.delete(tx.id);
       pendingCloudUpsertsRef.current.set(tx.id, tx);
     });
+    persistPendingQueue();
     if (userRef.current) {
       const uid = userRef.current.uid;
       setSyncStatus('syncing');
       void batchUploadExpensesToCloud(uid, toRestore)
         .then(() => {
           toRestore.forEach((tx) => pendingCloudUpsertsRef.current.delete(tx.id));
+          persistPendingQueue();
           setSyncStatus('synced');
         })
         .catch(() => setSyncStatus('offline'));
@@ -828,13 +901,14 @@ export default function App() {
         : `Restored ${toRestore.length} entries.`,
       2400
     );
-  }, [deletedStack, showHint]);
+  }, [deletedStack, persistPendingQueue, showHint]);
 
   const commitNewTransaction = useCallback(
     (payload: Omit<Transaction, 'id' | 'createdAt'>) => {
       const tx = createTransaction(payload);
       pendingCloudDeletesRef.current.delete(tx.id);
       pendingCloudUpsertsRef.current.set(tx.id, tx);
+      persistPendingQueue();
       setState((prev) => ({
         ...prev,
         isDemo: false,
@@ -845,11 +919,11 @@ export default function App() {
         void upsertExpenseInCloud(userRef.current.uid, tx)
           .then(() => {
             pendingCloudUpsertsRef.current.delete(tx.id);
+            persistPendingQueue();
             setSyncStatus('synced');
           })
           .catch(() => {
             setSyncStatus('offline');
-            showHint('Saved on device — will sync to Google when online.', 3200);
           });
       }
       highlightNewEntry(tx.id, 'added', tx.date);
@@ -871,7 +945,7 @@ export default function App() {
         );
       }
     },
-    [flashSuccess, highlightNewEntry, showHint]
+    [flashSuccess, highlightNewEntry, persistPendingQueue]
   );
 
   const isRecentDuplicate = useCallback((payload: Omit<Transaction, 'id' | 'createdAt'>): boolean => {
@@ -938,6 +1012,7 @@ export default function App() {
             };
             pendingCloudRemDeletesRef.current.delete(newRem.id);
             pendingCloudRemUpsertsRef.current.set(newRem.id, newRem);
+            persistPendingQueue();
             setState((prev) => ({
               ...prev,
               reminders: [...(prev.reminders ?? []), newRem].sort(
@@ -946,7 +1021,10 @@ export default function App() {
             }));
             if (userRef.current) {
               void upsertReminderInCloud(userRef.current.uid, newRem)
-                .then(() => pendingCloudRemUpsertsRef.current.delete(newRem.id))
+                .then(() => {
+                  pendingCloudRemUpsertsRef.current.delete(newRem.id);
+                  persistPendingQueue();
+                })
                 .catch(() => setSyncStatus('offline'));
             }
             const label = formatReminderDateLabel(newRem.dueDate);
@@ -981,13 +1059,17 @@ export default function App() {
           const target = sorted[0];
           pendingCloudUpsertsRef.current.delete(target.id);
           pendingCloudDeletesRef.current.add(target.id);
+          persistPendingQueue();
           setState((prev) => ({
             ...prev,
             transactions: prev.transactions.filter((t) => t.id !== target.id),
           }));
           if (userRef.current) {
             void deleteExpenseInCloud(userRef.current.uid, target.id)
-              .then(() => pendingCloudDeletesRef.current.delete(target.id))
+              .then(() => {
+                pendingCloudDeletesRef.current.delete(target.id);
+                persistPendingQueue();
+              })
               .catch(() => setSyncStatus('offline'));
           }
           queueDeletedEntries([target]);
@@ -1010,13 +1092,17 @@ export default function App() {
           const updated = { ...target, amount: result.amount };
           pendingCloudDeletesRef.current.delete(target.id);
           pendingCloudUpsertsRef.current.set(target.id, updated);
+          persistPendingQueue();
           setState((prev) => ({
             ...prev,
             transactions: prev.transactions.map((t) => (t.id === target.id ? updated : t)),
           }));
           if (userRef.current) {
             void upsertExpenseInCloud(userRef.current.uid, updated)
-              .then(() => pendingCloudUpsertsRef.current.delete(target.id))
+              .then(() => {
+                pendingCloudUpsertsRef.current.delete(target.id);
+                persistPendingQueue();
+              })
               .catch(() => setSyncStatus('offline'));
           }
           highlightNewEntry(target.id, 'updated', updated.date);
@@ -1429,8 +1515,12 @@ export default function App() {
         }));
         if (updatedTx && userRef.current) {
           pendingCloudUpsertsRef.current.set(updatedTx.id, updatedTx);
+          persistPendingQueue();
           void upsertExpenseInCloud(userRef.current.uid, updatedTx)
-            .then(() => pendingCloudUpsertsRef.current.delete(updatedTx.id))
+            .then(() => {
+              pendingCloudUpsertsRef.current.delete(updatedTx.id);
+              persistPendingQueue();
+            })
             .catch(() => setSyncStatus('offline'));
         }
         if (previous) {
@@ -1446,7 +1536,7 @@ export default function App() {
       }
       saveOrGuardDuplicate(payload);
     },
-    [flashSuccess, highlightNewEntry, saveOrGuardDuplicate]
+    [flashSuccess, highlightNewEntry, persistPendingQueue, saveOrGuardDuplicate]
   );
 
   const handleDeleteEntry = useCallback(
@@ -1455,20 +1545,24 @@ export default function App() {
       setManualDraft(null);
       pendingCloudUpsertsRef.current.delete(id);
       pendingCloudDeletesRef.current.add(id);
+      persistPendingQueue();
       setState((prev) => ({
         ...prev,
         transactions: prev.transactions.filter((t) => t.id !== id),
       }));
       if (userRef.current) {
         void deleteExpenseInCloud(userRef.current.uid, id)
-          .then(() => pendingCloudDeletesRef.current.delete(id))
+          .then(() => {
+            pendingCloudDeletesRef.current.delete(id);
+            persistPendingQueue();
+          })
           .catch(() => setSyncStatus('offline'));
       }
       if (target) queueDeletedEntries([target]);
       playUndoChime();
       triggerHaptic(10);
     },
-    [queueDeletedEntries]
+    [persistPendingQueue, queueDeletedEntries]
   );
 
   const handleDeleteSelected = useCallback(() => {
@@ -1479,6 +1573,7 @@ export default function App() {
       pendingCloudUpsertsRef.current.delete(tx.id);
       pendingCloudDeletesRef.current.add(tx.id);
     });
+    persistPendingQueue();
     setState((prev) => ({
       ...prev,
       transactions: prev.transactions.filter((t) => !idSet.has(t.id)),
@@ -1487,7 +1582,10 @@ export default function App() {
       const uid = userRef.current.uid;
       removed.forEach((tx) => {
         void deleteExpenseInCloud(uid, tx.id)
-          .then(() => pendingCloudDeletesRef.current.delete(tx.id))
+          .then(() => {
+            pendingCloudDeletesRef.current.delete(tx.id);
+            persistPendingQueue();
+          })
           .catch(() => setSyncStatus('offline'));
       });
     }
@@ -1496,7 +1594,7 @@ export default function App() {
     queueDeletedEntries(removed);
     playUndoChime();
     triggerHaptic(12);
-  }, [queueDeletedEntries, selectedIds]);
+  }, [persistPendingQueue, queueDeletedEntries, selectedIds]);
 
   const handleUpdateSettings = useCallback((patch: Partial<AppSettings>) => {
     const nextSettings = { ...stateRef.current.settings, ...patch };
@@ -1506,6 +1604,7 @@ export default function App() {
     }));
     if (userRef.current) {
       pendingSettingsSyncRef.current = nextSettings;
+      persistPendingQueue();
       if (settingsSyncTimerRef.current !== null) {
         window.clearTimeout(settingsSyncTimerRef.current);
       }
@@ -1515,12 +1614,13 @@ export default function App() {
           .then(() => {
             if (pendingSettingsSyncRef.current === nextSettings) {
               pendingSettingsSyncRef.current = null;
+              persistPendingQueue();
             }
           })
           .catch(() => setSyncStatus('offline'));
       }, 800);
     }
-  }, []);
+  }, [persistPendingQueue]);
 
   const handleShare = useCallback(async () => {
     const shareUrl = 'https://kharchatracker.pages.dev/';
@@ -1567,6 +1667,7 @@ export default function App() {
         pendingCloudRemDeletesRef.current.delete(r.id);
         pendingCloudRemUpsertsRef.current.set(r.id, r);
       });
+      persistPendingQueue();
       setSyncStatus('syncing');
       const total = txs.length + rems.length;
       setCloudUploadText(`Syncing ${total} ${total === 1 ? 'item' : 'items'} to Google…`);
@@ -1588,16 +1689,17 @@ export default function App() {
         }
         txs.forEach((tx) => pendingCloudUpsertsRef.current.delete(tx.id));
         rems.forEach((r) => pendingCloudRemUpsertsRef.current.delete(r.id));
+        persistPendingQueue();
         setCloudUploadText(null);
         setSyncStatus('synced');
         showHint(`Synced ${txs.length} entries to Google.`, 2600);
       } catch {
         setCloudUploadText(null);
         setSyncStatus('offline');
-        showHint('Saved on device — cloud sync will retry when online.', 3400);
+        showHint(`Saved ${txs.length} entries.`, 2400);
       }
     },
-    [showHint]
+    [persistPendingQueue, showHint]
   );
 
   const handleRestoreFile = useCallback(
@@ -1691,6 +1793,7 @@ export default function App() {
 
       pendingCloudRemDeletesRef.current.delete(saved.id);
       pendingCloudRemUpsertsRef.current.set(saved.id, saved);
+      persistPendingQueue();
       setState((prev) => {
         const list = prev.reminders ?? [];
         const nextList = existingId
@@ -1705,7 +1808,10 @@ export default function App() {
       });
       if (userRef.current) {
         void upsertReminderInCloud(userRef.current.uid, saved)
-          .then(() => pendingCloudRemUpsertsRef.current.delete(saved.id))
+          .then(() => {
+            pendingCloudRemUpsertsRef.current.delete(saved.id);
+            persistPendingQueue();
+          })
           .catch(() => setSyncStatus('offline'));
       }
       const shouldReturn = returnToRemindersRef.current;
@@ -1737,13 +1843,17 @@ export default function App() {
     (id: string) => {
       pendingCloudRemUpsertsRef.current.delete(id);
       pendingCloudRemDeletesRef.current.add(id);
+      persistPendingQueue();
       setState((prev) => ({
         ...prev,
         reminders: (prev.reminders ?? []).filter((r) => r.id !== id),
       }));
       if (userRef.current) {
         void deleteReminderInCloud(userRef.current.uid, id)
-          .then(() => pendingCloudRemDeletesRef.current.delete(id))
+          .then(() => {
+            pendingCloudRemDeletesRef.current.delete(id);
+            persistPendingQueue();
+          })
           .catch(() => setSyncStatus('offline'));
       }
       const shouldReturn = returnToRemindersRef.current;
@@ -1753,7 +1863,7 @@ export default function App() {
       if (shouldReturn) setShowReminders(true);
       showHint('Reminder removed.', 2200);
     },
-    [showHint]
+    [persistPendingQueue, showHint]
   );
 
   const handleTogglePauseReminder = useCallback((id: string) => {
@@ -1762,16 +1872,20 @@ export default function App() {
     const updated: Reminder = { ...existing, paused: !existing.paused };
     pendingCloudRemDeletesRef.current.delete(id);
     pendingCloudRemUpsertsRef.current.set(id, updated);
+    persistPendingQueue();
     setState((prev) => ({
       ...prev,
       reminders: (prev.reminders ?? []).map((r) => (r.id === id ? updated : r)),
     }));
     if (userRef.current) {
       void upsertReminderInCloud(userRef.current.uid, updated)
-        .then(() => pendingCloudRemUpsertsRef.current.delete(id))
+        .then(() => {
+          pendingCloudRemUpsertsRef.current.delete(id);
+          persistPendingQueue();
+        })
         .catch(() => setSyncStatus('offline'));
     }
-  }, []);
+  }, [persistPendingQueue]);
 
   const handleConfirmDueReminder = useCallback(
     (rem: Reminder, finalAmount: number, keepAsUsual: boolean) => {
@@ -1825,17 +1939,27 @@ export default function App() {
         pendingCloudRemUpsertsRef.current.delete(rem.id);
         pendingCloudRemDeletesRef.current.add(rem.id);
       }
+      persistPendingQueue();
       if (userRef.current) {
         void upsertExpenseInCloud(userRef.current.uid, newTx)
-          .then(() => pendingCloudUpsertsRef.current.delete(newTx.id))
+          .then(() => {
+            pendingCloudUpsertsRef.current.delete(newTx.id);
+            persistPendingQueue();
+          })
           .catch(() => setSyncStatus('offline'));
         if (updatedRem) {
           void upsertReminderInCloud(userRef.current.uid, updatedRem)
-            .then(() => pendingCloudRemUpsertsRef.current.delete(updatedRem.id))
+            .then(() => {
+              pendingCloudRemUpsertsRef.current.delete(updatedRem.id);
+              persistPendingQueue();
+            })
             .catch(() => setSyncStatus('offline'));
         } else {
           void deleteReminderInCloud(userRef.current.uid, rem.id)
-            .then(() => pendingCloudRemDeletesRef.current.delete(rem.id))
+            .then(() => {
+              pendingCloudRemDeletesRef.current.delete(rem.id);
+              persistPendingQueue();
+            })
             .catch(() => setSyncStatus('offline'));
         }
       }
@@ -1843,7 +1967,7 @@ export default function App() {
       flashSuccess(`Added ${rem.note}`, false);
       triggerHaptic(12);
     },
-    [flashSuccess, highlightNewEntry]
+    [flashSuccess, highlightNewEntry, persistPendingQueue]
   );
 
   const handleSnoozeReminder = useCallback(
@@ -1851,6 +1975,7 @@ export default function App() {
       const updated: Reminder = { ...rem, dueDate: shiftLocalDateISO(1) };
       pendingCloudRemDeletesRef.current.delete(rem.id);
       pendingCloudRemUpsertsRef.current.set(rem.id, updated);
+      persistPendingQueue();
       setState((prev) => ({
         ...prev,
         reminders: (prev.reminders ?? [])
@@ -1859,12 +1984,15 @@ export default function App() {
       }));
       if (userRef.current) {
         void upsertReminderInCloud(userRef.current.uid, updated)
-          .then(() => pendingCloudRemUpsertsRef.current.delete(rem.id))
+          .then(() => {
+            pendingCloudRemUpsertsRef.current.delete(rem.id);
+            persistPendingQueue();
+          })
           .catch(() => setSyncStatus('offline'));
       }
       showHint('Reminder moved to tomorrow.', 2200);
     },
-    [showHint]
+    [persistPendingQueue, showHint]
   );
 
   const handleSkipReminder = useCallback(
@@ -1885,6 +2013,7 @@ export default function App() {
         pendingCloudRemUpsertsRef.current.delete(rem.id);
         pendingCloudRemDeletesRef.current.add(rem.id);
       }
+      persistPendingQueue();
       setState((prev) => ({
         ...prev,
         reminders: updated
@@ -1896,11 +2025,17 @@ export default function App() {
       if (userRef.current) {
         if (updated) {
           void upsertReminderInCloud(userRef.current.uid, updated)
-            .then(() => pendingCloudRemUpsertsRef.current.delete(rem.id))
+            .then(() => {
+              pendingCloudRemUpsertsRef.current.delete(rem.id);
+              persistPendingQueue();
+            })
             .catch(() => setSyncStatus('offline'));
         } else {
           void deleteReminderInCloud(userRef.current.uid, rem.id)
-            .then(() => pendingCloudRemDeletesRef.current.delete(rem.id))
+            .then(() => {
+              pendingCloudRemDeletesRef.current.delete(rem.id);
+              persistPendingQueue();
+            })
             .catch(() => setSyncStatus('offline'));
         }
       }
@@ -1911,7 +2046,7 @@ export default function App() {
         2400
       );
     },
-    [showHint]
+    [persistPendingQueue, showHint]
   );
 
   const livePills = useMemo(
@@ -2072,25 +2207,34 @@ export default function App() {
       .slice(0, 3);
   }, [activeReminders, searchFocused, searchQuery]);
 
-  const filteredTransactions = useMemo(() => {
-    const todayISO = toLocalDateISO();
-    const isViewingPastMonth = selectedMonth !== currentMonth;
-    const trimmedQuery = searchQuery.trim();
+  const { directTransactions: filteredTransactions, relatedTransactions: relatedSearchTransactions } =
+    useMemo(() => {
+      const todayISO = toLocalDateISO();
+      const isViewingPastMonth = selectedMonth !== currentMonth;
+      const trimmedQuery = searchQuery.trim();
+      const sorted = [...state.transactions].sort(
+        (a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt
+      );
 
-    return [...state.transactions]
-      .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)
-      .filter((tx) => {
-        if (isViewingPastMonth && !tx.date.startsWith(selectedMonth)) return false;
+      const direct: Transaction[] = [];
+      const related: Transaction[] = [];
+
+      for (const tx of sorted) {
         if (trimmedQuery) {
+          // Search scans ALL months so older entries are never silently hidden while viewing a past month
           if (selectedPills.length > 0) {
             const matchesAnyPill = selectedPills.some((pill) => smartSearchMatches(tx, pill));
-            if (!matchesAnyPill) return false;
+            if (!matchesAnyPill) continue;
           }
-          return smartSearchMatches(tx, trimmedQuery);
+          const tier = classifySearchMatch(tx, trimmedQuery);
+          if (tier === 'direct') direct.push(tx);
+          else if (tier === 'related') related.push(tx);
+          continue;
         }
-        if (!isViewingPastMonth && activeFilter === 'Today' && tx.date !== todayISO) return false;
+        if (isViewingPastMonth && !tx.date.startsWith(selectedMonth)) continue;
+        if (!isViewingPastMonth && activeFilter === 'Today' && tx.date !== todayISO) continue;
         if (!isViewingPastMonth && activeFilter === 'This Week' && !isWithinLast7Days(tx.date)) {
-          return false;
+          continue;
         }
         if (
           activeFilter !== 'All' &&
@@ -2103,15 +2247,27 @@ export default function App() {
               : activeFilter === 'Plans'
                 ? tx.category === 'Subscriptions'
                 : tx.category === activeFilter;
-          if (!filterMatch) return false;
+          if (!filterMatch) continue;
         }
         if (selectedPills.length > 0) {
           const matchesAnyPill = selectedPills.some((pill) => smartSearchMatches(tx, pill));
-          if (!matchesAnyPill) return false;
+          if (!matchesAnyPill) continue;
         }
-        return true;
-      });
-  }, [activeFilter, currentMonth, searchQuery, selectedMonth, selectedPills, state.transactions]);
+        direct.push(tx);
+      }
+
+      return { directTransactions: direct, relatedTransactions: related };
+    }, [activeFilter, currentMonth, searchQuery, selectedMonth, selectedPills, state.transactions]);
+
+  const relatedSectionLabel = useMemo(() => {
+    if (relatedSearchTransactions.length === 0) return 'Related items';
+    const cats = new Set(relatedSearchTransactions.map((tx) => tx.category));
+    if (cats.size === 1) {
+      const onlyCat = [...cats][0] as CategoryId;
+      return `More in ${CATEGORY_MAP[onlyCat]?.label ?? onlyCat}`;
+    }
+    return 'Related items';
+  }, [relatedSearchTransactions]);
 
   const remainingEntries = filteredTransactions.length - visibleLimit;
   const effectiveLimit =
@@ -2312,10 +2468,10 @@ export default function App() {
         data-theme={state.settings.accentTheme ?? 'amber'}
         className="relative flex min-h-[100dvh] w-full items-center justify-center bg-[#080A0E] px-6 text-center text-[#F1F5F9]"
       >
-        <div className="w-full max-w-[360px] rounded-[28px] border border-white/[0.1] bg-[#121620] p-6 shadow-2xl">
-          <p className="text-[42px] font-bold tracking-tight text-white/90 tabular-nums">404</p>
-          <h1 className="mt-1 text-[20px] font-semibold text-white">{t(lang, 'pageNotFound')}</h1>
-          <p className="mt-2 text-[14px] leading-relaxed text-[#94A3B8]">
+        <div className="w-full max-w-[360px] rounded-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)] p-6 shadow-2xl">
+          <p className="text-[clamp(2.2rem,8vw,2.75rem)] font-bold tracking-tight text-ink-primary/90 tabular-nums">404</p>
+          <h1 className="mt-1 text-title font-semibold text-ink-primary">{t(lang, 'pageNotFound')}</h1>
+          <p className="mt-2 text-ui leading-relaxed text-ink-muted">
             {t(lang, 'pageNotFoundDesc')}
           </p>
           <button
@@ -2324,7 +2480,7 @@ export default function App() {
               window.location.href = '/';
             }}
             style={{ backgroundColor: 'var(--accent)' }}
-            className="mt-5 min-h-[48px] w-full rounded-2xl text-[15px] font-semibold text-white transition-opacity hover:opacity-90"
+            className="mt-5 min-h-[48px] w-full rounded-[14px] text-body font-semibold text-white transition-opacity hover:opacity-90"
           >
             {t(lang, 'backToKharcha')}
           </button>
@@ -2336,7 +2492,8 @@ export default function App() {
   return (
     <div
       data-theme={state.settings.accentTheme ?? 'amber'}
-      className="relative min-h-[100dvh] w-full bg-[#080A0E] text-[#F1F5F9]"
+      style={{ '--dock-clearance': `${dockClearance}px` } as React.CSSProperties}
+      className="relative flex min-h-[100dvh] w-full flex-col bg-[#080A0E] text-[#F1F5F9] lg:h-[100dvh] lg:overflow-hidden"
     >
       {/* Calm full-width ambient edge wash synced to selected theme color */}
       <div
@@ -2355,23 +2512,12 @@ export default function App() {
 
       <PwaUpdateBanner />
 
-      {/* Quiet offline notice — shown ONLY when internet drops */}
-      {!isOnline && (
-        <div
-          role="status"
-          className="relative z-20 flex w-full items-center justify-center gap-1.5 border-b border-white/[0.1] bg-[#1E293B]/90 px-4 py-1.5 text-center text-[12px] font-medium text-[#E2E8F0]"
-        >
-          <WifiOff className="h-3.5 w-3.5 shrink-0 text-[#FDBA74]" />
-          <span>{t(lang, 'offlineNotice')}</span>
-        </div>
-      )}
-
       {/* Non-blocking cloud upload indicator when syncing restored/merged backups */}
       {cloudUploadText && (
         <div
           role="status"
           aria-live="polite"
-          className="relative z-20 flex w-full items-center justify-center gap-2 border-b border-white/[0.1] bg-[#111827]/95 px-4 py-1.5 text-center text-[12px] font-medium text-[#E2E8F0]"
+          className="relative z-20 flex w-full items-center justify-center gap-2 border-b border-[var(--border-subtle)] bg-[#111827]/95 px-4 py-1.5 text-center text-meta font-medium text-ink-secondary"
         >
           <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--accent-text)]" />
           <span>{cloudUploadText}</span>
@@ -2382,13 +2528,13 @@ export default function App() {
       {state.isDemo && (
         <div
           role="status"
-          className="relative z-20 w-full border-b border-[#F59E0B]/25 bg-[#F59E0B]/12 px-4 py-1 text-center text-[11.5px] font-medium text-[#FDE68A]"
+          className="relative z-20 w-full border-b border-[#F59E0B]/25 bg-[#F59E0B]/12 px-4 py-1 text-center text-badge font-medium text-[#FDE68A]"
         >
           {t(lang, 'sampleBanner')}
         </div>
       )}
 
-      <div className="relative z-10 mx-auto flex min-h-[100dvh] w-full max-w-5xl flex-col px-4 pb-[184px] pt-[max(14px,env(safe-area-inset-top))] sm:px-6 lg:pb-[168px]">
+      <div className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col min-h-0 px-4 pb-[calc(var(--dock-clearance,156px)+16px)] pt-[max(14px,env(safe-area-inset-top))] sm:px-6 lg:pb-0">
         {/* Clean Minimal Top Bar — swaps into WhatsApp-style contextual action bar while selecting */}
         {selectMode ? (
           <header className="animate-fade-in sticky top-[max(8px,env(safe-area-inset-top))] z-30 mb-4 flex min-h-[52px] items-center justify-between gap-2 rounded-2xl border border-white/[0.14] bg-[#161B26]/95 px-2.5 shadow-[0_10px_28px_rgba(0,0,0,0.5)] backdrop-blur-md">
@@ -2404,7 +2550,7 @@ export default function App() {
               >
                 <ArrowLeft className="h-5 w-5" />
               </button>
-              <span className="min-w-[20px] text-[18px] font-semibold text-white tabular-nums">
+              <span className="min-w-[20px] text-title font-semibold text-ink-primary tabular-nums">
                 {selectedIds.length}
               </span>
             </div>
@@ -2426,7 +2572,7 @@ export default function App() {
                     ? { color: 'var(--accent-text)', backgroundColor: 'var(--accent-soft)' }
                     : undefined
                 }
-                className="flex h-10 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium text-[#E2E8F0] transition-colors hover:bg-white/[0.1] active:scale-95"
+                className="flex h-10 items-center gap-1.5 rounded-full px-3 text-ui font-medium text-ink-secondary transition-colors hover:bg-white/[0.1] hover:text-ink-primary active:scale-95"
               >
                 <CheckCheck className="h-[18px] w-[18px]" />
                 <span>All</span>
@@ -2454,7 +2600,7 @@ export default function App() {
                 />
                 <FestiveLogoMark effect={seasonalTheme.effect} size="sm" />
               </div>
-              <h1 className="text-[18px] font-semibold tracking-[-0.02em] text-white">
+              <h1 className="text-title font-semibold tracking-[-0.02em] text-ink-primary">
                 {t(lang, 'appName')}
               </h1>
             </div>
@@ -2489,9 +2635,9 @@ export default function App() {
           </header>
         )}
 
-        {/* Responsive Content Grid */}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)] lg:items-start lg:gap-8">
-          <div className="min-w-0 lg:sticky lg:top-6">
+        {/* Responsive Content Grid — desktop locks viewport height and scrolls list independently */}
+        <div className="grid grid-cols-1 gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)] lg:items-stretch lg:gap-8">
+          <div className="no-scrollbar min-w-0 lg:min-h-0 lg:overflow-y-auto lg:pb-[calc(var(--dock-clearance,156px)+16px)]">
             {/* Single unified summary card (no stacked Hide details + Spent boxes!) */}
             <HeroDashboard
               currency={state.settings.currency}
@@ -2546,10 +2692,26 @@ export default function App() {
                 />
               </div>
             )}
+            <DesktopInsightsPanel
+              monthPrefix={selectedMonth}
+              isCurrentMonth={stats.isCurrentMonth}
+              transactions={state.transactions}
+              currency={state.settings.currency}
+              monthlyBudget={state.settings.monthlyBudget}
+              remainingBalance={stats.remainingBalance}
+              reminders={activeReminders}
+              onJumpToEntry={(tx) => {
+                highlightNewEntry(tx.id, 'added', tx.date);
+              }}
+              onOpenReminder={(remId) => {
+                returnToSettingsRef.current = false;
+                openRemindersWithOptionalHighlight(remId);
+              }}
+            />
           </div>
 
-          {/* Right column: min-w-0 ensures horizontal filter strip scrolls smoothly */}
-          <div className="min-w-0 space-y-3.5">
+          {/* Right column: search & pills stay pinned on desktop while ONLY the expense list scrolls */}
+          <div className="flex min-w-0 flex-col gap-3.5 lg:min-h-0 lg:h-full">
             {/* Search bar wrapped as a true search form (prevents autofill/password strips & red underlines) */}
             <div className="relative z-20">
               <form
@@ -2598,10 +2760,10 @@ export default function App() {
                   }}
                   placeholder={t(lang, 'searchPlaceholder')}
                   aria-label="Search transactions"
-                  className={`w-full rounded-2xl border bg-[#161B26] pl-12 pr-20 font-medium text-white shadow-[0_8px_24px_rgba(0,0,0,0.34)] placeholder:text-[#94A3B8]/80 focus:outline-none [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden ${
+                  className={`w-full rounded-[14px] border bg-[#161B26] pl-12 pr-20 font-medium text-ink-primary shadow-[0_8px_24px_rgba(0,0,0,0.34)] placeholder:text-ink-muted focus:outline-none [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden ${
                     searchFocused || searchQuery
-                      ? 'min-h-[54px] border-[var(--accent-bright)] text-[16px] ring-2 ring-[var(--accent-soft)]'
-                      : 'min-h-[48px] border-white/[0.16] text-[14.5px]'
+                      ? 'min-h-[54px] border-[var(--accent-bright)] text-body ring-2 ring-[var(--accent-soft)]'
+                      : 'min-h-[48px] border-white/[0.16] text-ui'
                   }`}
                 />
                 <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1">
@@ -2650,11 +2812,11 @@ export default function App() {
                             className="h-3.5 w-3.5 shrink-0"
                             style={{ color: 'var(--accent-text)' }}
                           />
-                          <span className="truncate text-[13.5px] font-semibold text-white">
+                          <span className="truncate text-ui font-semibold text-ink-primary">
                             {rem.note}
                           </span>
                         </span>
-                        <span className="shrink-0 text-[11.5px] text-[#94A3B8]">
+                        <span className="shrink-0 text-meta text-ink-muted">
                           {formatReminderDateLabel(rem.dueDate)} · {getRepeatLabel(rem.repeat)}
                         </span>
                       </button>
@@ -2675,16 +2837,16 @@ export default function App() {
                           setSearchHistory(loadSearchHistory());
                           searchInputRef.current?.blur();
                         }}
-                        className="flex min-h-[44px] w-full items-center gap-3 border-b border-white/[0.05] px-4 text-left text-[14px] font-medium text-[#E2E8F0] last:border-b-0 hover:bg-white/[0.07]"
+                        className="flex min-h-[44px] w-full items-center gap-3 border-b border-white/[0.05] px-4 text-left text-ui font-medium text-ink-secondary last:border-b-0 hover:bg-white/[0.07] hover:text-ink-primary"
                       >
-                        <Search className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
+                        <Search className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
                         <span className="truncate">{item}</span>
                       </button>
                     ))}
                     {searchQuery.trim() &&
                       searchSuggestions.length === 0 &&
                       matchingReminders.length === 0 && (
-                        <p className="px-4 py-3 text-[13px] text-[#94A3B8]">
+                        <p className="px-4 py-3 text-meta text-ink-muted">
                           No saved items match &ldquo;{searchQuery.trim()}&rdquo;
                         </p>
                       )}
@@ -2741,7 +2903,9 @@ export default function App() {
                             ? 'Plans'
                             : tab === 'Bills'
                               ? 'Bills & Utilities'
-                              : tab;
+                              : tab === 'Groceries'
+                                ? 'Household'
+                                : tab;
                 return (
                   <Fragment key={tab}>
                     <button
@@ -2754,15 +2918,15 @@ export default function App() {
                         setSelectedPills([]);
                         setActiveFilter(tab);
                       }}
-                      className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-full px-3.5 text-[13px] font-medium transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
+                      className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-full px-3.5 text-meta font-medium transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
                         active
                           ? 'bg-white text-[#0F172A]'
-                          : 'bg-white/[0.06] text-[#94A3B8] hover:bg-white/[0.11] hover:text-white'
+                          : 'bg-white/[0.06] text-ink-secondary hover:bg-white/[0.11] hover:text-ink-primary'
                       }`}
                     >
                       {display}
                     </button>
-                    {tab === 'This Week' && tempCategoryTab && (
+                    {tab === 'This Week' && tempCategoryTab && !searchQuery.trim() && (
                       <button
                         role="tab"
                         type="button"
@@ -2774,7 +2938,7 @@ export default function App() {
                           setSelectedPills([]);
                           setActiveFilter('All');
                         }}
-                        className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-white pl-3.5 pr-2 text-[13px] font-medium text-[#0F172A] transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                        className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-white pl-3.5 pr-2 text-meta font-medium text-[#0F172A] transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
                       >
                         <span>{CATEGORY_MAP[tempCategoryTab]?.label ?? tempCategoryTab}</span>
                         <X className="h-3.5 w-3.5 text-[#475569]" aria-hidden="true" />
@@ -2784,7 +2948,7 @@ export default function App() {
                 );
               })}
 
-              {/* Personalized item pills: tap 1 or many to filter together, or tap × to remove */}
+              {/* Personalized item pills: calm neutral gray when inactive, accent only when selected */}
               {personalizedChips.map((item) => {
                 const active = selectedPills.some(
                   (p) => p.trim().toLowerCase() === item.toLowerCase()
@@ -2798,13 +2962,12 @@ export default function App() {
                             backgroundColor: 'var(--accent)',
                             color: '#FFFFFF',
                           }
-                        : {
-                            boxShadow: 'inset 0 0 0 1px var(--accent-soft)',
-                            color: 'var(--accent-text)',
-                          }
+                        : undefined
                     }
                     className={`inline-flex min-h-[36px] shrink-0 items-center whitespace-nowrap rounded-full transition-all ${
-                      active ? '' : 'bg-white/[0.04] hover:bg-white/[0.1]'
+                      active
+                        ? ''
+                        : 'bg-white/[0.06] text-ink-secondary hover:bg-white/[0.11] hover:text-ink-primary'
                     }`}
                   >
                     <button
@@ -2820,7 +2983,7 @@ export default function App() {
                             : [...prev, item]
                         );
                       }}
-                      className="min-h-[36px] rounded-l-full pl-3.5 pr-1 text-[13px] font-medium transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                      className="min-h-[36px] rounded-l-full pl-3.5 pr-1 text-meta font-medium transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
                     >
                       {item}
                     </button>
@@ -2835,7 +2998,7 @@ export default function App() {
                       className={`mr-1 flex h-6 w-6 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
                         active
                           ? 'text-white/80 hover:bg-white/20 hover:text-white'
-                          : 'text-[#94A3B8] hover:bg-white/[0.14] hover:text-white'
+                          : 'text-ink-muted hover:bg-white/[0.14] hover:text-ink-primary'
                       }`}
                     >
                       <X className="h-3.5 w-3.5" />
@@ -2863,20 +3026,22 @@ export default function App() {
 
             {/* Tiny inline filtered total when searching or filtering */}
             {isFilterActive && filteredTransactions.length > 0 && (
-              <div className="flex items-center justify-end px-2 text-[12px] font-medium text-[#94A3B8] tabular-nums">
+              <div className="flex items-center justify-end px-2 text-meta font-medium text-ink-muted tabular-nums">
                 <span>
                   {filteredTransactions.length}{' '}
                   {filteredTransactions.length === 1
                     ? t(lang, 'entrySingular')
                     : t(lang, 'entries')}{' '}
                   ·{' '}
-                  <strong className="text-white">
+                  <strong className="font-semibold text-ink-primary">
                     {formatMoney(filteredTotal, state.settings.currency, { compact: true })}
                   </strong>
                 </span>
               </div>
             )}
 
+            {/* Scrollable transaction list region (independent scroll on desktop, natural page flow on mobile) */}
+            <div className="no-scrollbar space-y-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pb-[calc(var(--dock-clearance,156px)+16px)]">
             {/* Main Transaction List (supports left/right swipe across filter views) */}
             <section
               key={`${activeFilter}|${selectedMonth}|${selectedPills.join(',')}`}
@@ -2889,28 +3054,28 @@ export default function App() {
                   : listSlideDir === 'next'
                     ? 'animate-slide-from-right'
                     : 'animate-filter-slide'
-              } divide-y divide-white/[0.06] rounded-[24px] border border-white/[0.08] bg-[#10141C]/85 px-2 backdrop-blur-sm`}
+              } divide-y divide-[var(--border-subtle)] rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-card)]/85 px-2 backdrop-blur-sm`}
             >
               {state.transactions.length === 0 ? (
                 <div className="px-5 py-11 text-center">
                   <div
-                    className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl text-white"
+                    className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl"
                     style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-text)' }}
                   >
                     <Mic className="h-5 w-5" />
                   </div>
-                  <p className="mt-3 text-[16px] font-semibold text-white">
+                  <p className="mt-3 text-title font-semibold text-ink-primary">
                     {t(lang, 'startTracking')}
                   </p>
-                  <p className="mx-auto mt-1.5 max-w-[290px] text-[13px] leading-relaxed text-[#94A3B8]">
-                    Tap the glowing mic below and say <strong className="text-white">&ldquo;Tea 20&rdquo;</strong>, or tap the keyboard button to type manually.
+                  <p className="mx-auto mt-1.5 max-w-[290px] text-ui leading-relaxed text-ink-muted">
+                    Tap the glowing mic below and say <strong className="font-semibold text-ink-primary">&ldquo;Tea 20&rdquo;</strong>, or tap the keyboard button to type manually.
                   </p>
                   <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                     <button
                       type="button"
                       onClick={() => startVoice(false)}
                       style={{ backgroundColor: 'var(--accent)' }}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-4 text-[13px] font-semibold text-white transition-opacity hover:opacity-90"
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-4 text-ui font-semibold text-white transition-opacity hover:opacity-90"
                     >
                       <Mic className="h-3.5 w-3.5" />
                       <span>{t(lang, 'speakFirst')}</span>
@@ -2918,16 +3083,16 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setManualDraft({})}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-white/[0.08] px-4 text-[13px] font-medium text-[#E2E8F0] hover:bg-white/[0.14]"
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-white/[0.08] px-4 text-ui font-medium text-ink-secondary hover:bg-white/[0.14] hover:text-ink-primary"
                     >
                       <Keyboard className="h-3.5 w-3.5" />
                       <span>{t(lang, 'typeManually')}</span>
                     </button>
                   </div>
                 </div>
-              ) : filteredTransactions.length === 0 ? (
+              ) : filteredTransactions.length === 0 && relatedSearchTransactions.length === 0 ? (
                 <div className="px-4 py-10 text-center">
-                  <p className="text-[15px] font-medium text-[#CBD5E1]">
+                  <p className="text-body font-medium text-ink-secondary">
                     {!stats.isCurrentMonth
                       ? `No entries in ${formatMonthLabel(selectedMonth)}`
                       : searchQuery.trim()
@@ -2936,7 +3101,7 @@ export default function App() {
                           ? `0 of ${state.transactions.length} entries match ${selectedPills.join(', ')}`
                           : t(lang, 'noMatching')}
                   </p>
-                  <p className="mt-1 text-[13px] text-[#64748B]">
+                  <p className="mt-1 text-meta text-ink-muted">
                     {stats.isCurrentMonth
                       ? `All ${state.transactions.length} saved entries are safe — clear the filter to see them.`
                       : 'Jump straight back to this month to see your latest entries.'}
@@ -2951,7 +3116,7 @@ export default function App() {
                           setSearchQuery('');
                         }}
                         style={{ backgroundColor: 'var(--accent)' }}
-                        className="inline-flex min-h-[40px] items-center justify-center rounded-full px-5 text-[13px] font-semibold text-white transition-opacity hover:opacity-90 active:scale-95"
+                        className="inline-flex min-h-[40px] items-center justify-center rounded-full px-5 text-ui font-semibold text-white transition-opacity hover:opacity-90 active:scale-95"
                       >
                         {searchQuery.trim() || selectedPills.length > 0
                           ? 'Clear search'
@@ -2965,7 +3130,7 @@ export default function App() {
                           setActiveFilter('All');
                         }}
                         style={{ backgroundColor: 'var(--accent)' }}
-                        className="inline-flex min-h-[40px] items-center justify-center rounded-full px-5 text-[13px] font-semibold text-white transition-opacity hover:opacity-90 active:scale-95"
+                        className="inline-flex min-h-[40px] items-center justify-center rounded-full px-5 text-ui font-semibold text-white transition-opacity hover:opacity-90 active:scale-95"
                       >
                         {t(lang, 'backToThisMonth')}
                       </button>
@@ -2979,36 +3144,17 @@ export default function App() {
                   const isIncome = tx.type === 'income';
                   const isHighlighted = highlightedId === tx.id;
                   const isChecked = selectedIds.includes(tx.id);
-                  const todayISO = toLocalDateISO();
-                  const showGroupHeaders =
-                    stats.isCurrentMonth &&
-                    activeFilter === 'All' &&
-                    !searchQuery.trim() &&
-                    selectedPills.length === 0;
-                  const currentGroup = showGroupHeaders
-                    ? getDateGroupLabel(tx.date, todayISO)
-                    : null;
-                  const prevGroup =
-                    showGroupHeaders && idx > 0
-                      ? getDateGroupLabel(list[idx - 1].date, todayISO)
-                      : null;
-                  const showDivider = Boolean(currentGroup && currentGroup !== prevGroup);
+                  const showDayDivider = idx === 0 || list[idx - 1].date !== tx.date;
 
                   return (
                     <Fragment key={tx.id}>
-                      {showDivider && currentGroup && (
+                      {showDayDivider && (
                         <div
                           aria-hidden="true"
-                          className="flex items-center gap-2 px-3 pb-1 pt-3"
+                          className="flex items-center gap-2 px-3 pb-1 pt-3 first:pt-2"
                         >
-                          <span className="shrink-0 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#64748B]">
-                            {currentGroup === 'Today'
-                              ? t(lang, 'today')
-                              : currentGroup === 'This week'
-                                ? t(lang, 'thisWeek')
-                                : currentGroup === 'Earlier'
-                                  ? t(lang, 'earlier')
-                                  : 'Last week'}
+                          <span className="shrink-0 text-badge font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                            {formatReadableDate(tx.date)}
                           </span>
                           <span className="h-px flex-1 bg-white/[0.06]" />
                         </div>
@@ -3051,7 +3197,7 @@ export default function App() {
                             : undefined
                         }
                         className={`flex min-h-[66px] w-full select-none items-center gap-3 rounded-2xl px-2.5 py-2.5 text-left transition-colors hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
-                          isHighlighted ? 'animate-entry-highlight' : ''
+                          isHighlighted ? 'animate-entry-highlight' : idx >= 12 ? 'tx-row-cv' : ''
                         }`}
                       >
                         {selectMode && (
@@ -3080,7 +3226,7 @@ export default function App() {
 
                         <div className="min-w-0 flex-1">
                           <div className="flex min-w-0 items-center gap-2">
-                            <p className="truncate text-[14.5px] font-semibold text-[#F1F5F9]">
+                            <p className="truncate text-body font-semibold text-ink-primary">
                               {tx.note}
                             </p>
                             {isHighlighted && (
@@ -3089,7 +3235,7 @@ export default function App() {
                                   backgroundColor: 'var(--accent-soft)',
                                   color: 'var(--accent-text)',
                                 }}
-                                className="shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10.5px] font-semibold"
+                                className="shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-badge font-semibold"
                               >
                                 {highlightedReason === 'updated'
                                   ? t(lang, 'updatedEntry')
@@ -3097,25 +3243,15 @@ export default function App() {
                               </span>
                             )}
                           </div>
-                          <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-[#94A3B8]">
-                            <span className="shrink-0">{meta.label}</span>
-                            <span aria-hidden="true" className="shrink-0">·</span>
-                            <span className="shrink-0 whitespace-nowrap">
-                              {formatReadableDateTime(tx.date, tx.createdAt)}
+                          <div className="mt-0.5 flex items-center gap-1.5 text-meta text-ink-muted">
+                            <span className="truncate font-medium text-ink-secondary">
+                              {meta.label}
                             </span>
-                            {tx.paymentMode && (
-                              <>
-                                <span aria-hidden="true" className="shrink-0">·</span>
-                                <span className="min-w-0 truncate">
-                                  {tx.paymentMode === 'UPI/Online' ? 'UPI' : tx.paymentMode}
-                                </span>
-                              </>
-                            )}
                           </div>
                         </div>
 
                         <div className="shrink-0 text-right">
-                          <p className="text-[15px] font-semibold text-[#F8FAFC] tabular-nums">
+                          <p className="text-body font-semibold text-ink-primary tabular-nums">
                             {formatMoney(Math.abs(tx.amount), state.settings.currency, {
                               compact: true,
                             })}
@@ -3126,6 +3262,54 @@ export default function App() {
                   );
                 })
               )}
+
+              {/* Quiet separated related-category matches when searching (excluded from direct match total) */}
+              {searchQuery.trim() && relatedSearchTransactions.length > 0 && (
+                <>
+                  <div
+                    aria-hidden="true"
+                    className="flex items-center gap-2 px-3 pb-1 pt-3.5"
+                  >
+                    <span className="shrink-0 text-badge font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                      {relatedSectionLabel}
+                    </span>
+                    <span className="h-px flex-1 bg-white/[0.08]" />
+                  </div>
+                  {relatedSearchTransactions.slice(0, 10).map((tx) => {
+                    const meta = getCategoryMeta(tx.category as CategoryId);
+                    const smartEmoji = getSmartEmoji(tx.note, tx.category as CategoryId);
+                    return (
+                      <button
+                        key={`rel_${tx.id}`}
+                        type="button"
+                        onClick={() => setManualDraft(tx)}
+                        className="flex min-h-[62px] w-full select-none items-center gap-3 rounded-2xl px-2.5 py-2 text-left opacity-90 transition-colors hover:bg-white/[0.05] hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                      >
+                        <div
+                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-[18px]"
+                          style={{ backgroundColor: meta.bgTint }}
+                          aria-hidden="true"
+                        >
+                          {smartEmoji}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-body font-medium text-ink-secondary">
+                            {tx.note}
+                          </p>
+                          <p className="mt-0.5 truncate text-meta text-ink-muted">
+                            {meta.label} · {formatReadableDate(tx.date)}
+                          </p>
+                        </div>
+                        <p className="shrink-0 text-body font-medium text-ink-secondary tabular-nums">
+                          {formatMoney(Math.abs(tx.amount), state.settings.currency, {
+                            compact: true,
+                          })}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </>
+              )}
             </section>
 
             {/* Clean pagination button — auto-absorbs 1–3 orphan entries so there's never a lonely last row */}
@@ -3134,107 +3318,83 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setVisibleLimit((n) => n + PAGE_SIZE)}
-                  className="min-h-[42px] rounded-full border border-white/[0.1] bg-white/[0.06] px-5 text-[13px] font-medium text-[#E2E8F0] transition-colors hover:bg-white/[0.12] active:scale-95"
+                  className="min-h-[42px] rounded-full border border-[var(--border-subtle)] bg-white/[0.06] px-5 text-ui font-medium text-ink-secondary transition-colors hover:bg-white/[0.12] hover:text-ink-primary active:scale-95"
                 >
                   {t(lang, 'showMore')} {Math.min(PAGE_SIZE, filteredTransactions.length - effectiveLimit)}
                   {t(lang, 'more') ? ` ${t(lang, 'more')}` : ''}
-                  <span className="ml-1.5 text-[#64748B]">
+                  <span className="ml-1.5 text-ink-muted">
                     ({filteredTransactions.length - effectiveLimit} {t(lang, 'left')})
                   </span>
                 </button>
               </div>
             )}
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Pinned non-flickering 5-second stacked Undo toast (list never jumps!) */}
+      {/* Pinned non-flickering 5-second stacked Undo toast (shared high-contrast ToastBanner) */}
       {deletedStack.length > 0 && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-[148px] z-40 flex justify-center px-4">
-          <div
-            role="status"
-            className="animate-toast-in pointer-events-auto flex w-full max-w-[360px] items-center justify-between gap-3 rounded-2xl border border-white/[0.14] bg-[#161B26]/95 px-4 py-2.5 shadow-2xl backdrop-blur-md"
-          >
-            <span className="truncate text-[13px] text-[#E2E8F0]">
-              {deletedStack.length === 1
-                ? `Deleted ${deletedStack[0].note}`
-                : `Deleted ${deletedStack.length} entries`}
-            </span>
-            <button
-              type="button"
-              onClick={handleUndoDelete}
-              style={{ color: 'var(--accent-text)' }}
-              className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-full bg-white/[0.1] px-3 text-[12.5px] font-semibold hover:bg-white/[0.16]"
-            >
-              <Undo2 className="h-3.5 w-3.5" />
-              <span>{t(lang, 'undo')}</span>
-            </button>
-          </div>
-        </div>
+        <ToastBanner
+          message={
+            deletedStack.length === 1
+              ? `Deleted ${deletedStack[0].note}`
+              : `Deleted ${deletedStack.length} entries`
+          }
+          actionLabel={t(lang, 'undo')}
+          actionIcon={<Undo2 className="h-3.5 w-3.5" />}
+          actionVariant="subtle"
+          onAction={handleUndoDelete}
+          bottomClassName="bottom-[148px]"
+        />
       )}
 
       {/* 5-second Undo Edit toast */}
       {undoEdit && deletedStack.length === 0 && (
-        <div
-          role="status"
-          className="animate-toast-in fixed inset-x-0 bottom-[132px] z-40 flex justify-center px-4"
-        >
-          <div className="flex max-w-[360px] items-center gap-3 rounded-full border border-white/[0.14] bg-[#161B26]/95 px-4 py-2 text-[13px] text-white shadow-2xl backdrop-blur-md">
-            <span>Updated {undoEdit.note}</span>
-            <button
-              type="button"
-              onClick={() => {
-                const prevTx = undoEdit;
-                setUndoEdit(null);
-                setState((prev) => ({
-                  ...prev,
-                  transactions: prev.transactions.map((t) =>
-                    t.id === prevTx.id ? prevTx : t
-                  ),
-                }));
-                if (userRef.current) {
-                  pendingCloudDeletesRef.current.delete(prevTx.id);
-                  pendingCloudUpsertsRef.current.set(prevTx.id, prevTx);
-                  void upsertExpenseInCloud(userRef.current.uid, prevTx)
-                    .then(() => pendingCloudUpsertsRef.current.delete(prevTx.id))
-                    .catch(() => setSyncStatus('offline'));
-                }
-                showHint('Change undone.', 1800);
-              }}
-              style={{ color: 'var(--accent-text)' }}
-              className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-full bg-white/[0.1] px-3 text-[12.5px] font-semibold hover:bg-white/[0.16]"
-            >
-              <Undo2 className="h-3.5 w-3.5" />
-              <span>{t(lang, 'undo')}</span>
-            </button>
-          </div>
-        </div>
+        <ToastBanner
+          message={`Updated ${undoEdit.note}`}
+          actionLabel={t(lang, 'undo')}
+          actionIcon={<Undo2 className="h-3.5 w-3.5" />}
+          actionVariant="subtle"
+          bottomClassName="bottom-[140px]"
+          onAction={() => {
+            const prevTx = undoEdit;
+            setUndoEdit(null);
+            setState((prev) => ({
+              ...prev,
+              transactions: prev.transactions.map((t) =>
+                t.id === prevTx.id ? prevTx : t
+              ),
+            }));
+            if (userRef.current) {
+              pendingCloudDeletesRef.current.delete(prevTx.id);
+              pendingCloudUpsertsRef.current.set(prevTx.id, prevTx);
+              persistPendingQueue();
+              void upsertExpenseInCloud(userRef.current.uid, prevTx)
+                .then(() => {
+                  pendingCloudUpsertsRef.current.delete(prevTx.id);
+                  persistPendingQueue();
+                })
+                .catch(() => setSyncStatus('offline'));
+            }
+            showHint('Change undone.', 1800);
+          }}
+        />
       )}
 
-      {/* Clickable 6-second Reminder Saved action banner — jumps straight to highlighted reminder */}
+      {/* Clickable 6-second Reminder Saved action banner — wraps up to 2 lines, unmissable */}
       {reminderSavedBanner && deletedStack.length === 0 && !undoEdit && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-[148px] z-40 flex justify-center px-4">
-          <div
-            role="status"
-            className="animate-toast-in pointer-events-auto flex w-full max-w-[380px] items-center justify-between gap-2.5 rounded-2xl border border-white/[0.14] bg-[#161B26]/95 px-3.5 py-2.5 shadow-2xl backdrop-blur-md"
-          >
-            <span className="flex min-w-0 items-center gap-2 text-[12.5px] text-[#E2E8F0]">
-              <Bell className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--accent-text)' }} />
-              <span className="truncate">{reminderSavedBanner.label}</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                returnToSettingsRef.current = false;
-                openRemindersWithOptionalHighlight(reminderSavedBanner.id);
-              }}
-              style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-text)' }}
-              className="min-h-[32px] shrink-0 rounded-full px-3 text-[12px] font-semibold hover:opacity-90 active:scale-95"
-            >
-              View
-            </button>
-          </div>
-        </div>
+        <ToastBanner
+          icon={<Bell className="h-4 w-4" style={{ color: 'var(--accent-text)' }} />}
+          message={reminderSavedBanner.label}
+          actionLabel="View"
+          actionVariant="accent"
+          bottomClassName="bottom-[148px]"
+          onAction={() => {
+            returnToSettingsRef.current = false;
+            openRemindersWithOptionalHighlight(reminderSavedBanner.id);
+          }}
+        />
       )}
 
       {/* Unified Calm Bottom Voice Dock — completely hidden whenever searching so results get full screen */}
@@ -3246,6 +3406,7 @@ export default function App() {
           interimText={voice.interimText}
           livePills={livePills}
           statusHint={statusHint}
+          hideIdleLabel={!state.isDemo && state.transactions.length >= 2}
           onTapStartStop={() => {
             stopSpeaking();
             if (voice.isActive) {
@@ -3271,6 +3432,7 @@ export default function App() {
             voice.cancel();
             setManualDraft({});
           }}
+          onHeightChange={handleDockHeightChange}
         />
       )}
 
@@ -3305,6 +3467,7 @@ export default function App() {
         <ManualEntryDrawer
           currency={state.settings.currency}
           language={lang}
+          askWhenUnsure={state.settings.askWhenUnsure ?? true}
           selectedInterests={state.settings.selectedInterests}
           transactions={state.transactions}
           customQuickItems={state.settings.customQuickItems}
@@ -3424,6 +3587,7 @@ export default function App() {
               pendingCloudRemUpsertsRef.current.clear();
               pendingCloudRemDeletesRef.current.clear();
               pendingSettingsSyncRef.current = null;
+              clearOfflineQueue();
               setCloudUploadText(null);
               setPendingCloudMerge(null);
               setAuthError(null);
@@ -3555,6 +3719,7 @@ export default function App() {
               pendingCloudRemUpsertsRef.current.clear();
               pendingCloudRemDeletesRef.current.clear();
               pendingSettingsSyncRef.current = null;
+              clearOfflineQueue();
               setCloudUploadText(null);
             }
             runWithBusyOverlay('clearing', 500, () => {

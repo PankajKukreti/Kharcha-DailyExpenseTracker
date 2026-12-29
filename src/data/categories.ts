@@ -30,7 +30,7 @@ export const CATEGORIES: readonly CategoryMeta[] = [
   { id: 'Entertainment', label: 'Fun', emoji: '🎬', color: '#F472B6', bgTint: 'rgba(244,114,182,0.16)', defaultType: 'expense' },
   { id: 'Shopping', label: 'Shopping', emoji: '🛍️', color: '#A78BFA', bgTint: 'rgba(167,139,250,0.16)', defaultType: 'expense' },
   { id: 'Transport', label: 'Transport', emoji: '🚕', color: '#38BDF8', bgTint: 'rgba(56,189,248,0.16)', defaultType: 'expense' },
-  { id: 'Groceries', label: 'Groceries', emoji: '🛒', color: '#22C55E', bgTint: 'rgba(34,197,94,0.16)', defaultType: 'expense' },
+  { id: 'Groceries', label: 'Household', emoji: '🛒', color: '#22C55E', bgTint: 'rgba(34,197,94,0.16)', defaultType: 'expense' },
   { id: 'Bills', label: 'Bills & Utilities', emoji: '⚡', color: '#EAB308', bgTint: 'rgba(234,179,8,0.16)', defaultType: 'expense' },
   { id: 'Income', label: 'Income', emoji: '💰', color: '#10B981', bgTint: 'rgba(16,185,129,0.18)', defaultType: 'income' },
   { id: 'Other', label: 'Other', emoji: '✨', color: '#94A3B8', bgTint: 'rgba(148,163,184,0.16)', defaultType: 'expense' },

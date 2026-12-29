@@ -70,10 +70,10 @@ export function InterestOnboarding({
           </div>
 
           <div>
-            <h2 className="text-[22px] font-semibold tracking-[-0.02em] text-white">
+            <h2 className="text-title font-semibold tracking-[-0.01em] text-ink-primary">
               {phase === 'loading' ? 'Loading your preferences…' : 'Everything is set!'}
             </h2>
-            <p className="mt-1.5 text-[14px] text-[#94A3B8]">
+            <p className="mt-1.5 text-ui text-ink-muted">
               {phase === 'loading'
                 ? 'Preparing quick items like Netflix, Coffee & Rides'
                 : 'Your tracker is ready for voice and quick taps.'}
@@ -91,7 +91,7 @@ export function InterestOnboarding({
   }
 
   return (
-    <div className="fixed inset-0 z-[90] flex flex-col bg-[#080A0E] text-[#F1F5F9]">
+    <div className="fixed inset-0 z-[90] flex flex-col bg-[#080A0E] text-ink-primary">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,rgba(249,115,22,0.14)_0%,rgba(15,23,42,0.28)_30%,#080A0E_70%)]"
@@ -99,21 +99,23 @@ export function InterestOnboarding({
 
       <div className="relative z-10 mx-auto flex h-full w-full max-w-[460px] flex-col px-5 pb-[max(24px,env(safe-area-inset-bottom))] pt-[max(24px,env(safe-area-inset-top))]">
         <div className="flex items-center justify-between">
-          <span className="text-[16px] font-semibold text-white">Personalize Kharcha</span>
+          <span className="text-body font-semibold text-ink-primary">
+            Personalize Kharcha
+          </span>
           <button
             type="button"
             onClick={onSkip}
             aria-label="Go back without hiding personalize"
-            className="min-h-[40px] rounded-full px-3 text-[13.5px] font-medium text-[#94A3B8] hover:text-white"
+            className="min-h-[40px] rounded-full px-3 text-ui font-medium text-ink-muted hover:text-ink-primary"
           >
             Back
           </button>
         </div>
 
-        <h1 className="mt-4 text-[26px] font-bold leading-tight tracking-[-0.02em] text-white">
+        <h1 className="mt-4 text-[clamp(1.4rem,5vw,1.65rem)] font-bold leading-tight tracking-[-0.02em] text-ink-primary">
           What do you spend on most?
         </h1>
-        <p className="mt-1.5 text-[14px] text-[#94A3B8]">
+        <p className="mt-1.5 text-ui text-ink-muted">
           Pick a few to tailor quick items — you can edit or reset anytime in Settings.
         </p>
 
@@ -125,10 +127,10 @@ export function InterestOnboarding({
                 key={preset.id}
                 type="button"
                 onClick={() => toggle(preset.id)}
-                className={`relative flex flex-col items-start rounded-2xl border p-3.5 text-left transition-all duration-200 ${
+                className={`relative flex flex-col items-start rounded-[var(--radius-card)] border p-3.5 text-left transition-all duration-200 ${
                   active
-                    ? 'border-[#F97316] bg-[#F97316]/15 shadow-[0_8px_24px_rgba(249,115,22,0.18)]'
-                    : 'border-white/[0.08] bg-[#12161F] hover:border-white/[0.2]'
+                    ? 'border-[var(--accent-bright)] bg-[var(--accent-soft)] shadow-[0_8px_24px_var(--accent-soft)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-white/[0.2]'
                 }`}
               >
                 <div className="flex w-full items-center justify-between">
@@ -136,13 +138,18 @@ export function InterestOnboarding({
                     {preset.emoji}
                   </span>
                   {active && (
-                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#F97316] text-white">
+                    <span
+                      className="flex h-5 w-5 items-center justify-center rounded-full text-white"
+                      style={{ backgroundColor: 'var(--accent)' }}
+                    >
                       <Check className="h-3.5 w-3.5 stroke-[3]" />
                     </span>
                   )}
                 </div>
-                <p className="mt-2.5 text-[14.5px] font-semibold text-white">{preset.title}</p>
-                <p className="mt-0.5 line-clamp-1 text-[11.5px] text-[#94A3B8]">
+                <p className="mt-2.5 text-ui font-semibold text-ink-primary">
+                  {preset.title}
+                </p>
+                <p className="mt-0.5 line-clamp-1 text-meta text-ink-muted">
                   {preset.suggestedItems.slice(0, 3).join(' · ')}
                 </p>
               </button>
@@ -154,7 +161,8 @@ export function InterestOnboarding({
           type="button"
           disabled={selected.length === 0}
           onClick={() => setPhase('loading')}
-          className="mt-2 min-h-[52px] w-full rounded-2xl bg-[#EA580C] text-[15px] font-semibold text-white transition-colors hover:bg-[#C2410C] disabled:cursor-not-allowed disabled:bg-white/[0.1] disabled:text-[#64748B]"
+          style={selected.length > 0 ? { backgroundColor: 'var(--accent)' } : undefined}
+          className="mt-2 min-h-[48px] w-full rounded-[14px] text-body font-semibold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:bg-white/[0.1] disabled:text-ink-muted"
         >
           {selected.length === 0 ? 'Select at least 1' : `Set up my tracker (${selected.length})`}
         </button>

@@ -148,16 +148,16 @@ export class ErrorBoundary extends Component<Props, State> {
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,rgba(245,158,11,0.16)_0%,rgba(15,23,42,0.22)_30%,rgba(8,10,14,0)_65%)]"
           />
-          <div className="relative z-10 w-full max-w-[380px] rounded-[28px] border border-white/[0.1] bg-[#121620] p-6 shadow-2xl">
+          <div className="relative z-10 w-full max-w-[380px] rounded-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)] p-6 shadow-2xl">
             <img
               src="/pwa-192x192.png"
               alt="Kharcha icon"
               className="mx-auto mb-4 h-14 w-14 rounded-2xl border border-white/[0.14]"
             />
-            <h1 className="text-[20px] font-semibold text-white">
+            <h1 className="text-title font-semibold text-ink-primary">
               {loopStopped ? 'This step hit an error' : t(lang, 'crashTitle')}
             </h1>
-            <p className="mt-2 text-[14px] leading-relaxed text-[#94A3B8]">
+            <p className="mt-2 text-ui leading-relaxed text-ink-muted">
               {retrying
                 ? 'Checking once more automatically…'
                 : loopStopped
@@ -169,14 +169,14 @@ export class ErrorBoundary extends Component<Props, State> {
               <button
                 type="button"
                 onClick={this.handleTryAgain}
-                className="min-h-[48px] w-full rounded-2xl bg-[#EA580C] px-5 text-[15px] font-semibold text-white transition-opacity duration-500 ease-in-out hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FDE68A]"
+                className="min-h-[46px] w-full rounded-[14px] bg-[#EA580C] px-5 text-body font-semibold text-white transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FDE68A]"
               >
                 {t(lang, 'tryAgain')}
               </button>
               <button
                 type="button"
                 onClick={this.handleGoHome}
-                className="min-h-[48px] w-full rounded-2xl bg-white/[0.08] px-5 text-[15px] font-medium text-[#E2E8F0] transition-colors duration-500 ease-in-out hover:bg-white/[0.14] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                className="min-h-[46px] w-full rounded-[14px] bg-white/[0.08] px-5 text-body font-medium text-ink-secondary transition-colors hover:bg-white/[0.14] hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
               >
                 {t(lang, 'goHome')}
               </button>
@@ -185,7 +185,7 @@ export class ErrorBoundary extends Component<Props, State> {
                   type="button"
                   onClick={() => void this.handleSendReport()}
                   disabled={reportStatus === 'sending' || reportStatus === 'sent'}
-                  className="min-h-[44px] w-full rounded-2xl border border-white/[0.14] bg-transparent px-4 text-[13.5px] font-medium text-[#FDE68A] transition-colors duration-500 ease-in-out hover:bg-white/[0.06] disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FDE68A]"
+                  className="min-h-[44px] w-full rounded-[14px] border border-[var(--border-subtle)] bg-transparent px-4 text-ui font-medium text-[#FDE68A] transition-colors hover:bg-white/[0.06] disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FDE68A]"
                 >
                   {reportStatus === 'sending'
                     ? 'Sending report…'
@@ -199,7 +199,7 @@ export class ErrorBoundary extends Component<Props, State> {
             {reportMessage && (
               <p
                 role="status"
-                className={`mt-3 text-[12.5px] leading-relaxed ${
+                className={`mt-3 text-meta leading-relaxed ${
                   reportStatus === 'sent' ? 'text-[#86EFAC]' : 'text-[#FCA5A5]'
                 }`}
               >
@@ -208,19 +208,19 @@ export class ErrorBoundary extends Component<Props, State> {
             )}
 
             {diagnostic && (
-              <div className="mt-4 border-t border-white/[0.08] pt-3">
-                <p className="text-[11.5px] text-[#94A3B8]">
+              <div className="mt-4 border-t border-[var(--border-subtle)] pt-3">
+                <p className="text-meta text-ink-muted">
                   Only technical error info is sent — never your expenses, notes, or email.
                 </p>
                 <button
                   type="button"
                   onClick={() => this.setState((prev) => ({ showDetails: !prev.showDetails }))}
-                  className="mt-1.5 min-h-[36px] text-[12px] font-medium text-[#CBD5E1] underline-offset-4 hover:underline"
+                  className="mt-1.5 min-h-[36px] text-meta font-medium text-ink-secondary underline-offset-4 hover:underline"
                 >
                   {showDetails ? 'Hide report details' : 'See report details'}
                 </button>
                 {showDetails && (
-                  <pre className="mt-2 max-h-[160px] overflow-auto rounded-xl border border-white/[0.08] bg-black/40 p-3 text-left text-[11px] leading-relaxed text-[#CBD5E1] whitespace-pre-wrap break-words">
+                  <pre className="mt-2 max-h-[160px] overflow-auto rounded-xl border border-[var(--border-subtle)] bg-black/40 p-3 text-left text-badge leading-relaxed text-ink-secondary whitespace-pre-wrap break-words">
                     {formatDiagnosticText(diagnostic)}
                   </pre>
                 )}

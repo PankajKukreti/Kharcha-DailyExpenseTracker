@@ -23,7 +23,7 @@ export function CategoryBar({
   if (breakdown.length === 0) {
     return (
       <section aria-label="Monthly category breakdown" className="px-1">
-        <p className="text-[12px] text-[#64748B]">
+        <p className="text-meta text-ink-muted">
           Top spending breakdown appears once you add an expense.
         </p>
       </section>
@@ -34,9 +34,8 @@ export function CategoryBar({
 
   return (
     <section aria-label="Monthly category breakdown" className="px-1">
-      <div className="mb-2 flex items-center justify-between text-[12px] text-[#94A3B8]">
-        <span className="font-medium text-[#CBD5E1]">Top spending this month</span>
-        <span>Tap a category to filter</span>
+      <div className="mb-2 flex items-center justify-between text-meta text-ink-muted">
+        <span className="font-medium text-ink-secondary">Top spending this month</span>
       </div>
 
       {/* Compact horizontal stacked breakdown bar */}
@@ -75,7 +74,7 @@ export function CategoryBar({
       </div>
 
       {/* Unboxed clean typographic breakdown row (no pill soup) */}
-      <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px] text-[#CBD5E1]">
+      <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-meta text-ink-secondary">
         {top.map((item) => {
           const meta = getCategoryMeta(item.category);
           const normalizedActive =
@@ -99,7 +98,7 @@ export function CategoryBar({
               }
               style={{ opacity: isMuted ? 0.32 : 1 }}
               className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-1 py-0.5 transition-opacity duration-200 active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/40 ${
-                isActive ? 'font-semibold text-white' : 'text-[#94A3B8] hover:text-white'
+                isActive ? 'font-semibold text-ink-primary' : 'text-ink-muted hover:text-ink-primary'
               }`}
             >
               <span
@@ -110,7 +109,7 @@ export function CategoryBar({
               <span>{meta.label}</span>
               <span
                 className={`tabular-nums ${
-                  isActive ? 'text-white' : isMuted ? 'text-[#94A3B8]' : 'text-[#E2E8F0]'
+                  isActive ? 'text-ink-primary' : isMuted ? 'text-ink-muted' : 'text-ink-secondary'
                 }`}
               >
                 {formatMoney(item.amount, currency, { compact: true })}

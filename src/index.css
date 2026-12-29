@@ -2,6 +2,25 @@
 
 @theme {
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+
+  /* Dynamic Material-3-inspired type scale (rem respects system phone DPI / font-size) */
+  --text-hero: clamp(1.75rem, 6vw, 2.35rem);
+  --text-hero--line-height: 1.08;
+  --text-title: clamp(1.0625rem, 2.6vw, 1.125rem);
+  --text-title--line-height: 1.3;
+  --text-body: 0.9375rem;
+  --text-body--line-height: 1.4;
+  --text-ui: 0.875rem;
+  --text-ui--line-height: 1.35;
+  --text-meta: 0.75rem;
+  --text-meta--line-height: 1.35;
+  --text-badge: 0.6875rem;
+  --text-badge--line-height: 1.25;
+
+  /* 3-level ink hierarchy (true contrast — only important text is bright white) */
+  --color-ink-primary: #f1f5f9;
+  --color-ink-secondary: #a8b5c7;
+  --color-ink-muted: #7c8ba1;
 }
 
 :root,
@@ -29,17 +48,22 @@
   --hl-ring-a: rgba(251, 191, 36, 0.85);
   --hl-ring-b: rgba(251, 146, 60, 0.55);
 
-  /* Shared Figma-style design tokens (change once, updates everywhere) */
+  /* Shared surfaces & radii (2 radii + pill) */
   --surface-card: #11141b;
   --surface-sheet: #11151e;
   --surface-inset: #0b0e15;
   --border-subtle: rgba(255, 255, 255, 0.09);
-  --text-title: 16.5px;
-  --text-body: 13.5px;
-  --text-meta: 12px;
-  --radius-card: 16px;
+
+  /* 2 radii + pill */
+  --radius-card: 20px;
   --radius-sheet: 28px;
   --radius-pill: 9999px;
+
+  /* Standardized adaptive motion scale */
+  --motion-fast: 140ms;
+  --motion-base: 220ms;
+  --motion-sheet: 300ms;
+  --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 [data-theme='blue'] {
@@ -108,8 +132,14 @@ body,
 #root input,
 #root select {
   transition-property: color, background-color, border-color, box-shadow, opacity, transform;
-  transition-duration: 180ms;
-  transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition-duration: var(--motion-fast);
+  transition-timing-function: var(--ease-standard);
+}
+
+/* Skip layout/paint for far off-screen expense rows on long histories */
+.tx-row-cv {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 66px;
 }
 
 .no-scrollbar {
@@ -299,15 +329,15 @@ body,
 }
 
 .animate-pill-pop {
-  animation: pillPopIn 500ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: pillPopIn var(--motion-base) var(--ease-standard) forwards;
 }
 
 .animate-sheet-up {
-  animation: sheetSlideUp 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: sheetSlideUp var(--motion-sheet) var(--ease-standard) forwards;
 }
 
 .animate-fade-in {
-  animation: fadeInSoft 500ms ease-in-out forwards;
+  animation: fadeInSoft var(--motion-base) var(--ease-standard) forwards;
 }
 
 .animate-countdown-shrink {
@@ -393,7 +423,7 @@ body,
 }
 
 .animate-toast-in {
-  animation: toastPop 500ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: toastPop var(--motion-base) var(--ease-standard) forwards;
 }
 
 /* Smooth human-feeling unfold & settle list transition on filter/category change */
@@ -413,7 +443,7 @@ body,
 
 .animate-filter-slide {
   transform-origin: top center;
-  animation: filterListSlide 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: filterListSlide var(--motion-base) var(--ease-standard) forwards;
 }
 
 /* Directional horizontal slide when swiping months, filter pills, or guide steps */
@@ -460,19 +490,19 @@ body,
 }
 
 .animate-slide-from-right {
-  animation: slideFromRight 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: slideFromRight var(--motion-base) var(--ease-standard) forwards;
 }
 
 .animate-slide-from-left {
-  animation: slideFromLeft 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: slideFromLeft var(--motion-base) var(--ease-standard) forwards;
 }
 
 .animate-bump-right {
-  animation: bumpRight 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: bumpRight var(--motion-base) var(--ease-standard);
 }
 
 .animate-bump-left {
-  animation: bumpLeft 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: bumpLeft var(--motion-base) var(--ease-standard);
 }
 
 /* Silky squeeze/open accordion for mobile Details card */
@@ -482,9 +512,9 @@ body,
   opacity: 0;
   transform: translateY(-6px);
   transition:
-    grid-template-rows 360ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 300ms ease-in-out,
-    transform 340ms cubic-bezier(0.22, 1, 0.36, 1);
+    grid-template-rows var(--motion-sheet) var(--ease-standard),
+    opacity var(--motion-base) var(--ease-standard),
+    transform var(--motion-sheet) var(--ease-standard);
 }
 .summary-accordion[data-open='true'] {
   grid-template-rows: 1fr;
@@ -627,6 +657,33 @@ body,
   animation: breadcrumbPulse 1.8s ease-out infinite;
 }
 
+/* Pause ambient animations when tab/app is backgrounded to save battery */
+[data-app-hidden='true'] .animate-orb-morph,
+[data-app-hidden='true'] .animate-orb-morph-fast,
+[data-app-hidden='true'] .animate-orb-breathe,
+[data-app-hidden='true'] .animate-orb-ring,
+[data-app-hidden='true'] .animate-orb-ring-delayed,
+[data-app-hidden='true'] .animate-edge-wash,
+[data-app-hidden='true'] .animate-breadcrumb-pulse,
+[data-app-hidden='true'] .seasonal-snow,
+[data-app-hidden='true'] .seasonal-rise,
+[data-app-hidden='true'] .seasonal-burst,
+[data-app-hidden='true'] .seasonal-twinkle,
+[data-app-hidden='true'] .seasonal-glow,
+[data-app-hidden='true'] .seasonal-rain {
+  animation-play-state: paused !important;
+}
+
+/* Low-power device fallback: keep taps & sheets crisp, dial down continuous background effects */
+[data-motion='lite'] .animate-orb-morph,
+[data-motion='lite'] .animate-orb-breathe,
+[data-motion='lite'] .animate-edge-wash {
+  animation: none !important;
+}
+[data-motion='lite'] .seasonal-backdrop {
+  display: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-orb-morph,
   .animate-orb-morph-fast,
@@ -637,6 +694,7 @@ body,
   .animate-pill-pop,
   .animate-sheet-up,
   .animate-fade-in,
+  .animate-toast-in,
   .animate-countdown-shrink,
   .animate-check-pop,
   .animate-skeleton-pulse,

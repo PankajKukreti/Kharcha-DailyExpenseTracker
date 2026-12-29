@@ -7,6 +7,54 @@ export interface VersionLogEntry {
 // Keep entries short, user-facing feature names so anyone can scan what changed.
 export const VERSION_HISTORY: ReadonlyArray<VersionLogEntry> = [
   {
+    version: '11.7.3',
+    items: [
+      'Smart split Search: direct matches & honest total on top, related items cleanly separated under More in <Category>',
+      'Short-query guard (1–2 letters match word-starts only) & Search now scans all months even while viewing a past month',
+      'Calm neutral gray styling for inactive shortcut chips (e.g. Uber ×) & hide conflicting temp category tab while searching',
+      'Optional Ask when unsure toggle in Settings: highlights category picker once for new words and remembers your choice',
+      'Neutral midday timestamp for backdated entries & grocery alias updated to Household',
+    ],
+  },
+  {
+    version: '11.7.2',
+    items: [
+      'Persistent offline sync queue (survives closing or restarting while offline) with calm Saved feedback',
+      'Standardized adaptive motion tokens, low-power device mode, background tab pause, and off-screen row virtualization',
+      'Smart Mic Help adapts for embedded previews (Copy link), iOS Safari, Android Chrome, and desktop + keyboard-mic fallback tip',
+      'Cleaner Home screen: time & payment mode tucked inside Edit entry, month comparison inside Details, calmer VoiceDock & CategoryBar',
+    ],
+  },
+  {
+    version: '11.7.1',
+    items: [
+      'Dynamic @theme type scale (rem/clamp, respects phone DPI/font size) & true 3-level ink contrast across every screen',
+      'Exact-day expense headers (TODAY, YESTERDAY, DEC 20) so dates never repeat on rows',
+      'Shared high-contrast ToastBanner (wraps cleanly so Reminder/Undo messages never cut off)',
+      'Standardized Reminders sheet onto the same compact grouped list-row style as Home & Settings',
+      'Renamed Groceries label to Household + expanded daily Indian household & bill auto-categorize words',
+    ],
+  },
+  {
+    version: '11.7.0',
+    items: [
+      'Unified design system across every screen (6-step type scale, 3-level ink hierarchy, consistent radii)',
+      'All modals unified onto shared SheetShell with swipe-down dismiss',
+      'Tap or hover the budget progress bar to reveal % used & % left',
+      'Calmer Month pace card, wider desktop left column (420px), and distinct category vs. date ink',
+      'Revamped Add/Edit entry drawer: plain header, decimal (.) keypad (hold ⌫ to clear), 3×3 category grid, slim date row, safer footer Delete & Add again today',
+      'Revamped Settings sheet: priority-ordered grouped cards, top-right Refresh update button, and readable 12px version link',
+    ],
+  },
+  {
+    version: '11.6.1',
+    items: [
+      'Dynamic viewport-fit desktop split layout (only the expense list scrolls)',
+      'Auto-measured bottom dock clearance (zero hardcoded spacing, zero phantom scrollbar)',
+      'Subtle desktop-only Month pace card (daily avg, safe pace, biggest expense) & Upcoming reminders preview',
+    ],
+  },
+  {
     version: '11.6.0',
     items: [
       'Exact entry time display (e.g. Today, 5:02 PM) & day/time search (milk 24 dec, milk 5pm)',
@@ -111,7 +159,6 @@ export const FUTURE_LIST: ReadonlyArray<string> = [
   'Bookmark star toggle inside entry popup & Saved filter pill',
   'Optional extra memo field on an entry',
   'Break up App.tsx into smaller modular hooks & components',
-  'Unify remaining older modals onto shared SheetShell & design tokens',
   'Direct Google Sheets live sync (requires Drive/Sheets OAuth review)',
   'Dedicated Statistics view',
 ] as const;

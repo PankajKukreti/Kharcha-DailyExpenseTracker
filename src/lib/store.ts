@@ -24,6 +24,7 @@ export interface AppSettings {
   autoListenOnOpen: boolean;
   soundEnabled: boolean;
   voiceRepliesEnabled: boolean;
+  askWhenUnsure?: boolean;
   hasCompletedOnboarding: boolean;
   hasSeenGuide: boolean;
   accentTheme: AccentTheme;
@@ -52,6 +53,7 @@ export function createDefaultSettings(currency = detectDefaultCurrency()): AppSe
     autoListenOnOpen: false,
     soundEnabled: true,
     voiceRepliesEnabled: true,
+    askWhenUnsure: true,
     hasCompletedOnboarding: false,
     hasSeenGuide: false,
     accentTheme: 'amber',
@@ -102,6 +104,9 @@ export function mergeSafeSettings(
   }
   if (typeof incoming.voiceRepliesEnabled === 'boolean') {
     next.voiceRepliesEnabled = incoming.voiceRepliesEnabled;
+  }
+  if (typeof incoming.askWhenUnsure === 'boolean') {
+    next.askWhenUnsure = incoming.askWhenUnsure;
   }
   if (typeof incoming.hasCompletedOnboarding === 'boolean') {
     next.hasCompletedOnboarding = incoming.hasCompletedOnboarding;
@@ -374,13 +379,22 @@ export function saveAppState(state: AppState): boolean {
 export function createTransaction(
   partial: Omit<Transaction, 'id' | 'createdAt'>
 ): Transaction {
+  const todayISO = toLocalDateISO();
+  let createdAt = Date.now();
+  if (partial.date && partial.date !== todayISO) {
+    const [y, m, d] = partial.date.split('-').map(Number);
+    if (y && m && d) {
+      // Neutral midday timestamp avoids stamping today's clock time onto backdated entries
+      createdAt = new Date(y, m - 1, d, 12, 0, 0, 0).getTime() + (Date.now() % 1000);
+    }
+  }
   return {
     ...partial,
     amount: Math.abs(Number(partial.amount) || 0),
     type: 'expense',
     category: partial.category === 'Income' ? 'Other' : partial.category,
     id: makeId(),
-    createdAt: Date.now(),
+    createdAt,
   };
 }
 

@@ -346,12 +346,12 @@ const CATEGORY_RULES: Array<{ category: CategoryId; pattern: RegExp }> = [
   {
     category: 'Groceries',
     pattern:
-      /\b(grocer(?:y|ies)|supermarket|milk|doodh|bread|eggs?|veggies?|vegetables?|sabzi|fruits?|apples?|bananas?|onions?|tomato(?:es)?|potato(?:es)?|rice|flour|atta|oil|sugar|salt|spices?|kirana|bigbasket|blinkit|instamart|zepto|walmart|costco|whole foods|aldi|trader joe|paneer|butter|cheese|yogurt|curd|soaps?|detergents?|shampoos?)\b/i,
+      /\b(grocer(?:y|ies)|household|ration|supermarket|milk|doodh|bread|eggs?|veggies?|vegetables?|sabzi|fruits?|apples?|bananas?|onions?|tomato(?:es)?|potato(?:es)?|rice|flour|atta|aata|dahi|masala|oil|sugar|salt|spices?|kirana|bigbasket|blinkit|instamart|zepto|walmart|costco|whole foods|aldi|trader joe|paneer|butter|cheese|yogurt|curd|soaps?|detergents?|shampoos?|maids?|cooks?|househelp|cleaners?|laundry|ironing|dhobi|brooms?|jhadu|mops?|pocha|pochha|wipers?|tissues?|toilet paper|garbage|plumbers?|electricians?|carpenters?|diapers?|baby)\b/i,
   },
   {
     category: 'Bills',
     pattern:
-      /\b(rent|electricity|power|electric|water bill|water|gas bill|cooking gas|cylinders?|wifi|wi-fi|internet|broadband|phone bill|utilit(?:y|ies)|insurance|tax(?:es)?|emi|loans?|mortgage|maintenance|society|factura|alquiler|luz|agua|bijli|kiraya)\b/i,
+      /\b(rent|electricity|power|electric|water bill|water|gas bill|cooking gas|cylinders?|wifi|wi-fi|internet|broadband|phone bill|postpaid|dth|cable|tata sky|school fees?|tuition|society fees?|newspaper|utilit(?:y|ies)|insurance|tax(?:es)?|emi|loans?|mortgage|maintenance|society|factura|alquiler|luz|agua|bijli|kiraya)\b/i,
   },
   {
     category: 'Health',
@@ -598,7 +598,7 @@ const ITEM_ALIASES: ReadonlyArray<{ spoken: string; canonical: string; category:
   { spoken: 'gasoline', canonical: 'Fuel', category: 'Transport' },
   { spoken: 'wifi', canonical: 'Internet', category: 'Bills' },
   { spoken: 'wi-fi', canonical: 'Internet', category: 'Bills' },
-  { spoken: 'grocery', canonical: 'Groceries', category: 'Groceries' },
+  { spoken: 'grocery', canonical: 'Household', category: 'Groceries' },
   { spoken: 'vegetables', canonical: 'Veggies', category: 'Groceries' },
   { spoken: 'vegetable', canonical: 'Veggies', category: 'Groceries' },
   { spoken: 'sabzi', canonical: 'Veggies', category: 'Groceries' },
@@ -1203,8 +1203,8 @@ const RELATED_CATEGORY_TERMS: Record<CategoryId, string[]> = {
   Entertainment: ['fun', 'movie', 'movies', 'cinema', 'entertainment', 'game', 'gaming', 'travel', 'trip', 'trips', 'vacation', 'holiday', 'hotel', 'flight', 'outing'],
   Shopping: ['shopping', 'shop', 'clothes', 'style', 'impulse', 'gift', 'gifts', 'order', 'orders', 'gadgets', 'electronics'],
   Transport: ['transport', 'commute', 'ride', 'rides', 'cab', 'taxi', 'auto', 'fuel', 'petrol', 'uber', 'ola', 'metro'],
-  Groceries: ['groceries', 'grocery', 'home', 'kirana', 'vegetables', 'veggies', 'sabzi', 'milk', 'doodh', 'daily'],
-  Bills: ['bills', 'bill', 'utility', 'utilities', 'rent', 'wifi', 'internet', 'electricity', 'water', 'mobile'],
+  Groceries: ['groceries', 'grocery', 'household', 'home', 'kirana', 'ration', 'vegetables', 'veggies', 'sabzi', 'milk', 'doodh', 'daily', 'maid', 'laundry', 'diaper', 'diapers', 'pocha', 'jhadu', 'cleaning'],
+  Bills: ['bills', 'bill', 'utility', 'utilities', 'rent', 'wifi', 'internet', 'electricity', 'water', 'mobile', 'dth', 'cable', 'postpaid', 'tuition', 'newspaper'],
   Income: ['income', 'salary', 'earned', 'refund', 'bonus', 'cashback', 'received'],
   Other: ['other', 'misc'],
 };
@@ -1252,63 +1252,95 @@ const SEARCH_SYNONYM_GROUPS: ReadonlyArray<readonly string[]> = [
   ['rice', 'chawal', 'basmati'],
 ];
 
+export type SearchMatchTier = 'direct' | 'related' | 'none';
+
+const CATEGORY_DISPLAY_TERMS: Record<CategoryId, string[]> = {
+  Subscriptions: ['plans', 'plan', 'subscriptions', 'subscription'],
+  Food: ['food'],
+  Health: ['health'],
+  Entertainment: ['fun', 'entertainment'],
+  Shopping: ['shopping'],
+  Transport: ['transport'],
+  Groceries: ['household', 'groceries', 'grocery'],
+  Bills: ['bills', 'bill', 'utilities', 'utility'],
+  Income: ['income'],
+  Other: ['other'],
+};
+
 function matchSingleSearchToken(
   tx: { note: string; category: CategoryId; paymentMode?: PaymentMode; amount: number },
   token: string,
   allowCategoryFallback: boolean
-): boolean {
+): SearchMatchTier {
   const noteLower = tx.note.toLowerCase();
   const noteWords = noteLower.split(/[\s,&/-]+/).filter(Boolean);
   const modeLower = (tx.paymentMode ?? '').toLowerCase();
 
   // Numeric amount match for standalone numeric tokens (e.g. "205")
   if (/^\d+(?:\.\d+)?$/.test(token)) {
-    return String(tx.amount).startsWith(token) || String(Math.round(tx.amount)) === token;
+    return String(tx.amount).startsWith(token) || String(Math.round(tx.amount)) === token
+      ? 'direct'
+      : 'none';
   }
 
-  // Direct word-start match on note or payment mode
+  // Direct word-start match on note, payment mode, or explicit category name/label
   if (noteLower.startsWith(token) || noteWords.some((w) => w.startsWith(token))) {
-    return true;
+    return 'direct';
   }
   if (
     modeLower &&
     (modeLower.startsWith(token) || modeLower.split(/[\s/]+/).some((w) => w.startsWith(token)))
   ) {
-    return true;
+    return 'direct';
   }
 
-  // Synonym group match (e.g. "gas" <-> "cylinder" <-> "lpg", "doodh" <-> "milk")
+  const catDisplayTerms = CATEGORY_DISPLAY_TERMS[tx.category] ?? [];
+  if (
+    tx.category.toLowerCase().startsWith(token) ||
+    catDisplayTerms.some((term) => term.startsWith(token) || (token.length >= 4 && token === term))
+  ) {
+    return 'direct';
+  }
+
+  // Short-query guard: 1-2 letter queries match ONLY direct word-starts (never synonyms/related)
+  if (token.length < 3) {
+    return 'none';
+  }
+
+  // Synonym group match (e.g. "gas" <-> "cylinder" <-> "lpg", "doodh" <-> "milk", "tea" <-> "chai")
   for (const group of SEARCH_SYNONYM_GROUPS) {
     const tokenInGroup = group.some((g) => g.startsWith(token) || token === g);
-    if (tokenInGroup && noteWords.some((w) => group.some((g) => w.startsWith(g) || g.startsWith(w)))) {
-      return true;
+    if (
+      tokenInGroup &&
+      noteWords.some((w) => w.length >= 3 && group.some((g) => w.startsWith(g) || g.startsWith(w)))
+    ) {
+      return 'direct';
     }
   }
 
   // Alias match (e.g. searching "chai" matches saved "Tea")
   const alias = findAliasMatch(token);
   if (alias && noteLower.includes(alias.canonical.toLowerCase())) {
-    return true;
+    return 'direct';
   }
   for (const a of ITEM_ALIASES) {
     if (a.spoken.startsWith(token) && noteLower.includes(a.canonical.toLowerCase())) {
-      return true;
+      return 'direct';
     }
     if (a.canonical.toLowerCase().startsWith(token) && noteLower.includes(a.spoken)) {
-      return true;
+      return 'direct';
     }
   }
 
-  // Related-category match (only when single token or category itself starts with token)
+  // Related-category items (kept SEPARATE below a divider so totals & direct matches stay honest!)
   if (allowCategoryFallback) {
     const terms = RELATED_CATEGORY_TERMS[tx.category] ?? [];
-    if (tx.category.toLowerCase().startsWith(token)) return true;
-    if (terms.some((t) => t.startsWith(token) || token.includes(t))) {
-      return true;
+    if (terms.some((t) => t.startsWith(token) || (t.length >= 3 && token.includes(t)))) {
+      return 'related';
     }
   }
 
-  return false;
+  return 'none';
 }
 
 // Word-start + multi-word + synonym + year/month/day/time search
@@ -1333,7 +1365,7 @@ function matchesTimeFilter(
   return true;
 }
 
-export function smartSearchMatches(
+export function classifySearchMatch(
   tx: {
     note: string;
     category: CategoryId;
@@ -1343,29 +1375,31 @@ export function smartSearchMatches(
     createdAt?: number;
   },
   rawQuery: string
-): boolean {
+): SearchMatchTier {
   const query = rawQuery.trim().toLowerCase();
-  if (!query) return true;
+  if (!query) return 'direct';
 
   // Smart quick search phrases ("over 500", "above 500", "under 100", "below 100", "yesterday", "today")
   const overMatch = query.match(/^(?:over|above|>)\s*(\d+(?:\.\d+)?)$/);
   if (overMatch) {
-    return Math.abs(tx.amount) >= Number(overMatch[1]);
+    return Math.abs(tx.amount) >= Number(overMatch[1]) ? 'direct' : 'none';
   }
   const underMatch = query.match(/^(?:under|below|<)\s*(\d+(?:\.\d+)?)$/);
   if (underMatch) {
-    return Math.abs(tx.amount) <= Number(underMatch[1]);
+    return Math.abs(tx.amount) <= Number(underMatch[1]) ? 'direct' : 'none';
   }
   if (query === 'yesterday' && tx.date) {
-    return tx.date === shiftLocalDateISO(-1);
+    return tx.date === shiftLocalDateISO(-1) ? 'direct' : 'none';
   }
   if (query === 'today' && tx.date) {
-    return tx.date === toLocalDateISO();
+    return tx.date === toLocalDateISO() ? 'direct' : 'none';
   }
 
   // Standalone numeric amount match
   if (/^\d+(?:\.\d+)?$/.test(query)) {
-    return String(tx.amount).startsWith(query) || String(Math.round(tx.amount)) === query;
+    return String(tx.amount).startsWith(query) || String(Math.round(tx.amount)) === query
+      ? 'direct'
+      : 'none';
   }
 
   // Collapse spaced am/pm tokens ("5 pm" -> "5pm", "5:30 pm" -> "5:30pm")
@@ -1441,22 +1475,42 @@ export function smartSearchMatches(
   }
 
   if (yearFilter && (!tx.date || !tx.date.startsWith(`${yearFilter}-`))) {
-    return false;
+    return 'none';
   }
   if (monthFilter && (!tx.date || tx.date.slice(5, 7) !== monthFilter)) {
-    return false;
+    return 'none';
   }
   if (dayFilter && (!tx.date || tx.date.slice(8, 10) !== dayFilter)) {
-    return false;
+    return 'none';
   }
   if (timeFilters.length > 0 && !timeFilters.every((tf) => matchesTimeFilter(tx.createdAt, tf))) {
-    return false;
+    return 'none';
   }
 
   if (textTokens.length === 0) {
-    return Boolean(yearFilter || monthFilter || dayFilter || timeFilters.length > 0);
+    return yearFilter || monthFilter || dayFilter || timeFilters.length > 0 ? 'direct' : 'none';
   }
 
   const allowCategoryFallback = textTokens.length === 1;
-  return textTokens.every((tok) => matchSingleSearchToken(tx, tok, allowCategoryFallback));
+  let hasRelated = false;
+  for (const tok of textTokens) {
+    const tier = matchSingleSearchToken(tx, tok, allowCategoryFallback);
+    if (tier === 'none') return 'none';
+    if (tier === 'related') hasRelated = true;
+  }
+  return hasRelated ? 'related' : 'direct';
+}
+
+export function smartSearchMatches(
+  tx: {
+    note: string;
+    category: CategoryId;
+    paymentMode?: PaymentMode;
+    amount: number;
+    date?: string;
+    createdAt?: number;
+  },
+  rawQuery: string
+): boolean {
+  return classifySearchMatch(tx, rawQuery) !== 'none';
 }

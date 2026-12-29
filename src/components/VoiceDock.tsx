@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { Check, Keyboard, Mic, Sparkles, Square } from 'lucide-react';
 import { AppLanguage, t } from '../lib/i18n';
 import { LiveTokenPill } from '../lib/parser';
@@ -17,6 +17,8 @@ interface VoiceDockProps {
   onHoldEnd: () => void;
   onOpenPersonalize: () => void;
   onOpenManual: () => void;
+  hideIdleLabel?: boolean;
+  onHeightChange?: (heightPx: number) => void;
 }
 
 const WAVE_DELAYS = ['0ms', '140ms', '280ms', '120ms', '240ms'];
@@ -33,7 +35,10 @@ export function VoiceDock({
   onHoldEnd,
   onOpenPersonalize,
   onOpenManual,
+  hideIdleLabel = false,
+  onHeightChange,
 }: VoiceDockProps) {
+  const dockRef = useRef<HTMLDivElement | null>(null);
   const holdTimerRef = useRef<number | null>(null);
   const isHoldActiveRef = useRef(false);
   const pointerDownActiveRef = useRef(false);
@@ -104,8 +109,38 @@ export function VoiceDock({
     }
   };
 
+  const skipMeasureRef = useRef(false);
+  skipMeasureRef.current = isLive || isProcessing || Boolean(statusHint);
+
+  useEffect(() => {
+    if (!onHeightChange) return;
+    const node = dockRef.current;
+    if (!node) return;
+    const report = () => {
+      if (skipMeasureRef.current) return;
+      onHeightChange(Math.ceil(node.getBoundingClientRect().height));
+    };
+    report();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', report);
+      return () => {
+        window.removeEventListener('resize', report);
+        onHeightChange(0);
+      };
+    }
+    const ro = new ResizeObserver(report);
+    ro.observe(node);
+    return () => {
+      ro.disconnect();
+      onHeightChange(0);
+    };
+  }, [onHeightChange]);
+
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex flex-col items-center px-4 pb-[max(18px,env(safe-area-inset-bottom))] pt-8">
+    <div
+      ref={dockRef}
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex flex-col items-center px-4 pb-[max(18px,env(safe-area-inset-bottom))] pt-8"
+    >
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,#080A0E_48%,rgba(8,10,14,0.88)_74%,rgba(8,10,14,0)_100%)]"
@@ -118,7 +153,7 @@ export function VoiceDock({
             {livePills.map((pill) => (
               <span
                 key={pill.id}
-                className={`animate-pill-pop inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[14px] font-semibold shadow-lg backdrop-blur-md ${
+                className={`animate-pill-pop inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-ui font-semibold shadow-lg backdrop-blur-md ${
                   pill.kind === 'amount'
                     ? 'bg-white text-[#0F172A] tabular-nums'
                     : pill.kind === 'type'
@@ -154,7 +189,7 @@ export function VoiceDock({
                 />
               ))}
             </div>
-            <span className="max-w-[300px] truncate text-[16px] font-semibold text-[#F8FAFC]">
+            <span className="max-w-[300px] truncate text-body font-semibold text-ink-primary">
               {interimText
                 ? `“${interimText}”`
                 : isStarting
@@ -163,7 +198,7 @@ export function VoiceDock({
             </span>
           </div>
         ) : statusHint ? (
-          <p className="animate-fade-in rounded-full bg-[#11141B]/90 px-3.5 py-1 text-[12.5px] font-medium text-[#CBD5E1] ring-1 ring-white/[0.08] backdrop-blur-md">
+          <p className="animate-fade-in rounded-full bg-[var(--surface-card)]/90 px-3.5 py-1 text-meta font-medium text-ink-secondary ring-1 ring-white/[0.08] backdrop-blur-md">
             {statusHint}
           </p>
         ) : null}
@@ -245,17 +280,19 @@ export function VoiceDock({
             </button>
           </div>
 
-          <span className="mt-1 whitespace-nowrap text-[11.5px] font-medium text-[#94A3B8]">
-            {isStarting
-              ? t(language, 'openingMic')
-              : isListening
-                ? t(language, 'listeningStop')
-                : isProcessing
-                  ? t(language, 'understanding')
-                  : isSuccess
-                    ? t(language, 'saved')
-                    : t(language, 'tapOrHold')}
-          </span>
+          {(isStarting || isListening || isProcessing || isSuccess || !hideIdleLabel) && (
+            <span className="mt-1 whitespace-nowrap text-meta font-medium text-ink-muted">
+              {isStarting
+                ? t(language, 'openingMic')
+                : isListening
+                  ? t(language, 'listeningStop')
+                  : isProcessing
+                    ? t(language, 'understanding')
+                    : isSuccess
+                      ? t(language, 'saved')
+                      : t(language, 'tapOrHold')}
+            </span>
+          )}
         </div>
 
         <button

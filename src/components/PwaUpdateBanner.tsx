@@ -81,10 +81,10 @@ export function PwaUpdateBanner() {
             alt=""
             className="h-14 w-14 rounded-2xl border border-white/[0.18] shadow-xl animate-pinterest-float"
           />
-          <p className="mt-4 text-[17px] font-semibold tracking-[-0.01em] text-white">
+          <p className="mt-4 text-title font-semibold tracking-[-0.01em] text-ink-primary">
             Applying update…
           </p>
-          <p className="mt-1 text-[13px] text-[#94A3B8]">
+          <p className="mt-1 text-ui text-ink-muted">
             Getting the latest version ready.
           </p>
           <div className="relative mt-5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.1]">
@@ -146,14 +146,14 @@ export function PwaUpdateBanner() {
     <div
       role="status"
       aria-live="polite"
-      className="fixed left-1/2 top-[max(12px,env(safe-area-inset-top))] z-[80] flex w-[calc(100%-24px)] max-w-[408px] -translate-x-1/2 items-center justify-between gap-3 rounded-2xl border border-white/[0.14] bg-[#161B26]/95 px-4 py-2.5 text-[13.5px] text-[#F1F5F9] shadow-[0_12px_32px_rgba(0,0,0,0.65)] backdrop-blur-md"
+      className="fixed left-1/2 top-[max(12px,env(safe-area-inset-top))] z-[80] flex w-[calc(100%-24px)] max-w-[408px] -translate-x-1/2 items-center justify-between gap-3 rounded-[var(--radius-card)] border border-white/[0.14] bg-[#161B26]/95 px-4 py-2.5 text-ui text-ink-primary shadow-[0_12px_32px_rgba(0,0,0,0.65)] backdrop-blur-md"
     >
-      <span>New version ready</span>
+      <span className="font-medium">New version ready</span>
       <div className="flex shrink-0 items-center gap-2">
         <button
           type="button"
           onClick={handleDismiss}
-          className="min-h-[36px] rounded-xl px-3 text-[13px] font-medium text-[#94A3B8] transition-colors hover:text-white"
+          className="min-h-[36px] rounded-xl px-3 text-ui font-medium text-ink-muted transition-colors hover:text-ink-primary"
         >
           Later
         </button>
@@ -161,7 +161,7 @@ export function PwaUpdateBanner() {
           type="button"
           onClick={handleApplyUpdate}
           style={{ backgroundColor: 'var(--accent)' }}
-          className="min-h-[36px] rounded-xl px-3.5 text-[13px] font-semibold text-white transition-opacity hover:opacity-90"
+          className="min-h-[36px] rounded-xl px-3.5 text-ui font-semibold text-white transition-opacity hover:opacity-90"
         >
           Update
         </button>

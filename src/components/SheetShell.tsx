@@ -86,11 +86,11 @@ export function SheetShell({
                 </span>
               )}
               <div className="min-w-0">
-                <h2 className="truncate text-[var(--text-title)] font-semibold text-white">
+                <h2 className="truncate text-title font-semibold tracking-[-0.01em] text-ink-primary">
                   {title}
                 </h2>
                 {subtitle && (
-                  <p className="truncate text-[var(--text-meta)] text-[#94A3B8]">{subtitle}</p>
+                  <p className="truncate text-meta text-ink-muted">{subtitle}</p>
                 )}
               </div>
             </div>
@@ -100,9 +100,9 @@ export function SheetShell({
                 type="button"
                 onClick={onClose}
                 aria-label={`Close ${title}`}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-[#94A3B8] hover:bg-white/[0.12] hover:text-white"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-ink-muted hover:bg-white/[0.12] hover:text-ink-primary"
               >
-                <X className="h-4.5 w-4.5" />
+                <X className="h-[18px] w-[18px]" />
               </button>
             </div>
           </div>

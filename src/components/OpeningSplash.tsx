@@ -83,11 +83,11 @@ export function OpeningSplash({ theme, onDone }: OpeningSplashProps) {
         </div>
 
         <div className="space-y-1">
-          <span className="block text-[24px] font-semibold tracking-[-0.02em] text-white">
+          <span className="block text-[clamp(1.35rem,4.5vw,1.6rem)] font-semibold tracking-[-0.02em] text-ink-primary">
             Kharcha
           </span>
           {theme.greeting && (
-            <p className="animate-fade-in text-[14.5px] font-medium text-[#FDE68A]">
+            <p className="animate-fade-in text-body font-medium text-[#FDE68A]">
               {theme.greeting}
             </p>
           )}
