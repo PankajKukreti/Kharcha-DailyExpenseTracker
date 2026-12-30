@@ -1514,3 +1514,4 @@ export function smartSearchMatches(
 ): boolean {
   return classifySearchMatch(tx, rawQuery) !== 'none';
 }
+

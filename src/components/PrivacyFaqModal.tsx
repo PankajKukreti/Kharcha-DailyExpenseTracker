@@ -41,8 +41,8 @@ export function PrivacyFaqModal({ onClose }: PrivacyFaqModalProps) {
       zIndexClass="z-[75]"
       onClose={onClose}
     >
-      <div className="space-y-4">
-        <div className="rounded-[var(--radius-card)] border border-[#34D399]/25 bg-[#34D399]/8 p-3.5 text-ui leading-relaxed">
+      <div className="space-y-2.5">
+        <div className="rounded-[var(--radius-card)] border border-[#34D399]/25 bg-[#34D399]/8 p-3 text-ui leading-relaxed">
           <p className="font-semibold text-ink-primary">
             Zero ads. Zero tracking. Zero selling data.
           </p>
@@ -61,7 +61,7 @@ export function PrivacyFaqModal({ onClose }: PrivacyFaqModalProps) {
                   type="button"
                   aria-expanded={open}
                   onClick={() => setOpenIdx(open ? null : idx)}
-                  className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left text-ui font-semibold text-ink-primary hover:bg-white/[0.03]"
+                  className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left text-ui font-semibold text-ink-primary hover:bg-white/[0.03]"
                 >
                   <span>{item.q}</span>
                   <ChevronDown

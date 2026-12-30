@@ -4,7 +4,47 @@ Single notebook recording **every bug caught, root cause, better standard, and p
 
 ---
 
-## Active Diary (`v11.7.4` Audit & Earlier Key Lessons)
+## Mistake Counter: **15 caught & permanently guarded**
+
+### Zero-Jump Pre-Ship Checklist (run before EVERY UI change)
+- [x] **No item teleports on tap/toggle:** Selection grids (`Personalize`, `Add/Edit Category`) stay in **one fixed-order grid** and highlight **in place** — never split into `Selected` vs `More` lists and never filter/swap slots on click.
+- [x] **No button shifts while typing:** Hints, quick prices, and suggestions render **below** inputs; search bar keeps constant `min-h-[48px]`; padding for highlight rings is always reserved.
+- [x] **No scroll jump on `Show more`:** Expand buttons blur on click, restore `scrollY` / `scrollTop`, disable anchor-snapping (`[overflow-anchor:none]`), and keep `tx-row-cv` off small months (`idx >= 50`).
+- [x] **No 4-click crawl & no duplicate expand buttons:** Initial load stays compact (`6` / `5`), then expands in **2–3 clicks max** (`6 → 18 → all`) via **one clean button** (`Show 12 more` → `Show all 10 more`) — never pair `Show more` with a duplicate `Show all` or noisy `(22 left)` beside it.
+- [x] **No lookalike search sections:** Direct matches live in a **solid card with matched words highlighted**; same-category suggestions live in a **separate dashed recessed card** labeled `Same category · not in total`.
+
+---
+
+## Active Diary (`v11.7.7` Audit & Earlier Key Lessons)
+
+### 15. Duplicate `Show all` button & noisy `(22 left)` beside `Show 12 more`
+- **What broke:** Every list footer rendered **`[ Show 12 more (22 left) ]   Show all`** side by side — two competing expand buttons doing the same job plus redundant `(22 left)` text when `28 entries` already sat at the top of the card (`DEC 20`).
+- **Why:** Added a secondary `Show all` button on top of the progressive `getNextExpandLimit` button without re-checking the single-job/zero-duplication rule against the live screen.
+- **Fix & rule:** Removed the duplicate `Show all` button AND the `({rem} left)` suffix across all 3 pagination blocks in `App.tsx`. Strictly **one clean button** per list: `Show 12 more` → `Show all 10 more` (still **2 clicks max** on 28 entries, **3 clicks max** on 100+).
+- **Prevented by:** `npm test` Check #21 fails if any standalone `>Show all</button>` or `({rem} {t(lang, 'left')})` returns in `App.tsx`.
+
+### 14. Tapping cards/categories caused layout jumps (`Personalize` & `Add/Edit`)
+- **What broke:** Selecting/deselecting in **Personalize** teleported cards between `Selected (N)` and `More categories` (leaving orphan half-rows and clipping `Kids & Family`). In **Add/Edit**, picking a category swapped it out of the 3-col grid.
+- **Why:** Reordering items into separate groups on every click breaks spatial memory and reflows every sibling under the user's thumb.
+- **Fix & rule:** **One fixed-order grid** everywhere (`InterestOnboarding` 2×5 + `ManualEntryDrawer` 3×3 with `Other` top-right). Selected state highlights **in place** with accent border + checkmark — zero movement, zero clipping, zero jump.
+- **Prevented by:** `npm test` Check #21 verifies `InterestOnboarding` has no `Selected (` split section and `ManualEntryDrawer` renders `categoryOptions` directly from `EXPANDED_CATEGORY_ORDER`.
+
+### 13. `Show 6 more` took 4 clicks & jumped scroll position
+- **What broke:** Loading 28 entries required tapping `Show 6 more` 4 times in a row, and newly inserted rows + focus-tracking jumped the viewport.
+- **Why:** Constant `+6` step size, `tx-row-cv` (`66px` estimate) on `idx >= 12`, and no focus-blur/scroll guard.
+- **Fix & rule:** Progressive `getNextExpandLimit` (`6 → 18 → all`, max 3 clicks even on 100+ entries) + `expandWithoutJump` (`blur()` + `scrollY`/`scrollTop` lock + `[overflow-anchor:none]`) + `tx-row-cv` `58px` threshold raised to `idx >= 50` (single clean button — see Lesson #15).
+- **Prevented by:** `npm test` Check #21 asserts `getNextExpandLimit` and `expandWithoutJump` exist in `App.tsx`.
+
+### 12. `MORE IN FOOD` looked identical to a date divider (`DEC 1`)
+- **What broke:** In Search (`"Tea"`), `MORE IN FOOD` sat inside the exact same card with the same hairline border and tiny gray label as `DEC 1`, making users wonder where it came from and why it wasn't in `₹102`.
+- **Why:** Both direct matches and same-category suggestions shared one `<section>` container with no matched-word highlight.
+- **Fix & rule:** Separate **dashed recessed card** (`border-dashed border-white/[0.14] bg-white/[0.02]`) labeled **`Same category · not in total`** (or `0 direct matches`), plus safe React `<mark>` highlight on matched words in direct results only.
+- **Prevented by:** `npm test` Check #21 asserts `border-dashed border-white/[0.14]`, `Same category · not in total`, and `renderHighlightedMatch` exist in `App.tsx`.
+
+### 11. Floating `28 entries · ₹5,757` & idle dock spacer wasted vertical space
+- **What broke:** Summary text floated alone above the empty right side of `DEC 20`, and the idle voice dock reserved ~48px of invisible blank strip above the mic.
+- **Fix & rule:** Move summary count/total inline onto the right side of the first date header row, collapse the idle live-pill spacer in `VoiceDock`, and compact card/row padding across Hero, Due Reminder, Add/Edit, Reminders, Voice confirm, Settings, and modals (`v11.7.6`).
+- **Prevented by:** `npm test` Check #21 asserts inline `idx === 0` summary, collapsible `VoiceDock` spacer, inline `Add` in `DueReminderCard`, and inline `titleMeta` in `RemindersSheet`.
 
 ### 1. Background screen scrolled behind open sheets/popups
 - **What broke:** Touching/dragging while **Edit entry** (or other overlays) was open moved the Home screen up and down behind it.

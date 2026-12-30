@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Check, Pencil, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronDown, Pencil, X } from 'lucide-react';
 import {
   CategoryId,
   EXPENSE_CATEGORY_ORDER,
@@ -11,6 +11,7 @@ import {
 import { formatGroupedNumberInput, formatMoney, getCurrencySpec } from '../lib/currencies';
 import { formatReadableDate, ParsedTransaction } from '../lib/parser';
 import { useBodyScrollLock } from '../lib/useBodyScrollLock';
+import { OptionPickerSheet, PickerOption } from './OptionPickerSheet';
 
 interface VoiceConfirmSheetProps {
   parsed: ParsedTransaction;
@@ -41,6 +42,7 @@ export function VoiceConfirmSheet({
   const [paused, setPaused] = useState(hasTypoWarning || queueTotal > 1);
   const [keptSpokenAlias, setKeptSpokenAlias] = useState(false);
   const [editingField, setEditingField] = useState<'amount' | 'note' | null>(null);
+  const [openPicker, setOpenPicker] = useState<'category' | 'payment' | null>(null);
   const [amountInput, setAmountInput] = useState(String(parsed.amount));
   const [noteInput, setNoteInput] = useState(parsed.note);
   const timerRef = useRef<number | null>(null);
@@ -53,6 +55,7 @@ export function VoiceConfirmSheet({
     setAmountInput(String(parsed.amount));
     setNoteInput(parsed.note);
     setEditingField(null);
+    setOpenPicker(null);
     setKeptSpokenAlias(false);
     setPaused(Boolean(typicalAmount && typicalAmount > 0) || queueTotal > 1);
   }, [parsed, queueTotal, typicalAmount]);
@@ -134,14 +137,22 @@ export function VoiceConfirmSheet({
     onConfirm(finalEntry);
   };
 
-  const pauseAndCycleMode = () => {
-    setPaused(true);
-    const idx = draft.paymentMode ? PAYMENT_MODES.indexOf(draft.paymentMode) : -1;
-    const next: PaymentMode = PAYMENT_MODES[(idx + 1) % PAYMENT_MODES.length];
-    setDraft((prev) => ({ ...prev, paymentMode: next }));
-  };
+  const categoryOptions = useMemo<ReadonlyArray<PickerOption<CategoryId>>>(
+    () =>
+      EXPENSE_CATEGORY_ORDER.map((id) => {
+        const c = getCategoryMeta(id);
+        return { value: id, label: c.label, leading: c.emoji };
+      }),
+    []
+  );
 
-  const quickCategories: readonly CategoryId[] = EXPENSE_CATEGORY_ORDER;
+  const paymentOptions = useMemo<ReadonlyArray<PickerOption<PaymentMode | ''>>>(
+    () => [
+      { value: '', label: 'Not set' },
+      ...PAYMENT_MODES.map((mode) => ({ value: mode, label: mode })),
+    ],
+    []
+  );
 
   return (
     <div
@@ -179,7 +190,7 @@ export function VoiceConfirmSheet({
         </div>
         <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-white/[0.16]" aria-hidden="true" />
 
-        <div className="px-5 pt-4">
+        <div className="px-4 pt-3 sm:px-5">
           {/* 1. IMPORTANT DATA FIRST: Amount + Item name */}
           <div className="flex items-center justify-between gap-3">
             <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-2.5">
@@ -216,7 +227,7 @@ export function VoiceConfirmSheet({
                       commitInlineAmount(amountInput);
                       setEditingField(null);
                     }}
-                    className="w-[104px] bg-transparent text-[clamp(1.4rem,5vw,1.7rem)] font-bold leading-none text-ink-primary tabular-nums focus:outline-none"
+                    className="w-[116px] bg-transparent text-[clamp(1.4rem,5vw,1.7rem)] font-bold leading-none text-ink-primary tabular-nums focus:outline-none"
                   />
                 </form>
               ) : (
@@ -287,20 +298,20 @@ export function VoiceConfirmSheet({
             </button>
           </div>
 
-          {/* 2. Category, Date & Payment Mode immediately below */}
-          <div className="mt-3.5 flex flex-wrap gap-2">
+          {/* 2. Category, Date & Payment Mode immediately below (direct pickers — no blind cycling) */}
+          <div className="mt-2.5 flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => {
                 setPaused(true);
-                const nextIdx =
-                  (quickCategories.indexOf(draft.category) + 1) % quickCategories.length;
-                setDraft((prev) => ({ ...prev, category: quickCategories[nextIdx] }));
+                setOpenPicker('category');
               }}
+              aria-haspopup="listbox"
               className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-white/[0.08] px-3.5 text-meta font-medium text-ink-primary hover:bg-white/[0.14]"
             >
               <span aria-hidden="true">{getSmartEmoji(draft.note, draft.category)}</span>
               <span>{meta.label}</span>
+              <ChevronDown className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
             </button>
 
             <span className="inline-flex min-h-[38px] items-center rounded-full bg-white/[0.06] px-3.5 text-meta font-medium text-ink-secondary">
@@ -309,15 +320,20 @@ export function VoiceConfirmSheet({
 
             <button
               type="button"
-              onClick={pauseAndCycleMode}
-              className="min-h-[38px] rounded-full bg-white/[0.06] px-3.5 text-meta font-medium text-ink-muted hover:bg-white/[0.14] hover:text-ink-primary"
+              onClick={() => {
+                setPaused(true);
+                setOpenPicker('payment');
+              }}
+              aria-haspopup="listbox"
+              className="inline-flex min-h-[38px] items-center gap-1 rounded-full bg-white/[0.06] px-3.5 text-meta font-medium text-ink-muted hover:bg-white/[0.14] hover:text-ink-primary"
             >
-              {draft.paymentMode ?? 'Payment mode'}
+              <span>{draft.paymentMode ?? 'Payment mode'}</span>
+              <ChevronDown className="h-3.5 w-3.5 opacity-75" aria-hidden="true" />
             </button>
           </div>
 
           {/* 3. Primary Actions */}
-          <div className="mt-5 grid grid-cols-[1fr_auto_auto] gap-2.5">
+          <div className="mt-3.5 grid grid-cols-[1fr_auto_auto] gap-2">
             <button
               type="button"
               onClick={handleSave}
@@ -393,6 +409,31 @@ export function VoiceConfirmSheet({
           )}
         </div>
       </div>
+
+      {openPicker === 'category' && (
+        <OptionPickerSheet
+          title="Category"
+          options={categoryOptions}
+          selectedValue={draft.category === 'Income' ? 'Other' : draft.category}
+          onSelect={(val) => setDraft((prev) => ({ ...prev, category: val }))}
+          onClose={() => setOpenPicker(null)}
+        />
+      )}
+
+      {openPicker === 'payment' && (
+        <OptionPickerSheet
+          title="Payment mode"
+          options={paymentOptions}
+          selectedValue={draft.paymentMode ?? ''}
+          onSelect={(val) =>
+            setDraft((prev) => ({
+              ...prev,
+              paymentMode: val === '' ? undefined : val,
+            }))
+          }
+          onClose={() => setOpenPicker(null)}
+        />
+      )}
     </div>
   );
 }

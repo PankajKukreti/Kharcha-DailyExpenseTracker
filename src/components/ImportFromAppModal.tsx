@@ -106,7 +106,7 @@ export function ImportFromAppModal({
       zIndexClass="z-[72]"
       onClose={onClose}
     >
-      <div className="space-y-4">
+      <div className="space-y-2.5">
         <input
           ref={fileRef}
           type="file"

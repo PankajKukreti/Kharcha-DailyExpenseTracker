@@ -40,10 +40,27 @@ export function OptionPickerSheet<T extends string>({
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return options;
-    return options.filter((opt) => {
-      const haystack = `${opt.label} ${opt.sublabel ?? ''} ${opt.leading ?? ''} ${opt.searchText ?? ''}`.toLowerCase();
-      return haystack.includes(q);
-    });
+    const isWordStart = (opt: PickerOption<T>): boolean => {
+      const fields = [opt.label, opt.sublabel ?? '', opt.searchText ?? ''];
+      return fields.some((f) => {
+        const lower = f.toLowerCase();
+        return (
+          lower.startsWith(q) ||
+          lower.split(/[\s,&/+()-]+/).some((word) => word.startsWith(q))
+        );
+      });
+    };
+    const starts: PickerOption<T>[] = [];
+    const contains: PickerOption<T>[] = [];
+    for (const opt of options) {
+      if (isWordStart(opt)) {
+        starts.push(opt);
+      } else if (q.length >= 3) {
+        const haystack = `${opt.label} ${opt.sublabel ?? ''} ${opt.leading ?? ''} ${opt.searchText ?? ''}`.toLowerCase();
+        if (haystack.includes(q)) contains.push(opt);
+      }
+    }
+    return [...starts, ...contains];
   }, [options, query]);
 
   return (

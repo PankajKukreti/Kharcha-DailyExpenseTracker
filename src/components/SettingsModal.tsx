@@ -105,13 +105,28 @@ export const SETTINGS_SEARCH_ITEMS: ReadonlyArray<SettingSearchItem> = [
   { id: 'danger', label: 'Reset & sign out', section: 'Danger zone', keywords: ['reset', 'clear', 'delete', 'erase', 'wipe', 'danger', 'sign out', 'logout', 'log out'] },
 ];
 
+function matchesWordStart(text: string, query: string): boolean {
+  const lower = text.toLowerCase();
+  if (lower.startsWith(query)) return true;
+  const words = lower.split(/[\s,&/+()-]+/).filter(Boolean);
+  return words.some((w) => w.startsWith(query));
+}
+
 export function matchSettingsSearch(query: string): SettingSearchItem[] {
   const q = query.trim().toLowerCase();
   if (q.length < 2) return [];
   return SETTINGS_SEARCH_ITEMS.filter((item) => {
-    if (item.label.toLowerCase().includes(q)) return true;
-    if (item.section.toLowerCase().includes(q)) return true;
-    return item.keywords.some((kw) => kw.includes(q) || q.includes(kw));
+    if (matchesWordStart(item.label, q)) return true;
+    if (matchesWordStart(item.section, q)) return true;
+    return item.keywords.some((kw) => {
+      const kwLower = kw.toLowerCase();
+      if (matchesWordStart(kwLower, q)) return true;
+      if (q.length >= 3 && kwLower.length >= 3) {
+        const qWords = q.split(/[\s,&/+()-]+/).filter(Boolean);
+        return qWords.includes(kwLower);
+      }
+      return false;
+    });
   }).slice(0, 4);
 }
 
@@ -325,11 +340,11 @@ export function SettingsModal({
         zIndexClass="z-50"
         onClose={onClose}
       >
-        <div className="space-y-4">
+        <div className="space-y-2.5">
           {/* 1. Account & Live Sync (optional) */}
           <section
             data-setting-id="account"
-            className={`rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-3.5 ${getHighlightClass('account')}`}
+            className={`rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-3 ${getHighlightClass('account')}`}
           >
             {user ? (
               <div className="flex items-center gap-3">
@@ -432,7 +447,7 @@ export function SettingsModal({
             <h3 className="px-1 text-meta font-medium text-ink-muted">Money</h3>
             <div className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-inset)]">
               {/* Monthly budget with explicit On / Off toggle */}
-              <div data-setting-id="budget" className={`px-4 py-3 ${getHighlightClass('budget')}`}>
+              <div data-setting-id="budget" className={`px-3.5 py-2.5 ${getHighlightClass('budget')}`}>
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <p className="text-ui font-medium text-ink-primary">
@@ -600,7 +615,7 @@ export function SettingsModal({
                 </span>
               </button>
 
-              <div data-setting-id="theme" className={`px-4 py-3 ${getHighlightClass('theme')}`}>
+              <div data-setting-id="theme" className={`px-3.5 py-2.5 ${getHighlightClass('theme')}`}>
                 <div className="mb-2 flex items-center justify-between">
                   <p className="text-ui font-medium text-ink-primary">
                     {t(lang, 'themeColor')}

@@ -1,6 +1,6 @@
 {
   "name": "Daily Expense Tracker",
-  "description": "Fast daily expense tracker inspired by a clean dark bottom-sheet mobile flow.",
+  "description": "Voice-first daily expense tracker with smart search, dark calendar picker, reminders, global currencies, offline privacy, and optional free sync.",
   "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

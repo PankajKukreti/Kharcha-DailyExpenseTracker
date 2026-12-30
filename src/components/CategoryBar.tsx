@@ -34,8 +34,8 @@ export function CategoryBar({
 
   return (
     <section aria-label="Monthly category breakdown" className="px-1">
-      <div className="mb-2 flex items-center justify-between text-meta text-ink-muted">
-        <span className="font-medium text-ink-secondary">Top spending this month</span>
+      <div className="mb-1.5 flex items-center justify-between text-meta text-ink-muted">
+        <span className="font-medium text-ink-secondary">Top spending</span>
       </div>
 
       {/* Compact horizontal stacked breakdown bar */}
@@ -74,7 +74,7 @@ export function CategoryBar({
       </div>
 
       {/* Unboxed clean typographic breakdown row (no pill soup) */}
-      <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-meta text-ink-secondary">
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-meta text-ink-secondary">
         {top.map((item) => {
           const meta = getCategoryMeta(item.category);
           const normalizedActive =

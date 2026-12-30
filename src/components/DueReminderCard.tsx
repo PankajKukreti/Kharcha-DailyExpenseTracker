@@ -40,12 +40,12 @@ export function DueReminderCard({
   return (
     <section
       aria-label="Due reminder"
-      className="rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-card)]/95 px-3.5 py-3 shadow-[0_8px_28px_rgba(0,0,0,0.35)] animate-fade-in"
+      className="rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-card)]/95 px-3 py-2.5 shadow-[0_8px_28px_rgba(0,0,0,0.35)] animate-fade-in"
     >
-      <div className="flex items-center justify-between gap-2.5">
+      <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2.5">
           <span
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/[0.06] text-title"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/[0.06] text-ui"
             aria-hidden="true"
           >
             {getSmartEmoji(reminder.note, reminder.category)}
@@ -63,6 +63,17 @@ export function DueReminderCard({
             </p>
           </div>
         </div>
+        {!editingAmount && (
+          <button
+            type="button"
+            onClick={() => onConfirmAdd(reminder, reminder.amount, false)}
+            style={{ backgroundColor: 'var(--accent)' }}
+            className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-full px-3 text-meta font-semibold text-white hover:opacity-90 active:scale-95"
+          >
+            <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+            <span>Add</span>
+          </button>
+        )}
       </div>
 
       {editingAmount ? (
@@ -115,20 +126,11 @@ export function DueReminderCard({
           )}
         </form>
       ) : (
-        <div className="mt-2.5 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => onConfirmAdd(reminder, reminder.amount, false)}
-            style={{ backgroundColor: 'var(--accent)' }}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3.5 text-meta font-semibold text-white hover:opacity-90 active:scale-95"
-          >
-            <Check className="h-3.5 w-3.5 stroke-[2.5]" />
-            <span>OK, add {formatMoney(reminder.amount, currency, { compact: true })}</span>
-          </button>
+        <div className="mt-1.5 flex items-center justify-end gap-1.5 border-t border-[var(--border-subtle)] pt-1.5">
           <button
             type="button"
             onClick={() => setEditingAmount(true)}
-            className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-white/[0.08] px-3 text-meta font-medium text-ink-secondary hover:bg-white/[0.14] hover:text-ink-primary active:scale-95"
+            className="inline-flex min-h-[30px] items-center gap-1 rounded-full bg-white/[0.06] px-2.5 text-badge font-medium text-ink-secondary hover:bg-white/[0.12] hover:text-ink-primary active:scale-95"
           >
             <Pencil className="h-3 w-3" />
             <span>Change</span>
@@ -136,14 +138,14 @@ export function DueReminderCard({
           <button
             type="button"
             onClick={() => onSnoozeTomorrow(reminder)}
-            className="min-h-[36px] rounded-full px-2.5 text-meta font-medium text-ink-muted hover:bg-white/[0.06] hover:text-ink-primary"
+            className="min-h-[30px] rounded-full px-2.5 text-badge font-medium text-ink-muted hover:bg-white/[0.06] hover:text-ink-primary"
           >
             Tomorrow
           </button>
           <button
             type="button"
             onClick={() => onSkip(reminder)}
-            className="min-h-[36px] rounded-full px-2.5 text-meta font-medium text-ink-muted hover:bg-white/[0.06] hover:text-[#FB7185]"
+            className="min-h-[30px] rounded-full px-2.5 text-badge font-medium text-ink-muted hover:bg-white/[0.06] hover:text-[#FB7185]"
           >
             Skip
           </button>

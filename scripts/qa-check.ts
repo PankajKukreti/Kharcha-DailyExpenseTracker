@@ -588,7 +588,7 @@ check('v11.7.1 @theme CSS safety, no repeated dates, ToastBanner, Reminders & Ho
   assert(appCode.includes('list[idx - 1].date !== tx.date'), 'App.tsx must group expenses by exact day');
   assert(!appCode.includes('formatReadableDateTime('), 'App.tsx list must not repeat date inside every row');
   assert(toastCode.includes('line-clamp-2') && appCode.includes('<ToastBanner'), 'ToastBanner must wrap up to 2 lines and be reused in App.tsx');
-  assert(remCode.includes('Recurring & upcoming') && remCode.includes('divide-y divide-[var(--border-subtle)]'), 'RemindersSheet must use non-truncating subtitle and compact grouped inset rows');
+  assert(remCode.includes('titleMeta={reminders.length > 0') && remCode.includes('divide-y divide-[var(--border-subtle)]'), 'RemindersSheet must use compact inline titleMeta count and grouped inset rows');
   assert(catCode.includes("label: 'Household'"), 'Groceries category display label must read Household');
 
   for (const [phrase, expectedCat] of [
@@ -822,6 +822,51 @@ check('v11.7.4 zero raw <select>, scroll lock, autoComplete off, smooth update, 
   assert(sheetCode.includes('min-h-0 flex-1 overflow-y-auto'), 'SheetShell scroll body must include min-h-0 so tall sheets always scroll');
   assert(remindersLibCode.includes("shortLabel: 'Off'") && remindersLibCode.includes("return 'One-time'"), 'Repeat row must use clear Off / One-time labels instead of confusing Once');
   assert(i18nCode.includes('Search expenses, reminders, or settings…'), 'Search placeholder must mention expenses, reminders, and settings');
+  assert(drawerCode.includes('DatePickerSheet') && !/type="date"/.test(drawerCode), 'ManualEntryDrawer must use in-app DatePickerSheet instead of fragile native type="date"');
+  const onboardingCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/InterestOnboarding.tsx'), 'utf8');
+  const catsCode = fs.readFileSync(path.resolve(process.cwd(), 'src/data/categories.ts'), 'utf8');
+  assert(catsCode.includes("id: 'investments'") && catsCode.includes("id: 'kids'"), 'INTEREST_PRESETS must include Investments and Kids & Family');
+  assert(onboardingCode.includes('min-h-0 flex-1 grid-cols-2'), 'InterestOnboarding grid must include min-h-0 for smooth scrolling');
+  assert(appCode.includes('setMobileSummaryExpanded(false)'), 'App.tsx must auto-collapse mobile Details on filter/search');
+  // Fixed-order zero-jump category grids in both Add/Edit (3x3) and Personalize (2x5) — zero swapping/teleporting on tap
+  assert(drawerCode.includes('EXPANDED_CATEGORY_ORDER.map') && !drawerCode.includes('EXPANDED_CATEGORY_ORDER.filter'), 'ManualEntryDrawer must use one fixed-order category grid (no slot swapping on tap)');
+  assert(!onboardingCode.includes('Selected ({selected.length})') && onboardingCode.includes('INTEREST_PRESETS.map'), 'InterestOnboarding must use one fixed-order grid (no teleporting between Selected and More)');
+  // Suggestions sit BELOW inputs so typing never shifts inputs under user finger
+  assert(drawerCode.indexOf('name="kharcha-note-entry"') < drawerCode.indexOf('{typedSuggestions.length > 0'), 'ManualEntryDrawer note suggestions must render below note input');
+  assert(drawerCode.indexOf('name="kharcha-amount-entry"') < drawerCode.indexOf('{quickPriceOptions.length > 0'), 'ManualEntryDrawer quick prices must render below amount input');
+  // VoiceConfirmSheet uses direct OptionPickerSheet instead of blind cycling
+  const voiceConfirmCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/VoiceConfirmSheet.tsx'), 'utf8');
+  assert(voiceConfirmCode.includes('<OptionPickerSheet') && !voiceConfirmCode.includes('pauseAndCycleMode'), 'VoiceConfirmSheet must use direct OptionPickerSheet instead of blind cycling');
+  // Steady hero spent amount size on mobile Details toggle
+  assert(!heroCode.includes("mobileExpanded\n                ? 'text-hero'"), 'HeroDashboard amount size must remain steady when toggling mobile Details');
+  // OptionPickerSheet prefers word-start prefix matches
+  assert(pickerCode.includes('isWordStart'), 'OptionPickerSheet must prioritize word-start matches');
+  // Stable search input height + expenses ranked above settings
+  assert(!appCode.includes('min-h-[54px] border-[var(--accent-bright)]'), 'Search input must keep constant min-h-[48px] height on focus');
+  assert(appCode.indexOf('{searchSuggestions.map') < appCode.indexOf('{matchingSettings.map'), 'Real saved expenses must render above Settings in search dropdown');
+  // Full-height blank swipe zone below empty/short filter cards + unclipped search placeholder
+  assert(appCode.includes('min-h-[44dvh] flex-1 space-y-3'), 'Transaction list wrapper must cover blank area below empty card for horizontal swipe');
+  assert(appCode.includes("searchQuery ? 'pr-12' : 'pr-4'"), 'Search input must use pr-4 when clear button is hidden so placeholder fits cleanly');
+  assert(appCode.includes('const PAGE_SIZE = 6;') && appCode.includes('const SEARCH_PAGE_SIZE = 5;') && appCode.includes('hasInlineDirectMore'), 'App.tsx must show 6 entries / 5 direct search matches before More in <Category>');
+  assert(appCode.includes('isInCurrentWeek(tx.date)') && appCode.includes("selectedMonth === currentMonth ? ['All', 'Today', 'This Week'] : ['All']"), 'App.tsx must use Mon-Sun current week and hide Today/This Week on past months');
+  assert(appCode.includes('if (!tx.date.startsWith(selectedMonth)) continue;'), 'Current-month list & category tabs must match HeroDashboard month total');
+  assert(appCode.includes('0 direct matches') && appCode.includes('Nothing logged today') && appCode.includes('Nothing logged this week'), 'App.tsx must show consistent summary counts and contextual empty states');
+  assert(heroCode.includes('Same as last month'), 'HeroDashboard must display Same as last month on exact ties');
+  assert(heroCode.includes('onClick={onToggleMobileExpand}') && heroCode.includes('lg:pointer-events-none'), 'HeroDashboard Row 1 label must toggle mobile Details on tap');
+  // Strict word-start Settings search (no 'pea' matching 'repeat'/'appearance'/'speak')
+  assert(settingsCode.includes('function matchesWordStart('), 'matchSettingsSearch must use word-start prefix matching');
+  assert(smartSearchMatches({ note: 'Peanuts Half Kg', category: 'Food', amount: 100 }, 'peanut'), 'Peanuts Half Kg must match search "peanut"');
+  // Compact zero-waste layout guards (v11.7.6)
+  const dockCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/VoiceDock.tsx'), 'utf8');
+  const remindersSheetCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/RemindersSheet.tsx'), 'utf8');
+  assert(appCode.includes('idx === 0 && (') && appCode.includes('filteredTotal, state.settings.currency'), 'App.tsx must show entry count & total inline inside the first date header row');
+  assert(dockCode.includes('{(isLive || isProcessing || Boolean(statusHint)) && ('), 'VoiceDock must collapse its empty live pill spacer when idle');
+  assert(dueCode.includes('{!editingAmount && (') && remindersSheetCode.includes('titleMeta={reminders.length > 0'), 'DueReminderCard must place Add inline on row 1 and RemindersSheet must use inline titleMeta count');
+  // v11.7.7 distinct More in <Category> card, match highlight & 2-3 click zero-jump pagination
+  assert(appCode.includes('border-dashed border-white/[0.14]') && appCode.includes('more · not in total'), 'More in <Category> must render in its own dashed card labeled with count and not in total');
+  assert(appCode.includes('function renderHighlightedMatch(') && appCode.includes('function getNextExpandLimit(') && appCode.includes('expandWithoutJump'), 'App.tsx must highlight direct search matches and use zero-jump progressive expansion');
+  assert(appCode.includes('Scroll back to top') && appCode.includes('showScrollTop'), 'App.tsx must include a subtle scroll-to-top pill for long lists');
+  assert(!/>\s*Show all\s*<\/button>/.test(appCode) && !appCode.includes("({rem} {t(lang, 'left')})"), 'App.tsx must use one clean expand button per list (no duplicate Show all button or noisy (X left) suffix)');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed\n`);

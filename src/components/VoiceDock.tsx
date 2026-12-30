@@ -139,15 +139,18 @@ export function VoiceDock({
   return (
     <div
       ref={dockRef}
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex flex-col items-center px-4 pb-[max(18px,env(safe-area-inset-bottom))] pt-8"
+      className={`pointer-events-none fixed inset-x-0 bottom-0 z-30 flex flex-col items-center px-4 pb-[max(12px,env(safe-area-inset-bottom))] ${
+        isLive || isProcessing || statusHint ? 'pt-6' : 'pt-3'
+      }`}
     >
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,#080A0E_48%,rgba(8,10,14,0.88)_74%,rgba(8,10,14,0)_100%)]"
       />
 
-      {/* Live floating pills & animated wave bars */}
-      <div className="pointer-events-none relative z-10 mb-3 flex min-h-[36px] w-full max-w-[440px] flex-col items-center gap-2">
+      {/* Live floating pills & animated wave bars (collapses cleanly when idle to save space) */}
+      {(isLive || isProcessing || Boolean(statusHint)) && (
+      <div className="pointer-events-none relative z-10 mb-2 flex w-full max-w-[440px] flex-col items-center gap-1.5">
         {livePills.length > 0 && (isLive || isProcessing) && (
           <div className="flex flex-wrap items-center justify-center gap-1.5">
             {livePills.map((pill) => (
@@ -203,6 +206,7 @@ export function VoiceDock({
           </p>
         ) : null}
       </div>
+      )}
 
       {/* Balanced Dock: Personalize (left) | Voice Orb (center) | Keyboard (right) */}
       <div className="pointer-events-auto relative z-10 flex w-full max-w-[340px] items-center justify-between">

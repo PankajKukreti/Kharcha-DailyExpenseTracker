@@ -139,7 +139,7 @@ body,
 /* Skip layout/paint for far off-screen expense rows on long histories */
 .tx-row-cv {
   content-visibility: auto;
-  contain-intrinsic-size: auto 66px;
+  contain-intrinsic-size: auto 58px;
 }
 
 .no-scrollbar {

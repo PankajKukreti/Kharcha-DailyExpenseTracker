@@ -428,6 +428,15 @@ export function isWithinLast7Days(dateISO: string): boolean {
   return dateISO >= weekAgo && dateISO <= today;
 }
 
+/** True when dateISO falls inside the current local calendar week (Monday through Sunday). */
+export function isInCurrentWeek(dateISO: string, now: Date = new Date()): boolean {
+  const today = toLocalDateISO(now);
+  const day = now.getDay(); // 0=Sun, 1=Mon, ..., 6=Sat
+  const daysSinceMonday = (day + 6) % 7;
+  const monday = shiftLocalDateISO(-daysSinceMonday);
+  return dateISO >= monday && dateISO <= today;
+}
+
 export function getRecentPriceForItem(
   transactions: Transaction[],
   itemName: string
@@ -930,6 +939,17 @@ export function buildSmartSearchSuggestions(
       if (out.length >= limit) break;
       push(tx.note);
     }
+  }
+
+  if (q) {
+    const startsWithWord = (s: string) => {
+      const lower = s.toLowerCase();
+      return (
+        lower.startsWith(q) ||
+        lower.split(/[\s,&/-]+/).some((word) => word.startsWith(q))
+      );
+    };
+    out.sort((a, b) => Number(startsWithWord(b)) - Number(startsWithWord(a)));
   }
 
   return out;

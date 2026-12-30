@@ -1,4 +1,4 @@
-# DESIGN.md — Kharcha Standardized UI Blueprint (`v11.7.4`)
+# DESIGN.md — Kharcha Standardized UI Blueprint (`v11.7.7`)
 
 Every screen in Kharcha follows **one exact blueprint** grounded in **Material Design 3** and **iOS HIG** so screens never drift or fluctuate. Read `LESSONS.md` before changing any layout.
 
@@ -31,11 +31,13 @@ Every modal/sheet uses `SheetShell` with this exact structure:
 - **Background scroll:** Always locked via `useBodyScrollLock`.
 
 ## 3. Standard Control Patterns
-- **Pickers (Language, Currency, CSV columns):** Always `OptionPickerSheet` (dark sheet, full-width rows, checkmark, Search when > 6 options). **Zero raw `<select>` tags anywhere.**
+- **Pickers (Language, Currency, CSV columns, Voice Category/Payment):** Always `OptionPickerSheet` (dark sheet, full-width rows, checkmark, word-start-first search when > 6 options). Dates use in-app `DatePickerSheet` (with Today / Yesterday taps). **Zero raw `<select>` or native `type="date"` inputs.**
+- **Category & Hint Stability (Add/Edit):** Selected category always stays pinned first in a fixed top row with non-selected choices in fixed order below (zero random order, zero jumping). Suggestions and quick prices always render **below** inputs so fields never shift while typing.
 - **Optional Features with Values (e.g. Monthly budget):** Always include an explicit **On / Off `role="switch"` toggle**. Off hides the feature everywhere and remembers the previous value if turned back on.
 - **Choice Controls (Suggestion | Bug | Other):** Calm segmented bar (`bg-[var(--surface-inset)]` track, subtle active fill) so the bottom submit button stays the **only** bright accent button.
 - **Inputs & Forms:** Always `autoComplete="off"` (and `spellCheck={false}` on numeric/search/code inputs). On phones, use the native numeric keyboard (`inputMode="decimal"`) — **never** render a duplicate custom keypad alongside it.
-- **Empty States:** Short honest title (*"No reminders yet"*), 1-line subtitle, and **one centered action button**. No confusing example sentences.
+- **Lists & Pagination:** `6` items initially on main list, `5` direct matches in Search with inline `Show more` directly above **More in \<Category\>** (`5` initially). Consistent summary count/total line across every view (incl. `0 entries` & `0 direct matches`).
+- **Empty States:** Honest contextual title (*"Nothing logged today"*, *"No reminders yet"*), 1-line subtitle, and **one centered action button**. No confusing example sentences.
 - **Settings Order (M3 + iOS HIG):** Account → Money → Preferences → Voice & smart input → Data & backup → Standalone Install → Help & about → Session (`Sign out`, neutral) → Danger zone (Amber caution *Clear this device*, Red permanent *Delete cloud copy* + 3.5s double-tap confirm).
 - **Update Checks:** Always show calm full-screen checking overlay (`Checking for updates…` → `You're up to date` with no reload, `You're offline`, or `Updating…` only when a newer build exists).
 

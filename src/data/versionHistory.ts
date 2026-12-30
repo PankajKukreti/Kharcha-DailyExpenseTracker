@@ -7,6 +7,39 @@ export interface VersionLogEntry {
 // Keep entries short, user-facing feature names so anyone can scan what changed.
 export const VERSION_HISTORY: ReadonlyArray<VersionLogEntry> = [
   {
+    version: '11.7.7',
+    items: [
+      'Separate dashed card for More in <Category> in Search with a clear label (Same category · not in total) and dimmed styling so it never looks like a date divider or direct match',
+      'Direct search matches now highlight the matched word (e.g. Tea) so you can instantly see why an item matched',
+      'Faster 2–3 click expansion with one clean button (Show 12 more → Show all 10 more, no duplicate button or noisy left counter) and zero scroll jump',
+      'Fixed-order zero-jump grids in both Personalize (2×5) and Add/Edit category picker (3×3) — tapping/untapping highlights in place without swapping or clipping cards',
+    ],
+  },
+  {
+    version: '11.7.6',
+    items: [
+      'Inline list summary: entry count & total now sit right beside the first date header (DEC 20), and 0 direct matches sits beside MORE IN <CATEGORY>',
+      'Voice dock collapses its idle floating spacer above the mic so more expenses fit on screen',
+      'Compact home spacing, date headers, and expense rows (1–2 more entries visible on phones without scrolling)',
+      'Compact Hero Details (single-line Today / Budget left pairs, shorter Top spending label, tighter budget bar & forecast spacing)',
+      'Due reminder card moves Add onto row 1 for half the height; Add/Edit Repeat sits inline on one row',
+      'Tighter spacing across Reminders (inline count), Voice confirm, Personalize, Settings, Version History, Privacy FAQ, Import, Empty filter card, and Desktop Upcoming reminders',
+    ],
+  },
+  {
+    version: '11.7.5',
+    items: [
+      'Selected-first category picker in Add/Edit: selected category stays pinned at the top with fixed-order choices below (zero random order, zero jumping)',
+      'Built-in dark calendar date picker (Today / Yesterday quick buttons) replacing unreliable browser date popups',
+      'Smarter Search: word-start matching stops false Settings/reminder hits, real saved expenses appear first, search bar stays steady height, and placeholder fits cleanly',
+      'Compact 6-entry browsing & 5 direct search matches before Show more so More in <Category> stays visible on phone screens',
+      'Honest totals & empty states: All and category tabs match the displayed month card, Today/This Week hide on past months, true Mon–Sun This Week, consistent count/total line (including 0 entries & 0 direct matches), and Same as last month on ties',
+      'Full-height blank-area horizontal swipe across tabs, mobile Details auto-collapses on filter/search, and swipe clears active chart/shortcut filters smoothly',
+      'Voice confirmation now opens direct Category & Payment mode pickers instead of blind cycling; hints and quick prices sit below inputs so boxes never jump while typing',
+      'Added Investments & Kids & Family to Personalize with dynamic responsive layout (2 cols phone, 3 tablet, 5 laptop) and tighter low-scroll sheet spacing',
+    ],
+  },
+  {
     version: '11.7.4',
     items: [
       'Standardized every sheet onto one layout: background scroll lock, clean header (Title + ×), and pinned full-width bottom button',

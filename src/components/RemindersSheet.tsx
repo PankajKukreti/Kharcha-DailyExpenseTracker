@@ -65,7 +65,7 @@ export function RemindersSheet({
     <SheetShell
       ariaLabel="Reminders"
       title="Reminders"
-      subtitle="Recurring & upcoming"
+      titleMeta={reminders.length > 0 ? String(reminders.length) : undefined}
       icon={<Bell className="h-4 w-4" />}
       footer={footer}
       onClose={onClose}

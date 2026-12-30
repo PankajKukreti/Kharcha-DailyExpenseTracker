@@ -1,6 +1,7 @@
-import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowUp,
   Bell,
   Check,
   Keyboard,
@@ -53,7 +54,7 @@ import {
   exportTransactionsCSV,
   formatMonthLabel,
   getMonthPrefix,
-  isWithinLast7Days,
+  isInCurrentWeek,
   loadAppState,
   loadSafetySnapshots,
   loadSearchHistory,
@@ -156,9 +157,51 @@ const CATEGORY_FILTER_ORDER: ReadonlyArray<{ tab: string; category: CategoryId }
 ] as const;
 
 const UNDO_WINDOW_MS = 5000;
-const PAGE_SIZE = 12;
+const PAGE_SIZE = 6;
+const SEARCH_PAGE_SIZE = 5;
+const RELATED_PAGE_SIZE = 5;
 const HIGHLIGHT_DURATION_MS = 15000;
 const MAX_TOTAL_PILLS = 10;
+
+/** Progressive step expansion: 1 click <=21 entries, 2 clicks <=45, 3 clicks max even on huge months. */
+function getNextExpandLimit(currentLimit: number, total: number, initialSize: number): number {
+  const remaining = total - currentLimit;
+  if (remaining <= 0) return total;
+  if (initialSize <= SEARCH_PAGE_SIZE) {
+    if (remaining <= 12) return total;
+    if (currentLimit <= initialSize) return currentLimit + 10;
+    return total;
+  }
+  if (remaining <= 15) return total;
+  if (currentLimit <= initialSize) return currentLimit + 12;
+  if (remaining <= 28) return total;
+  return currentLimit + 24;
+}
+
+/** Safely highlight matched query text in direct search results (no HTML injection). */
+function renderHighlightedMatch(text: string, query: string): ReactNode {
+  const q = query.trim();
+  if (!q) return text;
+  const lowerText = text.toLowerCase();
+  const lowerQ = q.toLowerCase();
+  const idx = lowerText.indexOf(lowerQ);
+  if (idx === -1) return text;
+  return (
+    <>
+      {text.slice(0, idx)}
+      <mark
+        style={{
+          backgroundColor: 'var(--accent-soft)',
+          color: 'var(--accent-text)',
+        }}
+        className="rounded-[4px] px-0.5 font-semibold"
+      >
+        {text.slice(idx, idx + q.length)}
+      </mark>
+      {text.slice(idx + q.length)}
+    </>
+  );
+}
 
 function isNotFoundPath(): boolean {
   try {
@@ -262,6 +305,8 @@ export default function App() {
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [highlightedReason, setHighlightedReason] = useState<'added' | 'updated'>('added');
   const [visibleLimit, setVisibleLimit] = useState<number>(PAGE_SIZE);
+  const [relatedLimit, setRelatedLimit] = useState<number>(RELATED_PAGE_SIZE);
+  const [showScrollTop, setShowScrollTop] = useState(false);
 
   const [overrideOrbState, setOverrideOrbState] = useState<'idle' | 'processing' | 'success'>('idle');
   const [statusHint, setStatusHint] = useState<string | null>(null);
@@ -287,6 +332,7 @@ export default function App() {
 
   const stateRef = useRef(state);
   const manualDraftRef = useRef(manualDraft);
+  const listScrollRef = useRef<HTMLDivElement | null>(null);
   const hintTimerRef = useRef<number | null>(null);
   const successTimerRef = useRef<number | null>(null);
   const processTimerRef = useRef<number | null>(null);
@@ -848,9 +894,49 @@ export default function App() {
     }
   }, [pendingReminderHighlightId]);
 
-  // Reset pagination back to 12 whenever filter, selected pills, search, or month changes
+  // Keep scroll steady when tapping Show more / Show all (stops focus-jump & anchoring snaps)
+  const expandWithoutJump = useCallback(
+    (apply: () => void, e?: React.MouseEvent<HTMLButtonElement>) => {
+      const prevWindowY = typeof window !== 'undefined' ? window.scrollY : 0;
+      const prevListTop = listScrollRef.current?.scrollTop ?? 0;
+      e?.currentTarget.blur();
+      apply();
+      if (typeof window !== 'undefined') {
+        window.requestAnimationFrame(() => {
+          if (Math.abs(window.scrollY - prevWindowY) > 4) {
+            window.scrollTo({ top: prevWindowY, behavior: 'auto' });
+          }
+          const el = listScrollRef.current;
+          if (el && Math.abs(el.scrollTop - prevListTop) > 4) {
+            el.scrollTop = prevListTop;
+          }
+        });
+      }
+    },
+    []
+  );
+
+  // Show a subtle "↑ Top" pill only after scrolling far down a long list
   useEffect(() => {
-    setVisibleLimit(PAGE_SIZE);
+    const syncScrollTop = () => {
+      const mobileY = typeof window !== 'undefined' ? window.scrollY : 0;
+      const desktopY = listScrollRef.current?.scrollTop ?? 0;
+      setShowScrollTop(mobileY > 520 || desktopY > 520);
+    };
+    const listEl = listScrollRef.current;
+    window.addEventListener('scroll', syncScrollTop, { passive: true });
+    listEl?.addEventListener('scroll', syncScrollTop, { passive: true });
+    syncScrollTop();
+    return () => {
+      window.removeEventListener('scroll', syncScrollTop);
+      listEl?.removeEventListener('scroll', syncScrollTop);
+    };
+  }, []);
+
+  // Reset pagination whenever filter, selected pills, search, or month changes
+  useEffect(() => {
+    setVisibleLimit(searchQuery.trim() ? SEARCH_PAGE_SIZE : PAGE_SIZE);
+    setRelatedLimit(RELATED_PAGE_SIZE);
   }, [activeFilter, searchQuery, selectedMonth, selectedPills]);
 
   // Smoothly scroll pill bar back to start when returning to "All" so "All" is never stuck half-clipped
@@ -2097,7 +2183,8 @@ export default function App() {
         }
       }
     }
-    const tabs: string[] = ['All', 'Today', 'This Week'];
+    const tabs: string[] =
+      selectedMonth === currentMonth ? ['All', 'Today', 'This Week'] : ['All'];
     for (const item of CATEGORY_FILTER_ORDER) {
       if (tabs.length >= MAX_TOTAL_PILLS) break;
       if (allowedCategories.has(item.category)) {
@@ -2105,7 +2192,7 @@ export default function App() {
       }
     }
     return tabs;
-  }, [state.settings.selectedInterests, state.transactions]);
+  }, [currentMonth, selectedMonth, state.settings.selectedInterests, state.transactions]);
 
   // Allow any real expense category (e.g. tapped from CategoryBar like Groceries/Shopping/Other)
   // while still snapping back to All if an obsolete non-category tab vanishes.
@@ -2244,12 +2331,19 @@ export default function App() {
     if (!searchFocused || !q || activeReminders.length === 0) return [];
     const genericReminderQuery =
       q.startsWith('remind') || q.startsWith('recurr') || q.startsWith('schedul') || q === 'bills';
+    const wordStarts = (text: string) => {
+      const lower = text.toLowerCase();
+      return (
+        lower.startsWith(q) ||
+        lower.split(/[\s,&/-]+/).some((word) => word.startsWith(q))
+      );
+    };
     return activeReminders
       .filter(
         (r) =>
           genericReminderQuery ||
-          r.note.toLowerCase().includes(q) ||
-          getRepeatLabel(r.repeat).toLowerCase().includes(q)
+          wordStarts(r.note) ||
+          wordStarts(getRepeatLabel(r.repeat))
       )
       .slice(0, 3);
   }, [activeReminders, searchFocused, searchQuery]);
@@ -2284,9 +2378,17 @@ export default function App() {
           else if (tier === 'related') related.push(tx);
           continue;
         }
-        if (isViewingPastMonth && !tx.date.startsWith(selectedMonth)) continue;
+        // Shortcut chips behave identically to typing them in Search (scan ALL months)
+        if (selectedPills.length > 0) {
+          const matchesAnyPill = selectedPills.some((pill) => smartSearchMatches(tx, pill));
+          if (!matchesAnyPill) continue;
+          direct.push(tx);
+          continue;
+        }
+        // Match the Hero card month so All / Transport / Food totals always match the month summary above
+        if (!tx.date.startsWith(selectedMonth)) continue;
         if (!isViewingPastMonth && activeFilter === 'Today' && tx.date !== todayISO) continue;
-        if (!isViewingPastMonth && activeFilter === 'This Week' && !isWithinLast7Days(tx.date)) {
+        if (!isViewingPastMonth && activeFilter === 'This Week' && !isInCurrentWeek(tx.date)) {
           continue;
         }
         if (
@@ -2301,10 +2403,6 @@ export default function App() {
                 ? tx.category === 'Subscriptions'
                 : tx.category === activeFilter;
           if (!filterMatch) continue;
-        }
-        if (selectedPills.length > 0) {
-          const matchesAnyPill = selectedPills.some((pill) => smartSearchMatches(tx, pill));
-          if (!matchesAnyPill) continue;
         }
         direct.push(tx);
       }
@@ -2324,10 +2422,13 @@ export default function App() {
 
   const remainingEntries = filteredTransactions.length - visibleLimit;
   const effectiveLimit =
-    remainingEntries > 0 && remainingEntries <= 3 ? filteredTransactions.length : visibleLimit;
-
-  const isFilterActive =
-    activeFilter !== 'All' || selectedPills.length > 0 || Boolean(searchQuery.trim());
+    !searchQuery.trim() && remainingEntries > 0 && remainingEntries <= 2
+      ? filteredTransactions.length
+      : visibleLimit;
+  const hasInlineDirectMore =
+    Boolean(searchQuery.trim()) &&
+    relatedSearchTransactions.length > 0 &&
+    filteredTransactions.length > effectiveLimit;
 
   const filteredTotal = useMemo(
     () => filteredTransactions.reduce((sum, tx) => sum + Math.abs(tx.amount), 0),
@@ -2343,12 +2444,20 @@ export default function App() {
     const start = listSwipeStartRef.current;
     listSwipeStartRef.current = null;
     if (!start || selectMode || e.changedTouches.length !== 1) return;
-    // Never silently wipe an active search, selected pills, or temporary chart-category filter on horizontal swipe
-    if (searchQuery.trim() || selectedPills.length > 0 || tempCategoryTab) return;
+    // Keep swipe paused only while typing a text search query
+    if (searchQuery.trim()) return;
     const dx = e.changedTouches[0].clientX - start.x;
     const dy = e.changedTouches[0].clientY - start.y;
     // Strict dominant horizontal swipe so vertical scrolling never misfires
     if (Math.abs(dx) < 65 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    if (selectedPills.length > 0 || tempCategoryTab) {
+      setSelectedPills([]);
+      const targetTab = dx < 0 && visibleFilterTabs.length > 1 ? visibleFilterTabs[1] : 'All';
+      setListSlideDir(dx < 0 ? 'next' : 'prev');
+      setActiveFilter(targetTab);
+      triggerHaptic(8);
+      return;
+    }
     const currentIdx = Math.max(0, visibleFilterTabs.indexOf(activeFilter));
     const nextIdx = dx < 0 ? currentIdx + 1 : currentIdx - 1;
     if (nextIdx >= 0 && nextIdx < visibleFilterTabs.length) {
@@ -2631,7 +2740,7 @@ export default function App() {
             </div>
           </header>
         ) : (
-          <header className="mb-4 flex items-center justify-between gap-3">
+          <header className="mb-2.5 flex items-center justify-between gap-3 sm:mb-3.5">
             <div className="flex items-center gap-2.5">
               <div className="relative h-8 w-8 shrink-0">
                 <img
@@ -2677,7 +2786,7 @@ export default function App() {
         )}
 
         {/* Responsive Content Grid — desktop locks viewport height and scrolls list independently */}
-        <div className="grid grid-cols-1 gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)] lg:items-stretch lg:gap-8">
+        <div className="grid grid-cols-1 gap-2.5 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)] lg:items-stretch lg:gap-8">
           <div className="no-scrollbar min-w-0 lg:min-h-0 lg:overflow-y-auto lg:pb-[calc(var(--dock-clearance,156px)+16px)]">
             {/* Single unified summary card (no stacked Hide details + Spent boxes!) */}
             <HeroDashboard
@@ -2723,7 +2832,7 @@ export default function App() {
               }
             />
             {dueReminder && stats.isCurrentMonth && (
-              <div className="mt-3">
+              <div className="mt-2">
                 <DueReminderCard
                   reminder={dueReminder}
                   currency={state.settings.currency}
@@ -2744,7 +2853,7 @@ export default function App() {
           </div>
 
           {/* Right column: search & pills stay pinned on desktop while ONLY the expense list scrolls */}
-          <div className="flex min-w-0 flex-col gap-3.5 lg:min-h-0 lg:h-full">
+          <div className="flex min-w-0 flex-col gap-2 lg:min-h-0 lg:h-full lg:gap-3">
             {/* Search bar wrapped as a true search form (prevents autofill/password strips & red underlines) */}
             <div className="relative z-20">
               <form
@@ -2781,7 +2890,10 @@ export default function App() {
                   data-lpignore="true"
                   data-form-type="other"
                   value={searchQuery}
-                  onFocus={() => setSearchFocused(true)}
+                  onFocus={() => {
+                    setSearchFocused(true);
+                    setMobileSummaryExpanded(false);
+                  }}
                   onBlur={() => window.setTimeout(() => setSearchFocused(false), 160)}
                   onChange={(e) => {
                     const nextVal = e.target.value;
@@ -2793,10 +2905,12 @@ export default function App() {
                   }}
                   placeholder={t(lang, 'searchPlaceholder')}
                   aria-label="Search transactions"
-                  className={`w-full rounded-[14px] border bg-[#161B26] pl-12 pr-20 font-medium text-ink-primary shadow-[0_8px_24px_rgba(0,0,0,0.34)] placeholder:text-ink-muted focus:outline-none [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden ${
+                  className={`min-h-[48px] w-full rounded-[14px] border bg-[#161B26] pl-12 text-body font-medium text-ink-primary shadow-[0_8px_24px_rgba(0,0,0,0.34)] placeholder:text-ink-muted focus:outline-none [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden ${
+                    searchQuery ? 'pr-12' : 'pr-4'
+                  } ${
                     searchFocused || searchQuery
-                      ? 'min-h-[54px] border-[var(--accent-bright)] text-body ring-2 ring-[var(--accent-soft)]'
-                      : 'min-h-[48px] border-white/[0.16] text-ui'
+                      ? 'border-[var(--accent-bright)] ring-2 ring-[var(--accent-soft)]'
+                      : 'border-white/[0.16]'
                   }`}
                 />
                 <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1">
@@ -2828,66 +2942,6 @@ export default function App() {
                     aria-label="Search suggestions"
                     className="no-scrollbar animate-fade-in absolute inset-x-0 top-full mt-2 max-h-[min(380px,52vh)] overflow-y-auto overscroll-contain rounded-2xl border border-white/[0.16] bg-[#151A25]/98 shadow-[0_24px_64px_rgba(0,0,0,0.85)] backdrop-blur-xl"
                   >
-                    {matchingSettings.map((setting) => (
-                      <button
-                        key={`set_${setting.id}`}
-                        type="button"
-                        role="option"
-                        aria-selected={false}
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          setSearchFocused(false);
-                          setSearchQuery('');
-                          searchInputRef.current?.blur();
-                          setAutoFocusBudget(setting.id === 'budget');
-                          setHighlightSetting(setting.id);
-                          setShowSettings(true);
-                        }}
-                        className="flex min-h-[46px] w-full items-center justify-between gap-2.5 border-b border-white/[0.06] bg-white/[0.02] px-4 text-left hover:bg-white/[0.08]"
-                      >
-                        <span className="flex min-w-0 items-center gap-2.5">
-                          <Settings
-                            className="h-3.5 w-3.5 shrink-0"
-                            style={{ color: 'var(--accent-text)' }}
-                          />
-                          <span className="truncate text-ui font-semibold text-ink-primary">
-                            {setting.label}
-                          </span>
-                        </span>
-                        <span className="shrink-0 text-meta text-ink-muted">
-                          Setting · {setting.section}
-                        </span>
-                      </button>
-                    ))}
-                    {matchingReminders.map((rem) => (
-                      <button
-                        key={`rem_${rem.id}`}
-                        type="button"
-                        role="option"
-                        aria-selected={false}
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          setSearchFocused(false);
-                          searchInputRef.current?.blur();
-                          returnToSettingsRef.current = false;
-                          openRemindersWithOptionalHighlight(rem.id);
-                        }}
-                        className="flex min-h-[46px] w-full items-center justify-between gap-2.5 border-b border-white/[0.06] bg-white/[0.02] px-4 text-left hover:bg-white/[0.08]"
-                      >
-                        <span className="flex min-w-0 items-center gap-2.5">
-                          <Bell
-                            className="h-3.5 w-3.5 shrink-0"
-                            style={{ color: 'var(--accent-text)' }}
-                          />
-                          <span className="truncate text-ui font-semibold text-ink-primary">
-                            {rem.note}
-                          </span>
-                        </span>
-                        <span className="shrink-0 text-meta text-ink-muted">
-                          {formatReminderDateLabel(rem.dueDate)} · {getRepeatLabel(rem.repeat)}
-                        </span>
-                      </button>
-                    ))}
                     {searchSuggestions.map((item) => (
                       <button
                         key={item}
@@ -2908,6 +2962,66 @@ export default function App() {
                       >
                         <Search className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
                         <span className="truncate">{item}</span>
+                      </button>
+                    ))}
+                    {matchingReminders.map((rem) => (
+                      <button
+                        key={`rem_${rem.id}`}
+                        type="button"
+                        role="option"
+                        aria-selected={false}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setSearchFocused(false);
+                          searchInputRef.current?.blur();
+                          returnToSettingsRef.current = false;
+                          openRemindersWithOptionalHighlight(rem.id);
+                        }}
+                        className="flex min-h-[46px] w-full items-center justify-between gap-2.5 border-b border-white/[0.06] bg-white/[0.02] px-4 text-left last:border-b-0 hover:bg-white/[0.08]"
+                      >
+                        <span className="flex min-w-0 items-center gap-2.5">
+                          <Bell
+                            className="h-3.5 w-3.5 shrink-0"
+                            style={{ color: 'var(--accent-text)' }}
+                          />
+                          <span className="truncate text-ui font-semibold text-ink-primary">
+                            {rem.note}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-meta text-ink-muted">
+                          {formatReminderDateLabel(rem.dueDate)} · {getRepeatLabel(rem.repeat)}
+                        </span>
+                      </button>
+                    ))}
+                    {matchingSettings.map((setting) => (
+                      <button
+                        key={`set_${setting.id}`}
+                        type="button"
+                        role="option"
+                        aria-selected={false}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setSearchFocused(false);
+                          setSearchQuery('');
+                          searchInputRef.current?.blur();
+                          setAutoFocusBudget(setting.id === 'budget');
+                          setHighlightSetting(setting.id);
+                          setShowSettings(true);
+                        }}
+                        className="flex min-h-[46px] w-full items-center justify-between gap-2.5 border-b border-white/[0.06] bg-white/[0.02] px-4 text-left last:border-b-0 hover:bg-white/[0.08]"
+                      >
+                        <span className="flex min-w-0 items-center gap-2.5">
+                          <Settings
+                            className="h-3.5 w-3.5 shrink-0"
+                            style={{ color: 'var(--accent-text)' }}
+                          />
+                          <span className="truncate text-ui font-semibold text-ink-primary">
+                            {setting.label}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-meta text-ink-muted">
+                          Setting · {setting.section}
+                        </span>
                       </button>
                     ))}
                     {searchQuery.trim() &&
@@ -2987,6 +3101,7 @@ export default function App() {
                         setSearchQuery('');
                         setSelectedPills([]);
                         setActiveFilter(active && tab !== 'All' ? 'All' : tab);
+                        setMobileSummaryExpanded(false);
                       }}
                       className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-full px-3 text-meta font-medium transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
                         active
@@ -2996,27 +3111,28 @@ export default function App() {
                     >
                       {display}
                     </button>
-                    {tab === 'This Week' && tempCategoryTab && !searchQuery.trim() && (
-                      <button
-                        role="tab"
-                        type="button"
-                        aria-selected={true}
-                        aria-label={`Clear ${CATEGORY_MAP[tempCategoryTab]?.label ?? tempCategoryTab} filter`}
-                        onClick={() => {
-                          if (filterDragRef.current.moved) return;
-                          setSearchQuery('');
-                          setSelectedPills([]);
-                          setActiveFilter('All');
-                        }}
-                        className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-white pl-3.5 pr-2 text-meta font-medium text-[#0F172A] transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
-                      >
-                        <span>{CATEGORY_MAP[tempCategoryTab]?.label ?? tempCategoryTab}</span>
-                        <X className="h-3.5 w-3.5 text-[#475569]" aria-hidden="true" />
-                      </button>
-                    )}
                   </Fragment>
                 );
               })}
+
+              {tempCategoryTab && !searchQuery.trim() && (
+                <button
+                  role="tab"
+                  type="button"
+                  aria-selected={true}
+                  aria-label={`Clear ${CATEGORY_MAP[tempCategoryTab]?.label ?? tempCategoryTab} filter`}
+                  onClick={() => {
+                    if (filterDragRef.current.moved) return;
+                    setSearchQuery('');
+                    setSelectedPills([]);
+                    setActiveFilter('All');
+                  }}
+                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-white pl-3.5 pr-2 text-meta font-medium text-[#0F172A] transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                >
+                  <span>{CATEGORY_MAP[tempCategoryTab]?.label ?? tempCategoryTab}</span>
+                  <X className="h-3.5 w-3.5 text-[#475569]" aria-hidden="true" />
+                </button>
+              )}
 
               {/* Personalized item pills: calm neutral gray when inactive, accent only when selected */}
               {personalizedChips.map((item) => {
@@ -3047,6 +3163,7 @@ export default function App() {
                         if (filterDragRef.current.moved) return;
                         setActiveFilter('All');
                         setSearchQuery('');
+                        setMobileSummaryExpanded(false);
                         setSelectedPills((prev) =>
                           prev.some((p) => p.trim().toLowerCase() === item.toLowerCase())
                             ? prev.filter((p) => p.trim().toLowerCase() !== item.toLowerCase())
@@ -3107,30 +3224,20 @@ export default function App() {
             )}
             </div>
 
-            {/* Tiny inline filtered total when searching or filtering */}
-            {isFilterActive && filteredTransactions.length > 0 && (
-              <div className="flex items-center justify-end px-2 text-meta font-medium text-ink-muted tabular-nums">
-                <span>
-                  {filteredTransactions.length}{' '}
-                  {filteredTransactions.length === 1
-                    ? t(lang, 'entrySingular')
-                    : t(lang, 'entries')}{' '}
-                  ·{' '}
-                  <strong className="font-semibold text-ink-primary">
-                    {formatMoney(filteredTotal, state.settings.currency, { compact: true })}
-                  </strong>
-                </span>
-              </div>
-            )}
-
-            {/* Scrollable transaction list region (independent scroll on desktop, natural page flow on mobile) */}
-            <div className="no-scrollbar space-y-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pb-[calc(var(--dock-clearance,156px)+16px)]">
+            {/* Scrollable transaction list region (full-height swipe zone even when empty/filtered card is short) */}
+            <div
+              ref={listScrollRef}
+              onTouchStart={handleListTouchStart}
+              onTouchEnd={handleListTouchEnd}
+              className="no-scrollbar min-h-[44dvh] flex-1 space-y-3 lg:min-h-0 lg:overflow-y-auto lg:pb-[calc(var(--dock-clearance,156px)+16px)]"
+            >
             {/* Main Transaction List (supports left/right swipe across filter views) */}
+            {(state.transactions.length === 0 ||
+              filteredTransactions.length > 0 ||
+              relatedSearchTransactions.length === 0) && (
             <section
               key={`${activeFilter}|${selectedMonth}|${selectedPills.join(',')}`}
               aria-label="Recent transactions"
-              onTouchStart={handleListTouchStart}
-              onTouchEnd={handleListTouchEnd}
               className={`${
                 listSlideDir === 'prev'
                   ? 'animate-slide-from-left'
@@ -3174,20 +3281,38 @@ export default function App() {
                   </div>
                 </div>
               ) : filteredTransactions.length === 0 && relatedSearchTransactions.length === 0 ? (
-                <div className="px-4 py-10 text-center">
+                <div className="px-4 py-7 text-center">
+                  <p className="mb-1 text-badge font-medium uppercase tracking-[0.06em] text-ink-muted tabular-nums">
+                    {selectedMonth !== currentMonth &&
+                      (Boolean(searchQuery.trim()) || selectedPills.length > 0)
+                      ? `All months · 0 ${t(lang, 'entries')}`
+                      : `0 ${t(lang, 'entries')}`}
+                  </p>
                   <p className="text-body font-medium text-ink-secondary">
-                    {!stats.isCurrentMonth
-                      ? `No entries in ${formatMonthLabel(selectedMonth)}`
-                      : searchQuery.trim()
-                        ? `0 of ${state.transactions.length} entries match “${searchQuery.trim()}”`
-                        : selectedPills.length > 0
-                          ? `0 of ${state.transactions.length} entries match ${selectedPills.join(', ')}`
-                          : t(lang, 'noMatching')}
+                    {searchQuery.trim()
+                      ? `0 of ${state.transactions.length} entries match “${searchQuery.trim()}”`
+                      : selectedPills.length > 0
+                        ? `0 of ${state.transactions.length} entries match ${selectedPills.join(', ')}`
+                        : !stats.isCurrentMonth && activeFilter === 'All'
+                          ? `No entries in ${formatMonthLabel(selectedMonth)}`
+                          : activeFilter === 'Today'
+                            ? 'Nothing logged today'
+                            : activeFilter === 'This Week'
+                              ? 'Nothing logged this week'
+                              : activeFilter !== 'All'
+                                ? `No ${CATEGORY_MAP[activeFilter as CategoryId]?.label ?? activeFilter} entries ${
+                                    stats.isCurrentMonth ? 'this month' : `in ${formatMonthLabel(selectedMonth)}`
+                                  }`
+                                : t(lang, 'noMatching')}
                   </p>
                   <p className="mt-1 text-meta text-ink-muted">
-                    {stats.isCurrentMonth
+                    {searchQuery.trim() || selectedPills.length > 0
                       ? `All ${state.transactions.length} saved entries are safe — clear the filter to see them.`
-                      : 'Jump straight back to this month to see your latest entries.'}
+                      : !stats.isCurrentMonth
+                        ? 'Jump straight back to this month to see your latest entries.'
+                        : activeFilter === 'Today' || activeFilter === 'This Week'
+                          ? 'Tap Show all to browse everything from this month.'
+                          : `All ${state.transactions.length} saved entries are safe — clear the filter to see them.`}
                   </p>
                   <div className="mt-4 flex justify-center gap-2">
                     {stats.isCurrentMonth ? (
@@ -3233,14 +3358,34 @@ export default function App() {
                     <Fragment key={tx.id}>
                       {showDayDivider && (
                         <div
-                          aria-hidden="true"
-                          className={`px-4 pb-1.5 ${
-                            idx === 0 ? 'pt-3.5' : 'border-t border-[var(--border-subtle)] pt-3.5'
+                          className={`flex items-center justify-between gap-2 px-4 pb-0.5 ${
+                            idx === 0 ? 'pt-2' : 'border-t border-[var(--border-subtle)] pt-2'
                           }`}
                         >
-                          <span className="text-badge font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                          <span
+                            aria-hidden="true"
+                            className="text-badge font-semibold uppercase tracking-[0.06em] text-ink-muted"
+                          >
                             {formatReadableDate(tx.date)}
                           </span>
+                          {idx === 0 && (
+                            <span className="shrink-0 text-badge font-medium text-ink-muted tabular-nums">
+                              {selectedMonth !== currentMonth &&
+                                (Boolean(searchQuery.trim()) || selectedPills.length > 0) && (
+                                  <span className="mr-1">All months ·</span>
+                                )}
+                              {filteredTransactions.length}{' '}
+                              {filteredTransactions.length === 1
+                                ? t(lang, 'entrySingular')
+                                : t(lang, 'entries')}{' '}
+                              ·{' '}
+                              <strong className="font-semibold text-ink-primary">
+                                {formatMoney(filteredTotal, state.settings.currency, {
+                                  compact: true,
+                                })}
+                              </strong>
+                            </span>
+                          )}
                         </div>
                       )}
                       <button
@@ -3280,10 +3425,10 @@ export default function App() {
                               }
                             : undefined
                         }
-                        className={`flex min-h-[66px] w-full select-none items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/50 ${
+                        className={`flex min-h-[58px] w-full select-none items-center gap-3 px-4 py-2 text-left transition-colors hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/50 ${
                           !showDayDivider ? 'border-t border-[var(--border-subtle)]' : ''
                         } ${
-                          isHighlighted ? 'animate-entry-highlight' : idx >= 12 ? 'tx-row-cv' : ''
+                          isHighlighted ? 'animate-entry-highlight' : idx >= 50 ? 'tx-row-cv' : ''
                         }`}
                       >
                         {selectMode && (
@@ -3303,7 +3448,7 @@ export default function App() {
                         )}
 
                         <div
-                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-[20px]"
+                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-[19px]"
                           style={{ backgroundColor: meta.bgTint }}
                           aria-hidden="true"
                         >
@@ -3313,7 +3458,9 @@ export default function App() {
                         <div className="min-w-0 flex-1">
                           <div className="flex min-w-0 items-center gap-2">
                             <p className="truncate text-body font-semibold text-ink-primary">
-                              {tx.note}
+                              {searchQuery.trim()
+                                ? renderHighlightedMatch(tx.note, searchQuery)
+                                : tx.note}
                             </p>
                             {isHighlighted && (
                               <span
@@ -3331,7 +3478,9 @@ export default function App() {
                           </div>
                           <div className="mt-0.5 flex items-center gap-1.5 text-meta text-ink-muted">
                             <span className="truncate font-medium text-ink-secondary">
-                              {meta.label}
+                              {searchQuery.trim()
+                                ? renderHighlightedMatch(meta.label, searchQuery)
+                                : meta.label}
                             </span>
                           </div>
                         </div>
@@ -3349,78 +3498,146 @@ export default function App() {
                 })
               )}
 
-              {/* Quiet separated related-category matches when searching (excluded from direct match total) */}
-              {searchQuery.trim() && relatedSearchTransactions.length > 0 && (
-                <>
-                  <div
-                    aria-hidden="true"
-                    className="border-t border-[var(--border-subtle)] px-4 pb-1.5 pt-3.5"
-                  >
-                    <span className="text-badge font-semibold uppercase tracking-[0.06em] text-ink-muted">
-                      {relatedSectionLabel}
-                    </span>
+              {/* Direct search pagination inside the solid direct-matches card */}
+              {hasInlineDirectMore && (() => {
+                const total = filteredTransactions.length;
+                const rem = total - effectiveLimit;
+                const nextLimit = getNextExpandLimit(effectiveLimit, total, SEARCH_PAGE_SIZE);
+                const step = nextLimit - effectiveLimit;
+                return (
+                  <div className="flex items-center justify-center border-t border-[var(--border-subtle)] px-4 py-1.5 [overflow-anchor:none]">
+                    <button
+                      type="button"
+                      onClick={(e) => expandWithoutJump(() => setVisibleLimit(nextLimit), e)}
+                      className="inline-flex min-h-[34px] items-center justify-center rounded-full bg-white/[0.07] px-4 text-meta font-medium text-ink-secondary transition-colors hover:bg-white/[0.14] hover:text-ink-primary active:scale-95"
+                    >
+                      {nextLimit >= total
+                        ? `Show all ${rem} more`
+                        : `${t(lang, 'showMore')} ${step}${t(lang, 'more') ? ` ${t(lang, 'more')}` : ''}`}
+                    </button>
                   </div>
-                  {relatedSearchTransactions.slice(0, 10).map((tx, relIdx) => {
-                    const meta = getCategoryMeta(tx.category as CategoryId);
-                    const smartEmoji = getSmartEmoji(tx.note, tx.category as CategoryId);
-                    return (
-                      <button
-                        key={`rel_${tx.id}`}
-                        type="button"
-                        onClick={() => setManualDraft(tx)}
-                        className={`flex min-h-[62px] w-full select-none items-center gap-3 px-4 py-2 text-left opacity-90 transition-colors hover:bg-white/[0.05] hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/50 ${
-                          relIdx > 0 ? 'border-t border-[var(--border-subtle)]' : ''
-                        }`}
-                      >
-                        <div
-                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-[18px]"
-                          style={{ backgroundColor: meta.bgTint }}
-                          aria-hidden="true"
-                        >
-                          {smartEmoji}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-body font-medium text-ink-secondary">
-                            {tx.note}
-                          </p>
-                          <p className="mt-0.5 truncate text-meta text-ink-muted">
-                            {meta.label} · {formatReadableDate(tx.date)}
-                          </p>
-                        </div>
-                        <p className="shrink-0 text-body font-medium text-ink-secondary tabular-nums">
-                          {formatMoney(Math.abs(tx.amount), state.settings.currency, {
-                            compact: true,
-                          })}
-                        </p>
-                      </button>
-                    );
-                  })}
-                </>
-              )}
+                );
+              })()}
             </section>
-
-            {/* Clean pagination button — auto-absorbs 1–3 orphan entries so there's never a lonely last row */}
-            {filteredTransactions.length > effectiveLimit && (
-              <div className="flex justify-center pt-1">
-                <button
-                  type="button"
-                  onClick={() => setVisibleLimit((n) => n + PAGE_SIZE)}
-                  className="min-h-[42px] rounded-full border border-[var(--border-subtle)] bg-white/[0.06] px-5 text-ui font-medium text-ink-secondary transition-colors hover:bg-white/[0.12] hover:text-ink-primary active:scale-95"
-                >
-                  {t(lang, 'showMore')} {Math.min(PAGE_SIZE, filteredTransactions.length - effectiveLimit)}
-                  {t(lang, 'more') ? ` ${t(lang, 'more')}` : ''}
-                  {filteredTransactions.length - effectiveLimit > PAGE_SIZE && (
-                    <span className="ml-1.5 text-ink-muted">
-                      ({filteredTransactions.length - effectiveLimit} {t(lang, 'left')})
-                    </span>
-                  )}
-                </button>
-              </div>
             )}
+
+            {/* Visually distinct separate dashed card for same-category suggestions (excluded from direct match total) */}
+            {searchQuery.trim() && relatedSearchTransactions.length > 0 && (
+              <section
+                aria-label={relatedSectionLabel}
+                className="overflow-hidden rounded-[var(--radius-card)] border border-dashed border-white/[0.14] bg-white/[0.02]"
+              >
+                <div className="flex items-center justify-between gap-2 border-b border-dashed border-white/[0.1] bg-white/[0.03] px-4 py-1.5">
+                  <span className="truncate text-badge font-semibold uppercase tracking-[0.06em] text-ink-secondary">
+                    {relatedSectionLabel}
+                  </span>
+                  <span className="shrink-0 text-badge font-medium text-ink-muted tabular-nums">
+                    {filteredTransactions.length === 0
+                      ? selectedMonth !== currentMonth
+                        ? `All months · 0 direct matches · ${relatedSearchTransactions.length} related`
+                        : `0 direct matches · ${relatedSearchTransactions.length} related`
+                      : `${relatedSearchTransactions.length} more · not in total`}
+                  </span>
+                </div>
+                {relatedSearchTransactions.slice(0, relatedLimit).map((tx, relIdx) => {
+                  const meta = getCategoryMeta(tx.category as CategoryId);
+                  const smartEmoji = getSmartEmoji(tx.note, tx.category as CategoryId);
+                  return (
+                    <button
+                      key={`rel_${tx.id}`}
+                      type="button"
+                      onClick={() => setManualDraft(tx)}
+                      className={`flex min-h-[54px] w-full select-none items-center gap-3 px-4 py-1.5 text-left opacity-80 transition-colors hover:bg-white/[0.04] hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/50 ${
+                        relIdx > 0 ? 'border-t border-white/[0.06]' : ''
+                      }`}
+                    >
+                      <div
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[17px]"
+                        style={{ backgroundColor: meta.bgTint }}
+                        aria-hidden="true"
+                      >
+                        {smartEmoji}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-body font-medium text-ink-secondary">
+                          {tx.note}
+                        </p>
+                        <p className="mt-0.5 truncate text-meta text-ink-muted">
+                          {meta.label} · {formatReadableDate(tx.date)}
+                        </p>
+                      </div>
+                      <p className="shrink-0 text-body font-medium text-ink-secondary tabular-nums">
+                        {formatMoney(Math.abs(tx.amount), state.settings.currency, {
+                          compact: true,
+                        })}
+                      </p>
+                    </button>
+                  );
+                })}
+                {relatedSearchTransactions.length > relatedLimit && (() => {
+                  const total = relatedSearchTransactions.length;
+                  const rem = total - relatedLimit;
+                  const nextLimit = getNextExpandLimit(relatedLimit, total, RELATED_PAGE_SIZE);
+                  const step = nextLimit - relatedLimit;
+                  return (
+                    <div className="flex items-center justify-center border-t border-white/[0.06] px-4 py-1.5 [overflow-anchor:none]">
+                      <button
+                        type="button"
+                        onClick={(e) => expandWithoutJump(() => setRelatedLimit(nextLimit), e)}
+                        className="inline-flex min-h-[34px] items-center justify-center rounded-full bg-white/[0.05] px-4 text-meta font-medium text-ink-secondary transition-colors hover:bg-white/[0.1] hover:text-ink-primary active:scale-95"
+                      >
+                        {nextLimit >= total
+                          ? `Show all ${rem} more`
+                          : `${t(lang, 'showMore')} ${step}${t(lang, 'more') ? ` ${t(lang, 'more')}` : ''}`}
+                      </button>
+                    </div>
+                  );
+                })()}
+              </section>
+            )}
+
+            {/* Fast 2–3 click max single-button pagination for main list (zero scroll jump) */}
+            {!hasInlineDirectMore && filteredTransactions.length > effectiveLimit && (() => {
+              const total = filteredTransactions.length;
+              const rem = total - effectiveLimit;
+              const initialSize = searchQuery.trim() ? SEARCH_PAGE_SIZE : PAGE_SIZE;
+              const nextLimit = getNextExpandLimit(effectiveLimit, total, initialSize);
+              const step = nextLimit - effectiveLimit;
+              return (
+                <div className="flex items-center justify-center pt-0.5 [overflow-anchor:none]">
+                  <button
+                    type="button"
+                    onClick={(e) => expandWithoutJump(() => setVisibleLimit(nextLimit), e)}
+                    className="min-h-[40px] rounded-full border border-[var(--border-subtle)] bg-white/[0.06] px-5 text-ui font-medium text-ink-secondary transition-colors hover:bg-white/[0.12] hover:text-ink-primary active:scale-95"
+                  >
+                    {nextLimit >= total
+                      ? `Show all ${rem} more`
+                      : `${t(lang, 'showMore')} ${step}${t(lang, 'more') ? ` ${t(lang, 'more')}` : ''}`}
+                  </button>
+                </div>
+              );
+            })()}
             </div>
           </div>
         </div>
       </div>
+
+      {/* Subtle floating jump-to-top button once scrolled far down a long month */}
+      {showScrollTop && !selectMode && !searchFocused && deletedStack.length === 0 && !undoEdit && (
+        <button
+          type="button"
+          onClick={() => {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            listScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          aria-label="Scroll back to top"
+          style={{ bottom: `calc(${Math.max(dockClearance, 118)}px + 10px)` }}
+          className="animate-fade-in fixed right-4 z-20 inline-flex min-h-[36px] items-center gap-1 rounded-full border border-white/[0.14] bg-[#161B26]/92 px-3 text-meta font-medium text-ink-secondary shadow-[0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur-md transition-colors hover:bg-[#1E2534] hover:text-ink-primary active:scale-95"
+        >
+          <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Top</span>
+        </button>
+      )}
 
       {/* Pinned non-flickering 5-second stacked Undo toast (shared high-contrast ToastBanner) */}
       {deletedStack.length > 0 && (

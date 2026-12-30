@@ -34,8 +34,8 @@ export function DesktopInsightsPanel({
 
   return (
     <aside aria-label="Upcoming reminders" className="mt-3 hidden flex-col gap-3 lg:flex">
-      <section className="rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-card)]/90 p-4 backdrop-blur-md">
-        <div className="mb-2 flex items-center justify-between gap-2">
+      <section className="rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-card)]/90 p-3 backdrop-blur-md">
+        <div className="mb-1.5 flex items-center justify-between gap-2">
           <h2 className="flex items-center gap-1.5 text-meta font-medium text-ink-secondary">
             <CalendarClock className="h-3.5 w-3.5 text-[var(--accent-text)]" aria-hidden="true" />
             <span>Upcoming</span>
@@ -57,7 +57,7 @@ export function DesktopInsightsPanel({
                 key={r.id}
                 type="button"
                 onClick={() => onOpenReminder(r.id)}
-                className="flex w-full items-center justify-between gap-2.5 py-2.5 text-left transition-opacity hover:opacity-85"
+                className="flex w-full items-center justify-between gap-2.5 py-2 text-left transition-opacity hover:opacity-85"
               >
                 <div className="flex min-w-0 items-center gap-2.5">
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/[0.05]">

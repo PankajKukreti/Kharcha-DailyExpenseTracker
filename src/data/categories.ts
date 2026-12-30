@@ -129,6 +129,20 @@ export const INTEREST_PRESETS: readonly InterestPreset[] = [
     category: 'Bills',
     suggestedItems: ['Rent', 'Electricity', 'Wi-Fi', 'Mobile', 'Water'],
   },
+  {
+    id: 'investments',
+    title: 'Investments',
+    emoji: '📈',
+    category: 'Other',
+    suggestedItems: ['SIP', 'Mutual Funds', 'NPS', 'FD', 'Stocks'],
+  },
+  {
+    id: 'kids',
+    title: 'Kids & Family',
+    emoji: '🧸',
+    category: 'Groceries',
+    suggestedItems: ['School', 'Diapers', 'Toys', 'Fees', 'Baby food'],
+  },
 ] as const;
 
 export function getCategoryMeta(id: CategoryId): CategoryMeta {
@@ -209,6 +223,8 @@ const SMART_EMOJI_RULES: ReadonlyArray<SmartEmojiRule> = [
   { pattern: /\b(dth|tata\s*play|tatasky|dish\s*tv|cable|set\s*top\s*box)\b/i, emoji: '📺' },
   { pattern: /\b(rent|kiraya|pg|hostel|society|maintenance|maid|cook|driver|watchman|house)\b/i, emoji: '🏠' },
   { pattern: /\b(emi|loan|insurance|lic|fastag|toll|credit\s*card)\b/i, emoji: '💳' },
+  { pattern: /\b(sip|nps|mutual\s*funds?|stocks?|shares?|etf|ppf|fd|fixed\s*deposit|investment|investments|invest)\b/i, emoji: '📈' },
+  { pattern: /\b(diaper|diapers|baby|infant|toys?|school|tuition|fees|kid|kids|uniform|daycare)\b/i, emoji: '🧸' },
 
   // Transport
   { pattern: /\b(metro|dmrc|train|trains|rail|irctc)\b/i, emoji: '🚆' },
