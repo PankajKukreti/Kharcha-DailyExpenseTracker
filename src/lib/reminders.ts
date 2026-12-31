@@ -1,4 +1,4 @@
-import { CategoryId } from '../data/categories';
+import { CategoryId, VALID_EXPENSE_CATEGORY_SET } from '../data/categories';
 import { formatMoney } from './currencies';
 import { shiftLocalDateISO, toLocalDateISO } from './parser';
 
@@ -76,17 +76,7 @@ export interface Reminder {
   createdAt: number;
 }
 
-const VALID_CATEGORIES = new Set<string>([
-  'Subscriptions',
-  'Food',
-  'Health',
-  'Entertainment',
-  'Shopping',
-  'Transport',
-  'Groceries',
-  'Bills',
-  'Other',
-]);
+const VALID_CATEGORIES = VALID_EXPENSE_CATEGORY_SET;
 
 export function makeReminderId(): string {
   return `rem_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -154,14 +144,37 @@ export function isReminderDue(r: Reminder, todayISO: string = toLocalDateISO()):
   return r.dueDate <= todayISO;
 }
 
+export function isReminderUpcomingWithinDays(
+  r: Reminder,
+  todayISO: string = toLocalDateISO(),
+  daysAhead = 3
+): boolean {
+  if (r.paused) return false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(r.dueDate)) return false;
+  if (r.lastHandledDate === r.dueDate) return false;
+  const maxISO = shiftLocalDateISO(Math.max(0, daysAhead));
+  return r.dueDate <= maxISO;
+}
+
 export function getNextDueReminder(
   reminders: Reminder[],
-  todayISO: string = toLocalDateISO()
+  todayISO: string = toLocalDateISO(),
+  lookaheadDays = 3
 ): Reminder | null {
-  const due = reminders.filter((r) => isReminderDue(r, todayISO));
+  const due = reminders.filter((r) => isReminderUpcomingWithinDays(r, todayISO, lookaheadDays));
   if (due.length === 0) return null;
   due.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.createdAt - b.createdAt);
   return due[0];
+}
+
+export function getUpcomingRemindersWithinDays(
+  reminders: Reminder[],
+  todayISO: string = toLocalDateISO(),
+  daysAhead = 3
+): Reminder[] {
+  return reminders
+    .filter((r) => isReminderUpcomingWithinDays(r, todayISO, daysAhead))
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.createdAt - b.createdAt);
 }
 
 export function formatReminderDateLabel(dueDate: string, todayISO: string = toLocalDateISO()): string {

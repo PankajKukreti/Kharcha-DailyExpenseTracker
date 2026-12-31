@@ -40,6 +40,8 @@ service cloud.firestore {
         'Transport',
         'Groceries',
         'Bills',
+        'Investments',
+        'Kids',
         'Other'
       ];
     }

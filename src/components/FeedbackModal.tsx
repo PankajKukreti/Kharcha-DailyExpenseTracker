@@ -101,7 +101,7 @@ export function FeedbackModal({ onSent, onClose }: FeedbackModalProps) {
     <SheetShell
       ariaLabel="Send feedback"
       title="Send feedback"
-      maxWidthClass="max-w-[420px]"
+      maxWidthClass="sm:max-w-[520px] lg:max-w-[560px]"
       zIndexClass="z-[70]"
       footer={footer}
       onClose={onClose}

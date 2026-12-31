@@ -146,9 +146,13 @@ export class ErrorBoundary extends Component<Props, State> {
         <div className="relative flex min-h-[100dvh] w-full items-center justify-center overflow-hidden bg-[#080A0E] px-6 py-8 text-center text-[#F1F5F9]">
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,rgba(245,158,11,0.16)_0%,rgba(15,23,42,0.22)_30%,rgba(8,10,14,0)_65%)]"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(to top, var(--wash-accent) 0%, rgba(15,23,42,0.22) 30%, rgba(8,10,14,0) 65%)',
+            }}
           />
-          <div className="relative z-10 w-full max-w-[380px] rounded-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)] p-6 shadow-2xl">
+          <div className="relative z-10 w-full max-w-[min(460px,92vw)] rounded-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)] p-6 shadow-2xl">
             <img
               src="/pwa-192x192.png"
               alt="Kharcha icon"
@@ -169,7 +173,8 @@ export class ErrorBoundary extends Component<Props, State> {
               <button
                 type="button"
                 onClick={this.handleTryAgain}
-                className="min-h-[46px] w-full rounded-[14px] bg-[#EA580C] px-5 text-body font-semibold text-white transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FDE68A]"
+                style={{ backgroundColor: 'var(--accent)' }}
+                className="min-h-[46px] w-full rounded-[14px] px-5 text-body font-semibold text-white transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-bright)]"
               >
                 {t(lang, 'tryAgain')}
               </button>
@@ -185,7 +190,8 @@ export class ErrorBoundary extends Component<Props, State> {
                   type="button"
                   onClick={() => void this.handleSendReport()}
                   disabled={reportStatus === 'sending' || reportStatus === 'sent'}
-                  className="min-h-[44px] w-full rounded-[14px] border border-[var(--border-subtle)] bg-transparent px-4 text-ui font-medium text-[#FDE68A] transition-colors hover:bg-white/[0.06] disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FDE68A]"
+                  style={{ color: 'var(--accent-text)' }}
+                  className="min-h-[44px] w-full rounded-[14px] border border-[var(--border-subtle)] bg-transparent px-4 text-ui font-medium transition-colors hover:bg-white/[0.06] disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-bright)]"
                 >
                   {reportStatus === 'sending'
                     ? 'Sending report…'

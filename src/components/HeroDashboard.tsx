@@ -24,6 +24,8 @@ interface HeroDashboardProps {
   mobileExpanded?: boolean;
   onToggleMobileExpand?: () => void;
   categoryBarSlot?: React.ReactNode;
+  hasReminders?: boolean;
+  onAddReminder?: () => void;
 }
 
 export function HeroDashboard({
@@ -46,6 +48,8 @@ export function HeroDashboard({
   mobileExpanded = false,
   onToggleMobileExpand,
   categoryBarSlot,
+  hasReminders = true,
+  onAddReminder,
 }: HeroDashboardProps) {
   const hasBudget = monthlyBudget > 0;
   const rawPct = hasBudget ? Math.round((spentThisMonth / monthlyBudget) * 100) : 0;
@@ -521,6 +525,17 @@ export function HeroDashboard({
                 ~{formatMoney(estimatedNextMonth, currency, { compact: true })}
               </span>
             </p>
+          )}
+
+          {isCurrentMonth && !hasReminders && onAddReminder && (
+            <button
+              type="button"
+              onClick={onAddReminder}
+              className="mt-2 flex w-full items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2 text-meta lg:hidden"
+            >
+              <span className="text-ink-muted">Reminders</span>
+              <span className="font-semibold text-[var(--accent-text)]">+ Add</span>
+            </button>
           )}
         </div>
       </div>

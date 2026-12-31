@@ -22,6 +22,37 @@ interface RemindersSheetProps {
   onClose: () => void;
 }
 
+export function EmptyRemindersCard({
+  onAddNew,
+  variant = 'primary',
+}: {
+  onAddNew: () => void;
+  variant?: 'quiet' | 'primary';
+}) {
+  const isQuiet = variant === 'quiet';
+  return (
+    <div className="flex flex-col items-center rounded-[var(--radius-card)] border border-dashed border-[var(--border-subtle)] bg-[var(--surface-inset)] px-5 py-8 text-center">
+      <p className="text-body font-semibold text-ink-primary">No reminders yet</p>
+      <p className="mt-1 text-meta text-ink-muted">
+        Track upcoming bills and recurring expenses.
+      </p>
+      <button
+        type="button"
+        onClick={onAddNew}
+        style={isQuiet ? undefined : { backgroundColor: 'var(--accent)' }}
+        className={
+          isQuiet
+            ? 'mt-4 inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-white/[0.05] px-4 text-ui font-medium text-ink-secondary transition-all duration-150 hover:border-white/[0.2] hover:bg-white/[0.1] hover:text-ink-primary active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-bright)]'
+            : 'mt-5 inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[14px] px-5 text-ui font-semibold text-white transition-all hover:opacity-90 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]'
+        }
+      >
+        <Plus className="h-4 w-4" aria-hidden="true" />
+        <span>Add reminder</span>
+      </button>
+    </div>
+  );
+}
+
 // Standardized sheet: clean header (no competing +Add button), honest empty state with centered CTA,
 // pinned bottom primary button when reminders exist.
 export function RemindersSheet({
@@ -71,21 +102,7 @@ export function RemindersSheet({
       onClose={onClose}
     >
       {reminders.length === 0 ? (
-        <div className="flex flex-col items-center rounded-[var(--radius-card)] border border-dashed border-[var(--border-subtle)] bg-[var(--surface-inset)] px-5 py-9 text-center">
-          <p className="text-body font-semibold text-ink-primary">No reminders yet</p>
-          <p className="mt-1 text-meta text-ink-muted">
-            Track upcoming bills and recurring expenses.
-          </p>
-          <button
-            type="button"
-            onClick={onAddNew}
-            style={{ backgroundColor: 'var(--accent)' }}
-            className="mt-5 inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[14px] px-5 text-ui font-semibold text-white transition-opacity hover:opacity-90 active:scale-95"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>Add reminder</span>
-          </button>
-        </div>
+        <EmptyRemindersCard onAddNew={onAddNew} />
       ) : (
         <div className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-inset)]">
           {reminders.map((r) => {

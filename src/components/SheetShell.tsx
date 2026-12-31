@@ -7,7 +7,10 @@ interface SheetShellProps {
   title: string;
   titleMeta?: string;
   subtitle?: string;
+  headerMeta?: string;
   icon?: ReactNode;
+  iconStyle?: React.CSSProperties;
+  iconClassName?: string;
   headerRight?: ReactNode;
   footer?: ReactNode;
   maxWidthClass?: string;
@@ -19,17 +22,21 @@ interface SheetShellProps {
 
 /**
  * Reusable bottom-sheet / modal shell enforcing one unified standard across every screen:
- * locked background scroll, touch-safe backdrop/header, optional inline titleMeta, and pinned footer.
+ * locked background scroll, touch-safe backdrop/header, bottom-anchored on every viewport,
+ * optional inline titleMeta or right-aligned headerMeta, and pinned footer.
  */
 export function SheetShell({
   ariaLabel,
   title,
   titleMeta,
   subtitle,
+  headerMeta,
   icon,
+  iconStyle,
+  iconClassName,
   headerRight,
   footer,
-  maxWidthClass = 'max-w-[420px]',
+  maxWidthClass = 'sm:max-w-[500px] lg:max-w-[560px]',
   zIndexClass = 'z-[70]',
   onClose,
   children,
@@ -69,11 +76,11 @@ export function SheetShell({
       role="dialog"
       aria-modal="true"
       aria-label={ariaLabel}
-      className={`fixed inset-0 ${zIndexClass} flex items-end justify-center touch-none overscroll-none bg-black/72 animate-fade-in sm:items-center sm:p-4`}
+      className={`fixed inset-0 ${zIndexClass} flex items-end justify-center touch-none overscroll-none bg-black/72 animate-fade-in`}
       onClick={onClose}
     >
       <div
-        className={`animate-sheet-up flex max-h-[92dvh] w-full ${maxWidthClass} flex-col overflow-hidden rounded-t-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)] shadow-2xl sm:max-h-[88dvh] sm:rounded-[var(--radius-sheet)]`}
+        className={`animate-sheet-up flex max-h-[92dvh] w-full ${maxWidthClass} flex-col overflow-hidden rounded-t-[var(--radius-sheet)] border-x border-t border-[var(--border-subtle)] bg-[var(--surface-sheet)] shadow-2xl sm:max-h-[90dvh]`}
         onClick={(e) => e.stopPropagation()}
       >
         <div
@@ -86,8 +93,16 @@ export function SheetShell({
             <div className="flex min-w-0 items-center gap-2.5">
               {icon && (
                 <span
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
-                  style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-text)' }}
+                  className={
+                    iconClassName ??
+                    'flex h-9 w-9 shrink-0 items-center justify-center rounded-full'
+                  }
+                  style={
+                    iconStyle ??
+                    (iconClassName
+                      ? undefined
+                      : { backgroundColor: 'var(--accent-soft)', color: 'var(--accent-text)' })
+                  }
                 >
                   {icon}
                 </span>
@@ -108,13 +123,18 @@ export function SheetShell({
                 )}
               </div>
             </div>
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-2">
+              {headerMeta && (
+                <span className="max-w-[175px] truncate text-right text-meta font-medium text-ink-muted tabular-nums sm:max-w-[230px]">
+                  {headerMeta}
+                </span>
+              )}
               {headerRight}
               <button
                 type="button"
                 onClick={onClose}
                 aria-label={`Close ${title}`}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-ink-muted hover:bg-white/[0.12] hover:text-ink-primary"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-ink-muted hover:bg-white/[0.12] hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]"
               >
                 <X className="h-[18px] w-[18px]" />
               </button>

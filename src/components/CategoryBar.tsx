@@ -1,4 +1,8 @@
-import { CategoryId, getCategoryMeta } from '../data/categories';
+import {
+  CategoryId,
+  getCategoryMeta,
+  resolveCategoryFromLabelOrId,
+} from '../data/categories';
 import { formatMoney } from '../lib/currencies';
 
 interface BreakdownItem {
@@ -30,7 +34,15 @@ export function CategoryBar({
     );
   }
 
-  const top = breakdown.slice(0, 5);
+  const normalizedActive =
+    activeCategory === 'All' || activeCategory === 'Today' || activeCategory === 'This Week'
+      ? activeCategory
+      : resolveCategoryFromLabelOrId(activeCategory) ?? activeCategory;
+
+  const isFilteringByCategory =
+    normalizedActive !== 'All' &&
+    normalizedActive !== 'Today' &&
+    normalizedActive !== 'This Week';
 
   return (
     <section aria-label="Monthly category breakdown" className="px-1">
@@ -42,16 +54,6 @@ export function CategoryBar({
       <div className="flex h-3.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
         {breakdown.map((item) => {
           const meta = getCategoryMeta(item.category);
-          const normalizedActive =
-            activeCategory === 'Fun'
-              ? 'Entertainment'
-              : activeCategory === 'Plans'
-                ? 'Subscriptions'
-                : activeCategory;
-          const isFilteringByCategory =
-            normalizedActive !== 'All' &&
-            normalizedActive !== 'Today' &&
-            normalizedActive !== 'This Week';
           const isMuted = isFilteringByCategory && normalizedActive !== item.category;
           return (
             <button
@@ -73,29 +75,17 @@ export function CategoryBar({
         })}
       </div>
 
-      {/* Unboxed clean typographic breakdown row (no pill soup) */}
+      {/* Full typographic legend matching every bar segment (no silent top-5 truncation) */}
       <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-meta text-ink-secondary">
-        {top.map((item) => {
+        {breakdown.map((item) => {
           const meta = getCategoryMeta(item.category);
-          const normalizedActive =
-            activeCategory === 'Fun'
-              ? 'Entertainment'
-              : activeCategory === 'Plans'
-                ? 'Subscriptions'
-                : activeCategory;
-          const isFilteringByCategory =
-            normalizedActive !== 'All' &&
-            normalizedActive !== 'Today' &&
-            normalizedActive !== 'This Week';
           const isActive = normalizedActive === item.category;
           const isMuted = isFilteringByCategory && !isActive;
           return (
             <button
               key={item.category}
               type="button"
-              onClick={() =>
-                onSelectCategory(isActive ? 'All' : item.category)
-              }
+              onClick={() => onSelectCategory(isActive ? 'All' : item.category)}
               style={{ opacity: isMuted ? 0.32 : 1 }}
               className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-1 py-0.5 transition-opacity duration-200 active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/40 ${
                 isActive ? 'font-semibold text-ink-primary' : 'text-ink-muted hover:text-ink-primary'

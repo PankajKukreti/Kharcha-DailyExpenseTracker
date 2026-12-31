@@ -4,7 +4,15 @@ Single notebook recording **every bug caught, root cause, better standard, and p
 
 ---
 
-## Mistake Counter: **15 caught & permanently guarded**
+## PERMANENT WORKFLOW RULE #0 (OBEY BEFORE EVERY DESIGN OR FEATURE CHANGE)
+1. **Search the web first** for real best-in-class reference patterns (never design from memory alone).
+2. **Iterate 3× critically** — challenge your own proposal against clutter, color noise, edge cases, and mobile/desktop layouts.
+3. **Ask clarifying questions** (`ask_question`) when multiple UX trade-offs exist — wait for the user's answers before touching code.
+4. **THEN code** cleanly, verify with `compile_applet` + `lint_applet` + `npm test`, and update this diary.
+
+---
+
+## Mistake Counter: **39 caught & permanently guarded**
 
 ### Zero-Jump Pre-Ship Checklist (run before EVERY UI change)
 - [x] **No item teleports on tap/toggle:** Selection grids (`Personalize`, `Add/Edit Category`) stay in **one fixed-order grid** and highlight **in place** — never split into `Selected` vs `More` lists and never filter/swap slots on click.
@@ -12,10 +20,142 @@ Single notebook recording **every bug caught, root cause, better standard, and p
 - [x] **No scroll jump on `Show more`:** Expand buttons blur on click, restore `scrollY` / `scrollTop`, disable anchor-snapping (`[overflow-anchor:none]`), and keep `tx-row-cv` off small months (`idx >= 50`).
 - [x] **No 4-click crawl & no duplicate expand buttons:** Initial load stays compact (`6` / `5`), then expands in **2–3 clicks max** (`6 → 18 → all`) via **one clean button** (`Show 12 more` → `Show all 10 more`) — never pair `Show more` with a duplicate `Show all` or noisy `(22 left)` beside it.
 - [x] **No lookalike search sections:** Direct matches live in a **solid card with matched words highlighted**; same-category suggestions live in a **separate dashed recessed card** labeled `Same category · not in total`.
+- [x] **No stacked floating sheets or native checkboxes:** Sub-pickers push **in-place** (`‹ Language`, `‹ Currency`); every boolean setting uses a `role="switch"` pill toggle with a pure white knob.
+- [x] **One primary solid CTA per screen:** Never put bright solid accent buttons inside secondary/empty side cards (like `No reminders yet` or row `Add` chips) when the Voice Orb is the main CTA.
 
 ---
 
-## Active Diary (`v11.7.7` Audit & Earlier Key Lessons)
+## Active Diary (`v11.8.3` Restraint & Utility Audit)
+
+### 39. Tiny Name input next to giant Amount input inside Add/Edit drawer
+- **What broke:** Inside `Edit entry` / `Add expense`, the item name (`Ghee`) sat in a narrow 46px / 15px box while the amount (`205`) loomed at ~28px bold — making names harder to scan and edit.
+- **Rule (all apps):** Balance primary text inputs and numeric inputs cleanly (`min-h-[56px]` and crisp readable `text-[clamp(1.125rem,4.2vw,1.3rem)] font-medium` on the item name paired with balanced `text-[clamp(1.4rem,5.2vw,1.75rem)]` on the amount).
+- **Prevented by:** `npm test` Check #24 checks `min-h-[56px]` on `ManualEntryDrawer`'s note input.
+
+### 38. All-orange, wordy, zero-action Year in Review recap cards
+- **What broke:** Slide 2 colored every category bar the exact same bright orange, repeated `Household · 30% · ₹6,036` twice right above each other, Slide 3 apologized (*"No repeated items yet…"*), and neither card offered a useful 1-tap action.
+- **Rule (all apps):** Use **real semantic category colors** (`meta.color`) on recap bars/dots matching `CategoryBar`, keep `Next`/`Done` calm neutral, strip duplicate/apology copy, and give every card real utility (**tap category to filter**, **1-tap `Remind`** pre-filled in reminder mode, **Highest day / Categories** on single-month).
+- **Prevented by:** `npm test` Check #24 verifies `backgroundColor: meta.color`, `handleFilterFromRecap`, `handleRemindFromRecap`, and no `'No repeated items yet'` copy.
+
+### 37. Glowing orange header greeting pill shouted louder than the app
+- **What broke:** Even inside `<header>`, giving the New Year pill a brown-orange gradient + bright orange border + bold white text + uppercase orange `VIEW RECAP ›` turned an ambient greeting into a billboard competing with the spending total and Voice Orb.
+- **Rule (all apps):** Ambient seasonal header pills use **Linear/Vercel restraint**: `bg-white/[0.03] border border-white/[0.08]`, muted `text-ink-secondary` copy, mixed-case quiet `View recap ›`, and at most one tiny muted dot (`h-1.5 w-1.5`).
+- **Prevented by:** `npm test` Check #24 verifies the header pill uses `bg-white/[0.03]` / `border-white/[0.08]` with no `accent-ring` glow.
+
+---
+
+## Earlier Diary (`v11.8.2` Polish Audit & Earlier Key Lessons)
+
+### 36. Secondary languages promised full UX & missing global RTL/theme sync
+- **What broke:** Showing all 13 languages equally implied complete menus/voice in every language (when English & Hindi are complete and others are partial); `document.documentElement.lang`/`dir` wasn't synced for Urdu RTL; `OpeningSplash` & `ErrorBoundary` used hardcoded orange/amber instead of active theme tokens.
+- **Rule (all apps):** Feature complete languages (**English & Hindi**) by default with secondary languages on demand (`More languages`), state honest coverage notes, sync `<html lang dir="rtl" data-theme>` globally, and theme splash/error screens via CSS variables (`--accent*`, `--orb-*`).
+- **Prevented by:** `npm test` Check #24 verifies `showMoreLangs` in `QuickGuideOverlay`, `root.dir = lang === 'ur' ? 'rtl' : 'ltr'` in `App.tsx`, and theme tokens in `OpeningSplash` & `ErrorBoundary`.
+
+### 35. Stacked calendar popup, clipped row `31`, and wrong reminder quick picks
+- **What broke:** Tapping Date inside `Add reminder` stacked a second floating `DatePickerSheet` over the drawer, clipped row `31` at the bottom, and showed `Today / Yesterday` for *future* reminders.
+- **Rule (all apps):** Push date pickers **in-place** inside the same sheet (`InlineDatePicker` with `‹ Select date` and bottom padding so row `31` breathes cleanly). Show `Today / Tomorrow` on reminders and `Today / Yesterday` on expenses.
+- **Prevented by:** `npm test` Check #21 & #24 verify `InlineDatePicker` replaces `DatePickerSheet`.
+
+### 34. Loud Add reminder form: `Off` repeat pill, jumping 11-category box & orange border clash
+- **What broke:** Adding a reminder defaulted Repeat to `Off` (making users tap extra every month and highlighting `Off` when nothing was chosen), exploded all 11 categories open while typing (jumping the layout), turned 3 borders orange at once, and showed red errors before submit.
+- **Rule (all apps):** Default recurring reminders to **`1 mo`** with **4 clean interval pills** (`1 mo · 3 mo · 6 mo · 1 yr` — **NO `Off` pill**; tap active pill again to toggle one-time). Show a steady **3 smart categories + `More ›`** in-place drill-down (zero mid-typing expansion/jump), calm neutral borders, and quiet disabled submit until amount > 0.
+- **Prevented by:** `npm test` Check #24 verifies `RECURRING_INTERVAL_OPTIONS`, `smartThreeCategories`, default `'monthly'`, and zero `Off` pill in `ManualEntryDrawer`.
+
+### 33. Flat single-month Year in Review listing `1 time` items as "Most frequent"
+- **What broke:** A 4-box wall of numbers dumped raw totals with no privacy toggle, called `Dec 2026` the "Biggest month" when only 1 month existed, and labeled `1 time` expenses as "Most frequent".
+- **Rule (all apps):** Build Year in Review as **3 swipeable story cards** with **smart single-month fallback**, honest **regular picks (`count >= 2`)** vs **biggest single entries**, and a privacy **Eye/EyeOff hide-amounts toggle**.
+- **Prevented by:** `npm test` Check #24 verifies `yearReviewHideAmounts`, `isSingleMonth`, and `repeatedItems` in `App.tsx`.
+
+### 32. Extra full-width banner row below `<header>` created unnecessary vertical clutter
+- **What broke:** Lesson #31 mistakenly added a whole second horizontal banner strip below `<header>` instead of using the existing dead area *between* the `Kharcha` logo and the profile picture.
+- **Rule (all apps):** **Never add a new horizontal strip row** when the existing `<header>` has dead horizontal space. Place a single sleek `flex-1` editorial greeting/recap pill **inside `<header>`** between Logo and Profile/Settings, keeping the main 2-column composition untouched.
+- **Prevented by:** `npm test` Check #24 checks `<header>` contains `View recap` with zero extra strip row after `</header>`.
+
+---
+
+## Earlier Diary (`v11.8.1` Polish Audit & Earlier Key Lessons)
+
+### 31. *(Superseded by #32)* Cramped center header pill wasted horizontal space
+- **What broke:** Placing `Happy New Year · 2026` as a tiny centered pill left dead space on desktop — and our first fix wrongly added a separate banner row below `<header>`.
+- **Rule (now see #32):** Utilize the dead space **directly inside `<header>`** with a fluid `flex-1` strip between Logo and Avatar (no extra vertical row).
+
+### 30. Secondary empty states & row chips stole focus from the primary Voice Orb
+- **What broke:** Putting a bright solid orange `+ Add reminder` inside `No reminders yet` (and solid `Add` pills on desktop `Due soon` rows) dragged the eye straight away from the Voice Orb and spending total.
+- **Rule (all apps):** Empty/ambient home panels use a **quiet variant** (`variant="quiet"`, muted surface + subtle hairline border). Reserve solid bright accent fill strictly for the single primary action on that screen (or inside a dedicated sheet like `RemindersSheet`).
+
+### 29. Raw native checkboxes render muddy dark checkmarks on bright themes
+- **What broke:** `<input type="checkbox">` with `accentColor: 'var(--accent-bright)'` rendered dark grey/blue check glyphs that disappeared against bright Amber/Blue/Green backgrounds.
+- **Rule (all apps):** Ban raw `<input type="checkbox">` in dark UIs. Use accessible `role="switch"` pill toggles with crisp pure-white knobs on `--accent` tracks, and custom SVG checkmarks (`text-white stroke-[3]`) inside filled accent circles.
+- **Prevented by:** `npm test` Check #23 scans `src/components/` and fails if any `type="checkbox"` returns.
+
+### 28. Three-button color clash & always-loud Save button on Edit entry
+- **What broke:** `Edit entry` showed a bright solid blue `Update entry` even when nothing had changed, beside a bright gray `Add again today` AND a loud red `Delete` — three competing colors screaming equally.
+- **Rule (all apps):** **Dirty-state Save buttons** stay muted/disabled until a field actually changes, then light up in the theme accent. Keep at most **two visual tones** at rest: secondary (`Add again today`) uses subtle neutral surface with tactile `✓ Added today` feedback; destructive (`Delete`) sits quiet at rest and only turns red on second `"Tap to confirm"` click.
+- **Prevented by:** `npm test` Check #23 checks `hasChanges`, `Added today`, and calm two-step `Delete` in `ManualEntryDrawer`.
+
+### 27. Triple signaling on selected chips (`emoji + highlight + checkmark`) & clipped labels
+- **What broke:** On `Edit entry`, selected `Household` showed an emoji icon AND a bright border/fill AND a separate right checkmark (3 indicators for 1 state), squeezing the label into `Househo...`.
+- **Rule (all apps):** **One action, one clean signal.** Collapse the 11-category grid into one sleek row (`Change ▾`) until tapped; when expanded, swap the left emoji slot for the filled accent circle + **white checkmark** in place — zero extra width, zero label clipping.
+- **Prevented by:** `npm test` Check #23 verifies collapsible category row and slot-swapping white checkmark in `ManualEntryDrawer`.
+
+### 26. Filter pills had 3 states instead of 4 (missing related-parent outline ring)
+- **What broke:** Selecting a sub-item pill like `Gym` filled `Gym` solid while its parent category `Health` looked only subtly bolded — indistinguishable from normal pills at a glance.
+- **Rule (all apps):** Interactive filter pills need **4 unmistakable states**: (1) Default (muted surface), (2) Hover/Focus (lifted surface + `focus-visible` ring), (3) **Related/Parent** (crisp **outline ring** `inset 0 0 0 1.5px var(--accent-ring)` + accent text), (4) Pressed/Selected (tactile press scale + solid filled pill).
+- **Prevented by:** `npm test` Check #23 checks `relatedParentCategories` and `data-pill-state` in `App.tsx`.
+
+### 25. Wall-of-text Privacy FAQ with shouting accent banner & technical jargon
+- **What broke:** Opening `Privacy & FAQ` dumped one bright accent-bordered box above an already-expanded Q&A referencing `"no paid AI APIs"` — zero visual hierarchy or plain-English trust.
+- **Rule (all apps):** Group FAQ answers under quiet section headings (`Your Data`, `Account & Sync`, `Voice & App`), start **all accordions collapsed** (`openKey = null`), soften hero callouts to calm inset cards, and never leak developer jargon (`paid AI APIs`) to users.
+- **Prevented by:** `npm test` Check #23 asserts `PrivacyFaqModal` defaults collapsed, groups sections, and omits `'paid AI'`.
+
+### 24. Stacked bottom sheets (popup on top of popup)
+- **What broke:** Tapping `Language`, `Currency`, `Category`, `Payment mode`, or CSV column matchers stacked a second floating modal over the first sheet with cramped rounded desktop corners.
+- **Rule (all apps):** Never stack bottom sheets. Push **in-place** inside the same `SheetShell` using `OptionPickerList` + a `‹` back button in the header. Anchor sheets flush to the bottom (`items-end`, `rounded-t-*`) across all viewports.
+- **Prevented by:** `npm test` Check #23 enforces `OptionPickerList` in `SettingsModal`, `VoiceConfirmSheet`, and `ImportFromAppModal`, and flush bottom-anchored `SheetShell`.
+
+### 23. Duplicate empty states & missing `"Add reminder"` context
+- **What broke:** Front-screen empty reminders looked completely different from the `Reminders` sheet empty state, and tapping `+ Add reminder` opened a sheet titled `"Add expense"`.
+- **Rule (all apps):** Share one exported `<EmptyRemindersCard />` component wherever the same empty state appears, and match sheet titles dynamically (`"Add reminder"` when saving a reminder).
+- **Prevented by:** `npm test` Check #23 verifies shared `EmptyRemindersCard` and dynamic `'Add reminder'` title.
+
+### 22. Permanent loud `Done` button, abrupt theme snap & narrow dialogs
+- **What broke:** Monthly budget showed a loud permanent orange `Done` button; switching themes snapped colors instantaneously with no confirmation; inline dialogs stayed pinned at `340–360px` on wide screens.
+- **Rule (all apps):** Auto-save inline fields with a calm `Saving…` → `✓ Saved` fade; give global theme switches a smooth transition overlay (`themeTransition`) so the whole app breathes into the new palette; size dialogs fluidly (`max-w-[min(460px,92vw)]`).
+- **Prevented by:** `npm test` Check #23 checks `themeTransition`, auto-save indicator, and fluid `max-w-[min(460px,92vw)]` dialogs.
+
+### 21. Language picker hid regional scripts & limited users to 3 languages
+- **What broke:** Regional users only saw 3 languages without English subtitles to recover if tapped by mistake.
+- **Rule (all apps):** Follow India's consumer-app standard (WhatsApp/PhonePe/Google): show **native script primary label + English subtitle** (`हिन्दी` / *Hindi*) across 13 major Indian languages with searchable filtering and real speech locale codes.
+- **Prevented by:** `npm test` Check #23 verifies `i18n.ts` exports 13 languages with `englishName` subtitles and `speechLang` codes.
+
+### 20. Dead header space & missed seasonal moments
+- **What broke:** Wide header gap between the Kharcha logo and user avatar sat empty even during New Year, Diwali, Christmas, Eid, or Lunar New Year.
+- **Rule (all apps):** Keep the **main layout composition untouched** and gently use the existing center header space for a dynamic worldwide/regional greeting (`resolveRegionalGreeting` based on currency) and a clean 1-screen **Year in Review** sheet during Dec 18 – Jan 15.
+- **Prevented by:** `npm test` Check #23 verifies `isYearInReviewWindow`, `resolveRegionalGreeting`, and `showYearReview` in `App.tsx`.
+
+### 19. Right-aligned sheet metadata prevents cramped subtitles
+- **What broke:** `"Added Dec 17, 3:42 PM"` squeezed directly underneath `"Edit entry"`, making the header feel heavy and tall.
+- **Rule (all apps):** Place secondary timestamps/counts right-aligned opposite the sheet title using `SheetShell`'s `headerMeta` prop so the title stays crisp and scannable.
+- **Prevented by:** `npm test` Check #23 checks `headerMeta?:` in `SheetShell` and usage in `ManualEntryDrawer`.
+
+---
+
+## Earlier Diary (`v11.8.0` Audit & Earlier Key Lessons)
+
+### 18. Dead `Type` column & internal IDs in CSV export
+- **What broke:** Excel/CSV backups included a constant `Type` (`expense`) column, an empty `Payment Mode` column when unused, and internal IDs (`Groceries`, `Bills`) instead of readable labels (`Household`, `Bills & Utilities`).
+- **Fix & rule:** `exportTransactionsCSV` drops `Type`, omits `Payment Mode` unless at least one entry has one, and writes `getCategoryMeta(tx.category).label`; `parseBackupOrCSV` accepts both IDs and readable labels via `resolveCategoryFromLabelOrId`.
+- **Prevented by:** `npm test` Check #22 asserts no `'Type', 'Category'` header, checks `hasPaymentModes`, and checks `getCategoryMeta(tx.category).label`.
+
+### 17. Disconnected category lists, Voice Orb ≠ Search & `CategoryBar` top-5 cutoff
+- **What broke:** 8 duplicate category lists drifted apart (`Investments` & `Kids & Family` fell into `Other`), `CategoryBar` sliced legend at `5` (hiding active slice #6+), `visibleFilterTabs` showed 0-entry pills (`Plans`, `Transport`), and Voice Orb ignored non-numeric search queries / used last-7-days instead of Mon–Sun.
+- **Fix & rule:** Single source of truth in `src/data/categories.ts` (`EXPENSE_CATEGORY_ORDER`, `VALID_EXPENSE_CATEGORY_SET`, `getCategoryShortLabel`, `resolveCategoryFromLabelOrId`) shared by `parser.ts`, `voiceAssistant.ts`, `store.ts`, `reminders.ts`, `csvImport.ts`, `firebase.ts`, `ManualEntryDrawer`, `CategoryBar`, and `App.tsx`; real-entry-only filter tabs; Voice Orb calls `classifySearchMatch` + `isInCurrentWeek` and filters the list directly.
+- **Prevented by:** `npm test` Check #22 enforces single-source categories, real `Investments`/`Kids` parsing, full `CategoryBar` legend, and Voice Orb + Search parity.
+
+### 16. Rogue hardcoded green on Privacy & FAQ + cramped phone-width desktop modals
+- **What broke:** `PrivacyFaqModal`, Settings Privacy shield, and Import template icon hardcoded `#34D399` / `#A7F3D0` regardless of active theme; `QuickGuideOverlay` locked to `368px` saying `"your phone"` on laptops; outer scrollbar appeared on mobile PWA.
+- **Fix & rule:** Branded UI chrome always uses `--accent*` theme tokens (green reserved for live Synced/saved/less-spent states); fluid `sm:`/`lg:` modal and shell widths (`max-w-[min(1280px,95vw)]`); device-agnostic `"this device"` copy; `@media (max-width: 1023px)` hides outer document scrollbar.
+- **Prevented by:** `npm test` Check #22 checks theme tokens in `PrivacyFaqModal`, `"this device"` in `QuickGuideOverlay`, and mobile scrollbar hiding in `src/index.css`.
 
 ### 15. Duplicate `Show all` button & noisy `(22 left)` beside `Show 12 more`
 - **What broke:** Every list footer rendered **`[ Show 12 more (22 left) ]   Show all`** side by side — two competing expand buttons doing the same job plus redundant `(22 left)` text when `28 entries` already sat at the top of the card (`DEC 20`).

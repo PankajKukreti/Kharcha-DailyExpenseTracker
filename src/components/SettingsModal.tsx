@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
+  Check,
   CheckCircle2,
+  ChevronLeft,
   ChevronRight,
   Cloud,
   CloudOff,
   Download,
   FileSpreadsheet,
   HelpCircle,
+  Loader2,
   LogOut,
   MessageSquare,
   Mic,
@@ -25,7 +28,7 @@ import type { User } from '../lib/firebase';
 import { AppLanguage, LANGUAGE_OPTIONS, t } from '../lib/i18n';
 import { AccentTheme, AppSettings } from '../lib/store';
 import { InstallStatus } from '../lib/useInstallPrompt';
-import { OptionPickerSheet } from './OptionPickerSheet';
+import { OptionPickerList } from './OptionPickerSheet';
 import { SheetShell } from './SheetShell';
 
 interface SettingsModalProps {
@@ -88,7 +91,16 @@ export interface SettingSearchItem {
 }
 
 export const SETTINGS_SEARCH_ITEMS: ReadonlyArray<SettingSearchItem> = [
-  { id: 'language', label: 'Language', section: 'Preferences', keywords: ['language', 'lang', 'hindi', 'punjabi', 'english', 'bhasha', 'translate', 'भाषा', 'ਭਾਸ਼ਾ'] },
+  {
+    id: 'language',
+    label: 'Language',
+    section: 'Preferences',
+    keywords: [
+      'language', 'lang', 'hindi', 'punjabi', 'english', 'marathi', 'bengali',
+      'tamil', 'telugu', 'gujarati', 'kannada', 'malayalam', 'odia', 'urdu',
+      'assamese', 'bhasha', 'translate', 'भाषा', 'ਭਾਸ਼ਾ',
+    ],
+  },
   { id: 'currency', label: 'Currency', section: 'Money', keywords: ['currency', 'money', 'rupee', 'inr', 'usd', 'dollar', 'eur', 'euro', 'gbp', 'symbol', 'मुद्रा'] },
   { id: 'budget', label: 'Monthly budget', section: 'Money', keywords: ['budget', 'limit', 'target', 'monthly', 'turn off budget', 'hide budget', 'बजट'] },
   { id: 'reminders', label: 'Reminders', section: 'Money', keywords: ['reminder', 'reminders', 'recurring', 'upcoming', 'due', 'alert', 'repeat', 'bill reminder'] },
@@ -179,11 +191,16 @@ export function SettingsModal({
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmDeleteCloud, setConfirmDeleteCloud] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
-  const [budgetFocused, setBudgetFocused] = useState(false);
-  const [themeNotice, setThemeNotice] = useState<string | null>(null);
+  const [budgetSaveState, setBudgetSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const budgetSaveTimerRef = useRef<number | null>(null);
+  const budgetClearTimerRef = useRef<number | null>(null);
+  const [themeTransition, setThemeTransition] = useState<{
+    theme: AccentTheme;
+    label: string;
+    phase: 'applying' | 'ready';
+  } | null>(null);
   const [currencyNotice, setCurrencyNotice] = useState<string | null>(null);
-  const [showLanguagePicker, setShowLanguagePicker] = useState(false);
-  const [showCurrencyPicker, setShowCurrencyPicker] = useState(false);
+  const [activeSubView, setActiveSubView] = useState<'main' | 'language' | 'currency'>('main');
   const [updateCheckState, setUpdateCheckState] = useState<UpdateCheckState>('idle');
   const [activeHighlightId, setActiveHighlightId] = useState<SettingSearchId | null>(null);
 
@@ -192,6 +209,39 @@ export function SettingsModal({
   const budgetEnabled = settings.monthlyBudget > 0;
   const currentLangLabel =
     LANGUAGE_OPTIONS.find((opt) => opt.id === lang)?.label ?? 'English';
+
+  useEffect(() => {
+    return () => {
+      if (budgetSaveTimerRef.current) window.clearTimeout(budgetSaveTimerRef.current);
+      if (budgetClearTimerRef.current) window.clearTimeout(budgetClearTimerRef.current);
+    };
+  }, []);
+
+  const triggerBudgetAutoSaveFeedback = () => {
+    if (budgetSaveTimerRef.current) window.clearTimeout(budgetSaveTimerRef.current);
+    if (budgetClearTimerRef.current) window.clearTimeout(budgetClearTimerRef.current);
+    setBudgetSaveState('saving');
+    budgetSaveTimerRef.current = window.setTimeout(() => {
+      setBudgetSaveState('saved');
+      budgetClearTimerRef.current = window.setTimeout(() => {
+        setBudgetSaveState('idle');
+      }, 1500);
+    }, 320);
+  };
+
+  const applyThemeWithTransition = (nextTheme: AccentTheme, label: string) => {
+    if (nextTheme === settings.accentTheme) return;
+    setThemeTransition({ theme: nextTheme, label, phase: 'applying' });
+    window.setTimeout(() => {
+      onUpdateSettings({ accentTheme: nextTheme });
+    }, 280);
+    window.setTimeout(() => {
+      setThemeTransition((prev) => (prev ? { ...prev, phase: 'ready' } : null));
+    }, 900);
+    window.setTimeout(() => {
+      setThemeTransition(null);
+    }, 1500);
+  };
 
   const getHighlightClass = (id: SettingSearchId) =>
     activeHighlightId === id
@@ -237,6 +287,8 @@ export function SettingsModal({
       LANGUAGE_OPTIONS.map((opt) => ({
         value: opt.id as AppLanguage,
         label: opt.label,
+        sublabel: opt.englishName,
+        searchText: `${opt.label} ${opt.englishName} ${opt.id}`,
       })),
     []
   );
@@ -329,17 +381,74 @@ export function SettingsModal({
     </button>
   );
 
+  const isSubView = activeSubView !== 'main';
+  const sheetTitle =
+    activeSubView === 'language'
+      ? t(lang, 'language')
+      : activeSubView === 'currency'
+        ? t(lang, 'currency')
+        : t(lang, 'settings');
+
+  const backIcon = isSubView ? (
+    <button
+      type="button"
+      onClick={() => setActiveSubView('main')}
+      aria-label="Back to Settings"
+      className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-ink-primary transition-colors hover:bg-white/[0.12] active:scale-95"
+    >
+      <ChevronLeft className="h-[18px] w-[18px]" />
+    </button>
+  ) : undefined;
+
   return (
     <>
       <SheetShell
-        ariaLabel={t(lang, 'settings')}
-        title={t(lang, 'settings')}
-        titleMeta={titleMeta}
-        headerRight={refreshButton}
-        maxWidthClass="max-w-[440px]"
+        ariaLabel={sheetTitle}
+        title={sheetTitle}
+        titleMeta={isSubView ? undefined : titleMeta}
+        icon={backIcon}
+        headerRight={isSubView ? undefined : refreshButton}
+        maxWidthClass="sm:max-w-[540px] lg:max-w-[600px]"
         zIndexClass="z-50"
         onClose={onClose}
       >
+        {activeSubView === 'language' ? (
+          <div className="animate-slide-from-right space-y-2.5">
+            <OptionPickerList
+              ariaLabel={t(lang, 'language')}
+              options={languagePickerOptions}
+              selectedValue={lang}
+              searchable
+              searchPlaceholder="Search language (e.g. Hindi, Tamil, Marathi)"
+              onSelect={(nextLang) => {
+                onUpdateSettings({ language: nextLang });
+                setActiveSubView('main');
+              }}
+            />
+            <p className="px-1 text-center text-badge text-ink-muted">
+              Full menus in English &amp; Hindi · Other languages show partial menus; voice works best in English or Hinglish.
+            </p>
+          </div>
+        ) : activeSubView === 'currency' ? (
+          <div className="animate-slide-from-right space-y-2.5">
+            <OptionPickerList
+              ariaLabel={t(lang, 'currency')}
+              options={currencyPickerOptions}
+              selectedValue={settings.currency}
+              searchable
+              searchPlaceholder="Search currency (e.g. INR, USD)"
+              onSelect={(nextCode) => {
+                onUpdateSettings({ currency: nextCode });
+                setCurrencyNotice(`Updated to ${nextCode}`);
+                window.setTimeout(() => setCurrencyNotice(null), 2600);
+                setActiveSubView('main');
+              }}
+            />
+            <p className="px-1 text-center text-badge text-ink-muted">
+              Changes the symbol only — saved numbers stay the same.
+            </p>
+          </div>
+        ) : (
         <div className="space-y-2.5">
           {/* 1. Account & Live Sync (optional) */}
           <section
@@ -503,8 +612,6 @@ export function SettingsModal({
                       autoComplete="off"
                       spellCheck={false}
                       value={formatGroupedNumberInput(String(settings.monthlyBudget), settings.currency)}
-                      onFocus={() => setBudgetFocused(true)}
-                      onBlur={() => setBudgetFocused(false)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
                           e.preventDefault();
@@ -515,38 +622,46 @@ export function SettingsModal({
                         const cleaned = e.target.value.replace(/[^0-9.]/g, '');
                         if (!cleaned) {
                           onUpdateSettings({ monthlyBudget: 0 });
+                          triggerBudgetAutoSaveFeedback();
                           return;
                         }
                         const num = Number(cleaned);
                         if (Number.isFinite(num) && num >= 0 && num <= 100_000_000) {
                           onUpdateSettings({ monthlyBudget: num });
+                          triggerBudgetAutoSaveFeedback();
                         }
                       }}
                       placeholder={t(lang, 'noBudgetSet')}
                       className="min-h-[38px] w-full bg-transparent text-[clamp(1.35rem,5vw,1.6rem)] font-bold tracking-[-0.02em] text-ink-primary tabular-nums placeholder:text-ink-muted/55 focus:outline-none"
                     />
-                    {budgetFocused && (
-                      <button
-                        type="button"
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          budgetRef.current?.blur();
-                        }}
-                        style={{ backgroundColor: 'var(--accent)' }}
-                        className="shrink-0 rounded-full px-3 py-1.5 text-meta font-semibold text-white"
+                    {budgetSaveState !== 'idle' && (
+                      <span
+                        role="status"
+                        aria-live="polite"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/[0.06] px-2.5 py-1 text-meta font-medium text-ink-secondary animate-fade-in"
                       >
-                        Done
-                      </button>
+                        {budgetSaveState === 'saving' ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent-text)]" />
+                        ) : (
+                          <span
+                            style={{ backgroundColor: 'var(--accent)' }}
+                            className="flex h-4 w-4 items-center justify-center rounded-full"
+                          >
+                            <Check className="h-2.5 w-2.5 stroke-[3] text-white" />
+                          </span>
+                        )}
+                        <span>{budgetSaveState === 'saving' ? 'Saving' : 'Saved'}</span>
+                      </span>
                     )}
                   </div>
                 )}
               </div>
 
-              {/* Currency (moved UP from Data & backup, opens in-app searchable picker sheet) */}
+              {/* Currency (in-place push drill-down — no stacked popup) */}
               <button
                 type="button"
                 data-setting-id="currency"
-                onClick={() => setShowCurrencyPicker(true)}
+                onClick={() => setActiveSubView('currency')}
                 className={`flex min-h-[50px] w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-white/[0.04] ${getHighlightClass('currency')}`}
               >
                 <span className="text-ui font-medium text-ink-primary">
@@ -603,7 +718,7 @@ export function SettingsModal({
               <button
                 type="button"
                 data-setting-id="language"
-                onClick={() => setShowLanguagePicker(true)}
+                onClick={() => setActiveSubView('language')}
                 className={`flex min-h-[50px] w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-white/[0.04] ${getHighlightClass('language')}`}
               >
                 <span className="text-ui font-medium text-ink-primary">
@@ -620,14 +735,6 @@ export function SettingsModal({
                   <p className="text-ui font-medium text-ink-primary">
                     {t(lang, 'themeColor')}
                   </p>
-                  {themeNotice && (
-                    <span
-                      className="animate-fade-in text-meta font-semibold"
-                      style={{ color: 'var(--accent-text)' }}
-                    >
-                      {themeNotice}
-                    </span>
-                  )}
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   {THEME_OPTIONS.map((opt) => {
@@ -637,15 +744,11 @@ export function SettingsModal({
                         key={opt.id}
                         type="button"
                         aria-pressed={active}
-                        onClick={() => {
-                          onUpdateSettings({ accentTheme: opt.id });
-                          setThemeNotice(`Updated to ${opt.label}`);
-                          window.setTimeout(() => setThemeNotice(null), 2600);
-                        }}
-                        className={`flex min-h-[38px] items-center justify-center gap-2 rounded-full border text-meta font-medium active:scale-95 ${
+                        onClick={() => applyThemeWithTransition(opt.id, opt.label)}
+                        className={`flex min-h-[40px] items-center justify-center gap-2 rounded-full border text-meta font-medium active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)] ${
                           active
-                            ? 'border-white/35 bg-white/[0.1] text-ink-primary'
-                            : 'border-[var(--border-subtle)] bg-transparent text-ink-muted hover:bg-white/[0.05] hover:text-ink-secondary'
+                            ? 'border-[var(--accent-bright)] bg-[var(--accent-soft)] font-semibold text-ink-primary'
+                            : 'border-[var(--border-subtle)] bg-transparent text-ink-muted hover:border-white/[0.2] hover:bg-white/[0.05] hover:text-ink-secondary'
                         }`}
                       >
                         <span
@@ -681,60 +784,67 @@ export function SettingsModal({
               </button>
             </div>
             <div className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-inset)]">
-              <label className="flex min-h-[48px] cursor-pointer items-center justify-between gap-3 px-4 py-2 hover:bg-white/[0.03]">
-                <span className="text-ui font-medium text-ink-primary">
-                  {t(lang, 'autoListen')}
-                </span>
-                <input
-                  type="checkbox"
-                  checked={settings.autoListenOnOpen}
-                  onChange={(e) => onUpdateSettings({ autoListenOnOpen: e.target.checked })}
-                  style={{ accentColor: 'var(--accent-bright)' }}
-                  className="h-[18px] w-[18px]"
-                />
-              </label>
-
-              <label className="flex min-h-[48px] cursor-pointer items-center justify-between gap-3 px-4 py-2 hover:bg-white/[0.03]">
-                <span className="text-ui font-medium text-ink-primary">
-                  {t(lang, 'soundChimes')}
-                </span>
-                <input
-                  type="checkbox"
-                  checked={settings.soundEnabled}
-                  onChange={(e) => onUpdateSettings({ soundEnabled: e.target.checked })}
-                  style={{ accentColor: 'var(--accent-bright)' }}
-                  className="h-[18px] w-[18px]"
-                />
-              </label>
-
-              <label className="flex min-h-[48px] cursor-pointer items-center justify-between gap-3 px-4 py-2 hover:bg-white/[0.03]">
-                <span className="text-ui font-medium text-ink-primary">Voice replies</span>
-                <input
-                  type="checkbox"
-                  checked={settings.voiceRepliesEnabled ?? true}
-                  onChange={(e) => onUpdateSettings({ voiceRepliesEnabled: e.target.checked })}
-                  style={{ accentColor: 'var(--accent-bright)' }}
-                  className="h-[18px] w-[18px]"
-                />
-              </label>
-
-              <label className="flex min-h-[48px] cursor-pointer items-center justify-between gap-3 px-4 py-2.5 hover:bg-white/[0.03]">
-                <span className="min-w-0">
-                  <span className="block text-ui font-medium text-ink-primary">
-                    Ask when unsure
-                  </span>
-                  <span className="block text-meta text-ink-muted">
-                    Prompt category for new words once &amp; remember it
-                  </span>
-                </span>
-                <input
-                  type="checkbox"
-                  checked={settings.askWhenUnsure ?? true}
-                  onChange={(e) => onUpdateSettings({ askWhenUnsure: e.target.checked })}
-                  style={{ accentColor: 'var(--accent-bright)' }}
-                  className="h-[18px] w-[18px] shrink-0"
-                />
-              </label>
+              {(
+                [
+                  {
+                    label: t(lang, 'autoListen'),
+                    checked: Boolean(settings.autoListenOnOpen),
+                    onToggle: () =>
+                      onUpdateSettings({ autoListenOnOpen: !settings.autoListenOnOpen }),
+                  },
+                  {
+                    label: t(lang, 'soundChimes'),
+                    checked: Boolean(settings.soundEnabled),
+                    onToggle: () => onUpdateSettings({ soundEnabled: !settings.soundEnabled }),
+                  },
+                  {
+                    label: 'Voice replies',
+                    checked: settings.voiceRepliesEnabled ?? true,
+                    onToggle: () =>
+                      onUpdateSettings({
+                        voiceRepliesEnabled: !(settings.voiceRepliesEnabled ?? true),
+                      }),
+                  },
+                  {
+                    label: 'Ask when unsure',
+                    desc: 'Prompt category for new words once & remember it',
+                    checked: settings.askWhenUnsure ?? true,
+                    onToggle: () =>
+                      onUpdateSettings({ askWhenUnsure: !(settings.askWhenUnsure ?? true) }),
+                  },
+                ] as const
+              ).map((item) => (
+                <div
+                  key={item.label}
+                  className="flex min-h-[50px] items-center justify-between gap-3 px-4 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <span className="block text-ui font-medium text-ink-primary">
+                      {item.label}
+                    </span>
+                    {'desc' in item && item.desc && (
+                      <span className="block text-meta text-ink-muted">{item.desc}</span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={item.checked}
+                    aria-label={item.label}
+                    onClick={item.onToggle}
+                    style={item.checked ? { backgroundColor: 'var(--accent)' } : undefined}
+                    className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)] ${
+                      item.checked ? '' : 'bg-white/[0.14]'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                        item.checked ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+              ))}
             </div>
           </section>
 
@@ -903,7 +1013,7 @@ export function SettingsModal({
                 className={`flex min-h-[46px] w-full items-center justify-between px-4 py-2 text-left text-ui font-medium text-ink-secondary transition-colors hover:bg-white/[0.04] hover:text-ink-primary ${getHighlightClass('privacy')}`}
               >
                 <span className="inline-flex items-center gap-2.5">
-                  <ShieldCheck className="h-4 w-4 shrink-0 text-[#34D399]" />
+                  <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--accent-text)]" />
                   <span>Privacy &amp; FAQ</span>
                 </span>
                 <ChevronRight className="h-4 w-4 text-ink-muted" aria-hidden="true" />
@@ -1001,34 +1111,55 @@ export function SettingsModal({
             </button>
           </div>
         </div>
+        )}
       </SheetShell>
 
-      {showLanguagePicker && (
-        <OptionPickerSheet
-          title={t(lang, 'language')}
-          options={languagePickerOptions}
-          selectedValue={lang}
-          onSelect={(nextLang) => onUpdateSettings({ language: nextLang })}
-          onClose={() => setShowLanguagePicker(false)}
-          zIndexClass="z-[80]"
-        />
-      )}
-
-      {showCurrencyPicker && (
-        <OptionPickerSheet
-          title={t(lang, 'currency')}
-          options={currencyPickerOptions}
-          selectedValue={settings.currency}
-          searchable
-          searchPlaceholder="Search currency (e.g. INR, USD)"
-          onSelect={(nextCode) => {
-            onUpdateSettings({ currency: nextCode });
-            setCurrencyNotice(`Updated to ${nextCode}`);
-            window.setTimeout(() => setCurrencyNotice(null), 2600);
-          }}
-          onClose={() => setShowCurrencyPicker(false)}
-          zIndexClass="z-[80]"
-        />
+      {/* Smooth theme-switching overlay so color changes feel deliberate and clear */}
+      {themeTransition && (
+        <div
+          data-theme={themeTransition.theme}
+          role="status"
+          aria-live="polite"
+          className="fixed inset-0 z-[115] flex flex-col items-center justify-center touch-none overscroll-none bg-[#080A0E]/96 px-6 text-center backdrop-blur-md animate-fade-in"
+        >
+          <div
+            aria-hidden="true"
+            style={{
+              background:
+                'radial-gradient(circle at 50% 55%, var(--wash-live) 0%, var(--wash-accent) 36%, transparent 72%)',
+            }}
+            className="pointer-events-none absolute inset-0"
+          />
+          <div className="relative z-10 flex w-full max-w-[min(320px,90vw)] flex-col items-center">
+            <span
+              style={{
+                background:
+                  THEME_OPTIONS.find((tOpt) => tOpt.id === themeTransition.theme)?.swatch,
+                boxShadow: '0 0 36px var(--orb-glow-live)',
+              }}
+              className={`flex h-16 w-16 items-center justify-center rounded-full ${
+                themeTransition.phase === 'applying'
+                  ? 'animate-pinterest-float'
+                  : 'animate-check-pop'
+              }`}
+            >
+              {themeTransition.phase === 'ready' && (
+                <Check className="h-7 w-7 stroke-[3] text-white" aria-hidden="true" />
+              )}
+            </span>
+            <p className="mt-5 text-title font-semibold tracking-[-0.01em] text-ink-primary">
+              {themeTransition.phase === 'applying'
+                ? `Applying ${themeTransition.label} theme…`
+                : `${themeTransition.label} theme applied`}
+            </p>
+            <div className="relative mt-4 h-1.5 w-44 overflow-hidden rounded-full bg-white/[0.1]">
+              <div
+                style={{ backgroundColor: 'var(--accent-bright)' }}
+                className="animate-splash-bar h-full w-full rounded-full"
+              />
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Calm full-screen Update Check overlay (never suddenly flash-reloads!) */}

@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { Check, ChevronRight, Copy, Download, FileSpreadsheet, Upload } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Copy, Download, FileSpreadsheet, Upload } from 'lucide-react';
 import { formatMoney } from '../lib/currencies';
 import {
   applyCsvMapping,
@@ -11,7 +11,7 @@ import {
   ParsedCsvTable,
 } from '../lib/csvImport';
 import { Transaction } from '../lib/store';
-import { OptionPickerSheet } from './OptionPickerSheet';
+import { OptionPickerList } from './OptionPickerSheet';
 import { SheetShell } from './SheetShell';
 
 interface ImportFromAppModalProps {
@@ -99,13 +99,44 @@ export function ImportFromAppModal({
 
   return (
     <SheetShell
-      ariaLabel="Import from another app"
-      title="Import from another app"
-      icon={<FileSpreadsheet className="h-[18px] w-[18px]" />}
-      maxWidthClass="max-w-[440px]"
+      ariaLabel={activeColPicker ? `Choose ${activeColPicker.label} column` : 'Import from another app'}
+      title={activeColPicker ? `${activeColPicker.label} column` : 'Import from another app'}
+      icon={
+        activeColPicker ? (
+          <button
+            type="button"
+            onClick={() => setActiveColPicker(null)}
+            aria-label="Back to import"
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-ink-primary hover:bg-white/[0.12]"
+          >
+            <ChevronLeft className="h-[18px] w-[18px]" />
+          </button>
+        ) : (
+          <FileSpreadsheet className="h-[18px] w-[18px]" />
+        )
+      }
+      maxWidthClass="sm:max-w-[540px] lg:max-w-[600px]"
       zIndexClass="z-[72]"
       onClose={onClose}
     >
+      {activeColPicker && mapping ? (
+        <div className="animate-slide-from-right">
+          <OptionPickerList
+            ariaLabel={`Choose ${activeColPicker.label} column`}
+            selectedValue={String(mapping[activeColPicker.key])}
+            options={[
+              ...(activeColPicker.allowNone ? [{ value: '-1', label: 'Skip / auto' }] : []),
+              ...columnOptions.map((col, idx) => ({ value: String(idx), label: col })),
+            ]}
+            onSelect={(val) => {
+              setMapping((prev) =>
+                prev ? { ...prev, [activeColPicker.key]: Number(val) } : prev
+              );
+              setActiveColPicker(null);
+            }}
+          />
+        </div>
+      ) : (
       <div className="space-y-2.5">
         <input
           ref={fileRef}
@@ -133,7 +164,7 @@ export function ImportFromAppModal({
                 onClick={downloadKharchaCsvTemplate}
                 className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[14px] bg-white/[0.07] px-4 text-ui font-medium text-ink-secondary transition-colors hover:bg-white/[0.12] hover:text-ink-primary"
               >
-                <Download className="h-4 w-4 text-[#34D399]" />
+                <Download className="h-4 w-4 text-[var(--accent-text)]" />
                 <span>Download sample template (.csv)</span>
               </button>
 
@@ -143,7 +174,7 @@ export function ImportFromAppModal({
                 className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[14px] border border-[var(--border-subtle)] bg-transparent px-4 text-ui font-medium text-ink-secondary transition-colors hover:bg-white/[0.05] hover:text-ink-primary"
               >
                 {copiedPrompt ? (
-                  <Check className="h-4 w-4 text-[#34D399]" />
+                  <Check className="h-4 w-4 text-[var(--accent-text)]" />
                 ) : (
                   <Copy className="h-4 w-4" />
                 )}
@@ -261,40 +292,28 @@ export function ImportFromAppModal({
                 );
               })}
 
-              {activeColPicker && (
-                <OptionPickerSheet
-                  title={`Choose ${activeColPicker.label} column`}
-                  zIndexClass="z-[85]"
-                  selectedValue={String(mapping[activeColPicker.key])}
-                  options={[
-                    ...(activeColPicker.allowNone ? [{ value: '-1', label: 'Skip / auto' }] : []),
-                    ...columnOptions.map((col, idx) => ({ value: String(idx), label: col })),
-                  ]}
-                  onSelect={(val) =>
-                    setMapping((prev) =>
-                      prev ? { ...prev, [activeColPicker.key]: Number(val) } : prev
-                    )
-                  }
-                  onClose={() => setActiveColPicker(null)}
-                />
-              )}
-
               {table.hasAmbiguousDates && (
-                <div className="flex items-center justify-between gap-3 pt-1 text-meta">
-                  <span className="text-ink-secondary">Date order</span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setMapping((prev) =>
-                        prev
-                          ? { ...prev, dateOrder: prev.dateOrder === 'dmy' ? 'mdy' : 'dmy' }
-                          : prev
-                      )
-                    }
-                    className="min-h-[34px] rounded-full bg-white/[0.08] px-3 font-medium text-ink-primary hover:bg-white/[0.14]"
-                  >
-                    {mapping.dateOrder === 'dmy' ? 'DD/MM/YYYY' : 'MM/DD/YYYY'}
-                  </button>
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <span className="text-meta text-ink-muted">Date order</span>
+                  <div className="flex items-center gap-1 rounded-full bg-white/[0.06] p-0.5">
+                    {(['dmy', 'mdy'] as const).map((order) => (
+                      <button
+                        key={order}
+                        type="button"
+                        aria-pressed={mapping.dateOrder === order}
+                        onClick={() =>
+                          setMapping((prev) => (prev ? { ...prev, dateOrder: order } : prev))
+                        }
+                        className={`min-h-[30px] rounded-full px-3 text-badge font-medium transition-colors ${
+                          mapping.dateOrder === order
+                            ? 'bg-white text-[#0F172A]'
+                            : 'text-ink-muted hover:text-ink-primary'
+                        }`}
+                      >
+                        {order === 'dmy' ? 'DD/MM/YYYY' : 'MM/DD/YYYY'}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
 
@@ -308,6 +327,7 @@ export function ImportFromAppModal({
           </>
         )}
       </div>
+      )}
     </SheetShell>
   );
 }

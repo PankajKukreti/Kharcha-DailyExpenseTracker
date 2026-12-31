@@ -18,6 +18,7 @@ export function QuickGuideOverlay({
 }: QuickGuideOverlayProps) {
   const [step, setStep] = useState(0);
   const [stepDir, setStepDir] = useState<'next' | 'prev' | null>(null);
+  const [showMoreLangs, setShowMoreLangs] = useState(false);
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
   useBodyScrollLock(true);
 
@@ -38,7 +39,7 @@ export function QuickGuideOverlay({
       onClick={onDone}
     >
       <div
-        className="animate-sheet-up w-full max-w-[368px] rounded-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)] p-6 shadow-2xl"
+        className="animate-sheet-up w-full max-w-[min(480px,92vw)] rounded-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)] p-6 shadow-2xl sm:p-7"
         onClick={(e) => e.stopPropagation()}
         onTouchStart={(e) => {
           swipeStartRef.current = {
@@ -106,7 +107,9 @@ export function QuickGuideOverlay({
               aria-label="Language"
               className="mt-4 divide-y divide-[var(--border-subtle)] overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-inset)]"
             >
-              {LANGUAGE_OPTIONS.map((opt) => {
+              {LANGUAGE_OPTIONS.filter(
+                (opt) => opt.id === 'en' || opt.id === 'hi' || opt.id === language
+              ).map((opt) => {
                 const active = language === opt.id;
                 return (
                   <button
@@ -116,16 +119,54 @@ export function QuickGuideOverlay({
                     aria-checked={active}
                     onClick={() => onSelectLanguage(opt.id as AppLanguage)}
                     style={active ? { backgroundColor: 'var(--accent-soft)' } : undefined}
-                    className="flex min-h-[46px] w-full items-center justify-between px-4 text-left text-ui transition-colors hover:bg-white/[0.04]"
+                    className="flex min-h-[48px] w-full items-center justify-between px-4 text-left transition-colors hover:bg-white/[0.04]"
                   >
-                    <span className={active ? 'font-semibold text-ink-primary' : 'font-medium text-ink-secondary'}>
-                      {opt.label}
-                    </span>
-                    {active && <Check className="h-4 w-4 text-[var(--accent-text)]" aria-hidden="true" />}
+                    <div className="min-w-0">
+                      <p className={`text-ui ${active ? 'font-semibold text-ink-primary' : 'font-medium text-ink-secondary'}`}>
+                        {opt.label}
+                      </p>
+                      <p className="text-badge text-ink-muted">{opt.englishName}</p>
+                    </div>
+                    {active && <Check className="h-4 w-4 shrink-0 text-[var(--accent-text)]" aria-hidden="true" />}
                   </button>
                 );
               })}
+
+              {showMoreLangs && (
+                <div className="max-h-[180px] divide-y divide-[var(--border-subtle)] overflow-y-auto overscroll-contain border-t border-[var(--border-subtle)]">
+                  {LANGUAGE_OPTIONS.filter(
+                    (opt) => opt.id !== 'en' && opt.id !== 'hi' && opt.id !== language
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={false}
+                      onClick={() => onSelectLanguage(opt.id as AppLanguage)}
+                      className="flex min-h-[44px] w-full items-center justify-between px-4 text-left transition-colors hover:bg-white/[0.04]"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-ui font-medium text-ink-secondary">{opt.label}</p>
+                        <p className="text-badge text-ink-muted">{opt.englishName}</p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowMoreLangs((v) => !v)}
+                className="flex min-h-[42px] w-full items-center justify-center px-4 text-meta font-medium text-ink-muted transition-colors hover:bg-white/[0.04] hover:text-ink-primary"
+              >
+                {showMoreLangs
+                  ? 'Show fewer languages'
+                  : `More languages (${LANGUAGE_OPTIONS.length - (language === 'en' || language === 'hi' ? 2 : 3)})`}
+              </button>
             </div>
+            <p className="mt-2.5 text-center text-badge text-ink-muted">
+              Voice &amp; menus are complete in English &amp; Hindi; other languages are partial.
+            </p>
           </div>
         )}
 
@@ -164,10 +205,10 @@ export function QuickGuideOverlay({
               <ShieldCheck className="h-6 w-6 stroke-[2.2]" />
             </div>
             <h2 className="mt-4 text-title font-semibold leading-snug text-ink-primary">
-              Private on your phone
+              Private on this device
             </h2>
             <p className="mt-2 text-ui leading-relaxed text-ink-secondary">
-              Saved on your phone until you sign in. Sign in with Google for automatic cloud
+              Saved on this device until you sign in. Sign in with Google for automatic cloud
               backup — export to <strong className="text-ink-primary">Excel (CSV)</strong> or{' '}
               <strong className="text-ink-primary">JSON</strong> anytime. No ads, no bank logins.
             </p>

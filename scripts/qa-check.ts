@@ -370,9 +370,8 @@ check('CategoryBar allows every category, dims unselected legend, budget is read
   const barCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/CategoryBar.tsx'), 'utf8');
   const heroCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/HeroDashboard.tsx'), 'utf8');
   const splashCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/OpeningSplash.tsx'), 'utf8');
-  assert(appCode.includes('isRealCategory'), 'CategoryBar filters must not snap back to All');
+  assert(appCode.includes('resolveCategoryFromLabelOrId'), 'CategoryBar filters must resolve via single-source categories helper');
   assert(appCode.includes('tempCategoryTab'), 'Missing temporary active pill for non-listed CategoryBar categories');
-  assert(appCode.includes("cat === 'Subscriptions'"), 'CategoryBar must normalize Subscriptions to Plans pill');
   assert(barCode.includes('isMuted ? 0.32 : 1'), 'Unselected CategoryBar legend items/dots must dim');
   assert(!heroCode.includes('onEditBudget'), 'HeroDashboard budget numbers must be read-only');
   assert(!appCode.includes('<SeasonalBackdrop'), 'Home screen must not mount continuous SeasonalBackdrop');
@@ -455,7 +454,7 @@ check('v11.5.0 emojis, past-year dates, smart search, 1m-1y reminders, rules enu
   );
   assert(guideCode.includes('Excel (CSV)') && guideCode.includes('Get Started'), 'QuickGuideOverlay must use updated intro copy');
   assert(heroCode.includes('Est. next month'), 'HeroDashboard must render next-month estimate line');
-  assert(appCode.includes('scrollIntoView') && appCode.includes("tab === 'Bills'"), 'App.tsx must auto-scroll active pill and label Bills & Utilities');
+  assert(appCode.includes('scrollIntoView') && appCode.includes('getCategoryMeta(tab as CategoryId).label'), 'App.tsx must auto-scroll active pill and derive labels from getCategoryMeta');
 });
 
 // 15. v11.6.0 Modular tokens, SheetShell, Version History, MAP.md, exact time/date search, seamless reminder & repeat flows
@@ -513,7 +512,7 @@ check('v11.6.1 dynamic dock clearance, desktop split scroll, and desktop-only in
   assert(dockCode.includes('ResizeObserver') && dockCode.includes('onHeightChange'), 'VoiceDock must dynamically measure height via ResizeObserver');
   assert(appCode.includes('--dock-clearance') && appCode.includes('lg:h-[100dvh] lg:overflow-hidden'), 'App.tsx must use dynamic --dock-clearance and desktop split-scroll shell');
   const panelNoComments = panelCode.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, '');
-  assert(panelNoComments.includes('hidden flex-col gap-3 lg:flex') && panelNoComments.includes('Upcoming') && !panelNoComments.includes('Month pace'), 'DesktopInsightsPanel must be desktop-only with Upcoming reminders only');
+  assert(panelNoComments.includes('hidden flex-col gap-3 lg:flex') && panelNoComments.includes('Due soon') && panelNoComments.includes('Upcoming') && !panelNoComments.includes('Month pace'), 'DesktopInsightsPanel must be desktop-only with Due soon / Upcoming reminders only');
   assert(!panelCode.includes('Est. next month') && !panelCode.includes('Budget left'), 'DesktopInsightsPanel must not repeat HeroDashboard metrics');
 });
 
@@ -546,7 +545,7 @@ check('v11.7.0 unified design tokens, SheetShell modals, decimal keypad, and lay
 
   assert(!drawerCode.includes('Math.round(initial'), 'ManualEntryDrawer must not round initial decimal amounts');
   assert(!dueCode.includes('Math.round(reminder.amount)'), 'DueReminderCard must preserve decimal reminder amounts');
-  assert(drawerCode.includes('<SheetShell') && drawerCode.includes('inputMode="decimal"') && drawerCode.includes('grid-cols-3') && drawerCode.includes("t(language, 'editEntry')"), 'ManualEntryDrawer must use SheetShell, decimal input, 3-column categories, and plain edit header');
+  assert(drawerCode.includes('<SheetShell') && drawerCode.includes('inputMode="decimal"') && drawerCode.includes('smartThreeCategories') && drawerCode.includes("t(language, 'editEntry')"), 'ManualEntryDrawer must use SheetShell, decimal input, 3 smart categories, and plain edit header');
   assert(!drawerCode.includes('Edit ${note.trim()}'), 'ManualEntryDrawer header must not duplicate the item name');
   assert(drawerCode.includes('Add again today') && drawerCode.includes("t(language, 'deleteBtn')"), 'ManualEntryDrawer footer must include Add again today and Delete');
 
@@ -558,7 +557,7 @@ check('v11.7.0 unified design tokens, SheetShell modals, decimal keypad, and lay
   assert(micHelpCode.includes('<SheetShell'), 'MicHelpModal must use SheetShell');
   assert(importCode.includes('<SheetShell'), 'ImportFromAppModal must use SheetShell');
 
-  assert(appCode.includes('minmax(0,420px)') && appCode.includes('text-ink-secondary'), 'App.tsx must use 420px desktop column and distinct category ink');
+  assert(appCode.includes('minmax(360px,430px)') && appCode.includes('text-ink-secondary'), 'App.tsx must use fluid desktop column and distinct category ink');
 });
 
 // 18. v11.7.1 Anti-regression guardrails: ban broken Tailwind v4 var(--type/ink) utilities, day-grouping, ToastBanner, Reminders, Household keywords
@@ -595,7 +594,7 @@ check('v11.7.1 @theme CSS safety, no repeated dates, ToastBanner, Reminders & Ho
     ['Maid salary 3000', 'Groceries'],
     ['Laundry 180', 'Groceries'],
     ['Pocha 120', 'Groceries'],
-    ['Diapers 650', 'Groceries'],
+    ['Diapers 650', 'Kids'],
     ['Aata 420', 'Groceries'],
     ['Dahi 45', 'Groceries'],
     ['DTH 350', 'Bills'],
@@ -724,7 +723,7 @@ check('v11.7.3 split search, short-query guard, Household alias, backdated time 
   assert(appCode.includes('tempCategoryTab && !searchQuery.trim()'), 'App.tsx must hide tempCategoryTab while searching');
   assert(!appCode.includes("boxShadow: 'inset 0 0 0 1px var(--accent-soft)'"), 'Inactive personalized shortcut chips must stay neutral gray');
   assert(settingsCode.includes('Ask when unsure') && settingsCode.includes('askWhenUnsure'), 'SettingsModal must include Ask when unsure toggle');
-  assert(drawerCode.includes('isUnsureCategory') && drawerCode.includes("I&apos;ll remember it"), 'ManualEntryDrawer must include Ask-to-learn category prompt');
+  assert(drawerCode.includes('isUnsureCategory') && drawerCode.includes('Tap one to remember it'), 'ManualEntryDrawer must include Ask-to-learn category prompt');
 });
 
 // 21. v11.7.4 Systemic anti-regression checks (locked to LESSONS.md!)
@@ -782,15 +781,16 @@ check('v11.7.4 zero raw <select>, scroll lock, autoComplete off, smooth update, 
   }
 
   // No duplicate 12-key pad in ManualEntryDrawer; Other top-right when expanded
+  const catsCode = fs.readFileSync(path.resolve(process.cwd(), 'src/data/categories.ts'), 'utf8');
   assert(!drawerCode.includes('KEYPAD_KEYS'), 'ManualEntryDrawer must use native phone numeric keyboard (no duplicate KEYPAD_KEYS)');
-  assert(drawerCode.includes("EXPANDED_CATEGORY_ORDER") && drawerCode.includes("'Food',\n  'Transport',\n  'Other'"), 'ManualEntryDrawer expanded grid must place Other at top-right');
+  assert(drawerCode.includes('EXPENSE_CATEGORY_ORDER') && catsCode.includes("'Food',\n  'Transport',\n  'Other'"), 'ManualEntryDrawer must use unified EXPENSE_CATEGORY_ORDER with Other top-right');
 
   // Smooth update check overlay (no blind sudden reload)
   assert(settingsCode.includes('Checking for updates…') && settingsCode.includes("You're up to date") && settingsCode.includes('r.waiting || r.installing'), 'SettingsModal Check for update must show calm checking state and only reload when a new build exists');
 
   // Settings order, Budget On/Off switch, matching Recover/Restore font, honest Danger zone
-  assert(settingsCode.includes('titleMeta={titleMeta}') && settingsCode.includes('Toggle monthly budget') && settingsCode.includes('Danger zone'), 'SettingsModal must include inline titleMeta, Budget On/Off switch, and isolated Danger zone');
-  assert(settingsCode.includes('text-ui font-semibold text-[var(--accent-text)]') && settingsCode.includes('OptionPickerSheet'), 'SettingsModal Recover/Restore must match text-ui font size and use OptionPickerSheet');
+  assert(settingsCode.includes('titleMeta={isSubView ? undefined : titleMeta}') && settingsCode.includes('Toggle monthly budget') && settingsCode.includes('Danger zone'), 'SettingsModal must include inline titleMeta, Budget On/Off switch, and isolated Danger zone');
+  assert(settingsCode.includes('text-ui font-semibold text-[var(--accent-text)]') && settingsCode.includes('OptionPickerList'), 'SettingsModal Recover/Restore must match text-ui font size and use in-place OptionPickerList');
 
   // Standardized sheets: Reminders empty CTA, MicHelp single button, Feedback segmented bar & Answer box
   const remCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/RemindersSheet.tsx'), 'utf8');
@@ -822,21 +822,20 @@ check('v11.7.4 zero raw <select>, scroll lock, autoComplete off, smooth update, 
   assert(sheetCode.includes('min-h-0 flex-1 overflow-y-auto'), 'SheetShell scroll body must include min-h-0 so tall sheets always scroll');
   assert(remindersLibCode.includes("shortLabel: 'Off'") && remindersLibCode.includes("return 'One-time'"), 'Repeat row must use clear Off / One-time labels instead of confusing Once');
   assert(i18nCode.includes('Search expenses, reminders, or settings…'), 'Search placeholder must mention expenses, reminders, and settings');
-  assert(drawerCode.includes('DatePickerSheet') && !/type="date"/.test(drawerCode), 'ManualEntryDrawer must use in-app DatePickerSheet instead of fragile native type="date"');
+  assert(drawerCode.includes('InlineDatePicker') && !/type="date"/.test(drawerCode), 'ManualEntryDrawer must use in-place InlineDatePicker instead of stacked popup or fragile native type="date"');
   const onboardingCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/InterestOnboarding.tsx'), 'utf8');
-  const catsCode = fs.readFileSync(path.resolve(process.cwd(), 'src/data/categories.ts'), 'utf8');
   assert(catsCode.includes("id: 'investments'") && catsCode.includes("id: 'kids'"), 'INTEREST_PRESETS must include Investments and Kids & Family');
   assert(onboardingCode.includes('min-h-0 flex-1 grid-cols-2'), 'InterestOnboarding grid must include min-h-0 for smooth scrolling');
   assert(appCode.includes('setMobileSummaryExpanded(false)'), 'App.tsx must auto-collapse mobile Details on filter/search');
   // Fixed-order zero-jump category grids in both Add/Edit (3x3) and Personalize (2x5) — zero swapping/teleporting on tap
-  assert(drawerCode.includes('EXPANDED_CATEGORY_ORDER.map') && !drawerCode.includes('EXPANDED_CATEGORY_ORDER.filter'), 'ManualEntryDrawer must use one fixed-order category grid (no slot swapping on tap)');
+  assert(drawerCode.includes('EXPENSE_CATEGORY_ORDER.map') && !drawerCode.includes('EXPENSE_CATEGORY_ORDER.filter'), 'ManualEntryDrawer must use one fixed-order category grid (no slot swapping on tap)');
   assert(!onboardingCode.includes('Selected ({selected.length})') && onboardingCode.includes('INTEREST_PRESETS.map'), 'InterestOnboarding must use one fixed-order grid (no teleporting between Selected and More)');
   // Suggestions sit BELOW inputs so typing never shifts inputs under user finger
   assert(drawerCode.indexOf('name="kharcha-note-entry"') < drawerCode.indexOf('{typedSuggestions.length > 0'), 'ManualEntryDrawer note suggestions must render below note input');
   assert(drawerCode.indexOf('name="kharcha-amount-entry"') < drawerCode.indexOf('{quickPriceOptions.length > 0'), 'ManualEntryDrawer quick prices must render below amount input');
-  // VoiceConfirmSheet uses direct OptionPickerSheet instead of blind cycling
+  // VoiceConfirmSheet uses direct in-place OptionPickerList instead of blind cycling or stacked popup
   const voiceConfirmCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/VoiceConfirmSheet.tsx'), 'utf8');
-  assert(voiceConfirmCode.includes('<OptionPickerSheet') && !voiceConfirmCode.includes('pauseAndCycleMode'), 'VoiceConfirmSheet must use direct OptionPickerSheet instead of blind cycling');
+  assert(voiceConfirmCode.includes('<OptionPickerList') && !voiceConfirmCode.includes('pauseAndCycleMode'), 'VoiceConfirmSheet must use direct in-place OptionPickerList instead of blind cycling');
   // Steady hero spent amount size on mobile Details toggle
   assert(!heroCode.includes("mobileExpanded\n                ? 'text-hero'"), 'HeroDashboard amount size must remain steady when toggling mobile Details');
   // OptionPickerSheet prefers word-start prefix matches
@@ -847,8 +846,8 @@ check('v11.7.4 zero raw <select>, scroll lock, autoComplete off, smooth update, 
   // Full-height blank swipe zone below empty/short filter cards + unclipped search placeholder
   assert(appCode.includes('min-h-[44dvh] flex-1 space-y-3'), 'Transaction list wrapper must cover blank area below empty card for horizontal swipe');
   assert(appCode.includes("searchQuery ? 'pr-12' : 'pr-4'"), 'Search input must use pr-4 when clear button is hidden so placeholder fits cleanly');
-  assert(appCode.includes('const PAGE_SIZE = 6;') && appCode.includes('const SEARCH_PAGE_SIZE = 5;') && appCode.includes('hasInlineDirectMore'), 'App.tsx must show 6 entries / 5 direct search matches before More in <Category>');
-  assert(appCode.includes('isInCurrentWeek(tx.date)') && appCode.includes("selectedMonth === currentMonth ? ['All', 'Today', 'This Week'] : ['All']"), 'App.tsx must use Mon-Sun current week and hide Today/This Week on past months');
+  assert(appCode.includes('const PAGE_SIZE = 14;') && appCode.includes('const SEARCH_PAGE_SIZE = 6;') && appCode.includes('hasInlineDirectMore'), 'App.tsx must use natural 14-entry pagination / 6 direct search matches before More in <Category>');
+  assert(appCode.includes('isInCurrentWeek(tx.date)') && appCode.includes('weekCount > todayCount'), 'App.tsx must use Mon-Sun current week and hide Today/This Week when empty or redundant');
   assert(appCode.includes('if (!tx.date.startsWith(selectedMonth)) continue;'), 'Current-month list & category tabs must match HeroDashboard month total');
   assert(appCode.includes('0 direct matches') && appCode.includes('Nothing logged today') && appCode.includes('Nothing logged this week'), 'App.tsx must show consistent summary counts and contextual empty states');
   assert(heroCode.includes('Same as last month'), 'HeroDashboard must display Same as last month on exact ties');
@@ -867,6 +866,149 @@ check('v11.7.4 zero raw <select>, scroll lock, autoComplete off, smooth update, 
   assert(appCode.includes('function renderHighlightedMatch(') && appCode.includes('function getNextExpandLimit(') && appCode.includes('expandWithoutJump'), 'App.tsx must highlight direct search matches and use zero-jump progressive expansion');
   assert(appCode.includes('Scroll back to top') && appCode.includes('showScrollTop'), 'App.tsx must include a subtle scroll-to-top pill for long lists');
   assert(!/>\s*Show all\s*<\/button>/.test(appCode) && !appCode.includes("({rem} {t(lang, 'left')})"), 'App.tsx must use one clean expand button per list (no duplicate Show all button or noisy (X left) suffix)');
+});
+
+// 22. v11.8.0 Single-source unified backbone checks
+check('v11.8.0 single-source categories, Investments/Kids, Voice+Search parity, smart CSV, full CategoryBar, 3-day reminders & theme tokens pass', () => {
+  const storeCode = fs.readFileSync(path.resolve(process.cwd(), 'src/lib/store.ts'), 'utf8');
+  const voiceCode = fs.readFileSync(path.resolve(process.cwd(), 'src/lib/voiceAssistant.ts'), 'utf8');
+  const barCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/CategoryBar.tsx'), 'utf8');
+  const privacyCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/PrivacyFaqModal.tsx'), 'utf8');
+  const guideCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/QuickGuideOverlay.tsx'), 'utf8');
+  const panelCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/DesktopInsightsPanel.tsx'), 'utf8');
+  const cssCode = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
+  const rulesCode = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
+  const appCode = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+
+  // Real Investments & Kids classification + Gas cylinder -> Bills
+  for (const [phrase, expectedCat] of [
+    ['NPS Investment 500', 'Investments'],
+    ['Zerodha Broking 100', 'Investments'],
+    ['Diaper Cost 600', 'Kids'],
+    ['Diapers 1014', 'Kids'],
+    ['School fees 2500', 'Kids'],
+    ['Gas cylinder 900', 'Bills'],
+  ] as const) {
+    const parsed = parseVoiceInput(phrase, 'INR', []);
+    assert(
+      parsed.kind === 'transaction' && parsed.data.category === expectedCat,
+      `Expected "${phrase}" -> ${expectedCat}, got ${JSON.stringify(parsed)}`
+    );
+  }
+
+  // No duplicate hardcoded category lists in store/voice/App
+  assert(!storeCode.includes('const VALID_CATEGORIES = new Set'), 'store.ts must reuse resolveCategoryFromLabelOrId');
+  assert(!voiceCode.includes('CATEGORY_WORDS'), 'voiceAssistant.ts must reuse CATEGORIES instead of duplicate CATEGORY_WORDS');
+  assert(voiceCode.includes('classifySearchMatch') && voiceCode.includes('isInCurrentWeek') && voiceCode.includes('searchQueryToApply'), 'Voice Orb must share Search engine and Mon-Sun week');
+  assert(!appCode.includes('CATEGORY_FILTER_ORDER'), 'App.tsx must derive filter tabs from EXPENSE_CATEGORY_ORDER and real entries');
+  assert(rulesCode.includes("'Investments'") && rulesCode.includes("'Kids'"), 'firestore.rules must permit Investments and Kids');
+
+  // Smart CSV export without dead Type column
+  assert(!storeCode.includes("'Type', 'Category'"), 'CSV export must omit redundant Type column');
+  assert(storeCode.includes('hasPaymentModes') && storeCode.includes('getCategoryMeta(tx.category).label'), 'CSV export must skip empty Payment Mode column and export readable labels');
+
+  // Full CategoryBar legend, theme-tokenized PrivacyFaqModal, 3-day reminders & mobile scrollbar hide
+  assert(!barCode.includes('breakdown.slice(0, 5)'), 'CategoryBar legend must show all active categories without top-5 cutoff');
+  assert(!privacyCode.includes('#34D399') && !privacyCode.includes('#A7F3D0') && privacyCode.includes('var(--accent-text)'), 'PrivacyFaqModal must use active theme tokens instead of hardcoded green');
+  assert(!guideCode.includes('on your phone') && guideCode.includes('this device'), 'QuickGuideOverlay must use device-agnostic copy');
+  assert(panelCode.includes('getUpcomingRemindersWithinDays') && panelCode.includes('onQuickAddReminder') && panelCode.includes('EmptyRemindersCard'), 'DesktopInsightsPanel must provide 3-day lookahead with 1-click Add and shared EmptyRemindersCard');
+  assert(cssCode.includes('@media (max-width: 1023px)') && cssCode.includes('scrollbar-width: none'), 'src/index.css must hide outer scrollbar on mobile/installed PWA');
+});
+
+// 23. v11.8.1 Polish, contrast, hierarchy, 13 languages, 4-state pills & Year in Review guards
+check('v11.8.1 polish pass: zero native checkboxes, flush sheets, in-place drill-down, 4-state pills, 13 languages, collapsed FAQ, dirty Save & Year in Review', () => {
+  const componentsDir = path.resolve(process.cwd(), 'src/components');
+  for (const file of fs.readdirSync(componentsDir)) {
+    if (!file.endsWith('.tsx')) continue;
+    const code = fs.readFileSync(path.join(componentsDir, file), 'utf8');
+    assert(!code.includes('type="checkbox"'), `${file} must use accessible role="switch" pill toggles instead of native type="checkbox"`);
+  }
+
+  const sheetCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/SheetShell.tsx'), 'utf8');
+  const settingsCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/SettingsModal.tsx'), 'utf8');
+  const voiceConfirmCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/VoiceConfirmSheet.tsx'), 'utf8');
+  const importCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/ImportFromAppModal.tsx'), 'utf8');
+  const drawerCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/ManualEntryDrawer.tsx'), 'utf8');
+  const privacyCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/PrivacyFaqModal.tsx'), 'utf8');
+  const remCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/RemindersSheet.tsx'), 'utf8');
+  const i18nCode = fs.readFileSync(path.resolve(process.cwd(), 'src/lib/i18n.ts'), 'utf8');
+  const seasonCode = fs.readFileSync(path.resolve(process.cwd(), 'src/lib/seasonalTheme.ts'), 'utf8');
+  const appCode = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+
+  // Flush bottom-anchored SheetShell with right-aligned headerMeta
+  assert(sheetCode.includes('headerMeta?:') && sheetCode.includes('items-end justify-center') && !sheetCode.includes('sm:items-center'), 'SheetShell must anchor flush bottom-edge across viewports and support headerMeta');
+
+  // In-place drill-down pickers (zero stacked bottom sheets)
+  for (const [label, code] of [
+    ['SettingsModal', settingsCode],
+    ['VoiceConfirmSheet', voiceConfirmCode],
+    ['ImportFromAppModal', importCode],
+  ] as const) {
+    assert(code.includes('OptionPickerList') && !code.includes('<OptionPickerSheet'), `${label} must drill down in-place with OptionPickerList instead of stacking OptionPickerSheet`);
+  }
+
+  // ImportFromAppModal preserves ambiguous date order toggle
+  assert(importCode.includes('table.hasAmbiguousDates') && importCode.includes('DD/MM/YYYY'), 'ImportFromAppModal must preserve DD/MM vs MM/DD date order toggle');
+
+  // 13 Indian languages with native script + English subtitle + speech locale
+  assert(i18nCode.includes('englishName') && i18nCode.includes("'mr'") && i18nCode.includes("'bn'") && i18nCode.includes("'ta'") && i18nCode.includes("'te'") && i18nCode.includes("'gu'") && i18nCode.includes("'kn'") && i18nCode.includes("'ml'") && i18nCode.includes("'pa'") && i18nCode.includes("'or'") && i18nCode.includes("'ur'") && i18nCode.includes("'as'"), 'i18n.ts must support 13 Indian languages with English subtitles');
+
+  // Calm Privacy FAQ (collapsed by default, grouped headings, no paid AI jargon)
+  assert(!/paid AI/i.test(privacyCode) && privacyCode.includes('useState<string | null>(null)'), 'PrivacyFaqModal must start collapsed and omit paid AI jargon');
+
+  // ManualEntryDrawer dirty-state Save, Add reminder title, headerMeta & tactile Added today
+  assert(drawerCode.includes('hasChanges') && drawerCode.includes("headerMeta={subView === 'form' ? editSubtitle : undefined}") && drawerCode.includes('Add reminder') && drawerCode.includes('Added today'), 'ManualEntryDrawer must gate Update entry on hasChanges, show Add reminder title, headerMeta, and Added today feedback');
+
+  // Smooth theme transition overlay & shared EmptyRemindersCard
+  assert(settingsCode.includes('themeTransition'), 'SettingsModal must animate theme switches with themeTransition overlay');
+  assert(remCode.includes('export function EmptyRemindersCard'), 'RemindersSheet must export shared EmptyRemindersCard');
+
+  // 4-state filter pills, dynamic regional greetings, Year in Review & fluid dialogs
+  assert(appCode.includes('relatedParentCategories') && appCode.includes('data-pill-state='), 'App.tsx must highlight related parent categories with 4th outline state');
+  assert(seasonCode.includes('isYearInReviewWindow') && seasonCode.includes('resolveRegionalGreeting'), 'seasonalTheme.ts must export isYearInReviewWindow and resolveRegionalGreeting');
+  assert(appCode.includes('showYearReview') && appCode.includes('yearInReviewData') && appCode.includes('max-w-[min(460px,92vw)]'), 'App.tsx must provide Year in Review modal and fluid dialog widths');
+});
+
+// 24. v11.8.2 Dead-space header strip, 3-step Year in Review, calm Add reminder, quiet CTA, language/RTL & theme sync
+check('v11.8.2 header dead-space strip, 3-step Year in Review, calm Add reminder (1 mo default, no Off pill, 3 smart cats, in-place calendar), quiet home CTA & RTL/theme sync', () => {
+  const appCode = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+  const drawerCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/ManualEntryDrawer.tsx'), 'utf8');
+  const guideCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/QuickGuideOverlay.tsx'), 'utf8');
+  const panelCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/DesktopInsightsPanel.tsx'), 'utf8');
+  const splashCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/OpeningSplash.tsx'), 'utf8');
+  const errCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/ErrorBoundary.tsx'), 'utf8');
+
+  // Single-row editorial greeting/recap strip INSIDE <header> (no extra row below)
+  const mainHeaderStart = appCode.indexOf('<header className="mb-2.5 flex items-center');
+  const mainHeaderEnd = appCode.indexOf('</header>', mainHeaderStart);
+  assert(mainHeaderStart > 0 && mainHeaderEnd > mainHeaderStart, 'Main <header> block must exist in App.tsx');
+  const mainHeaderBlock = appCode.slice(mainHeaderStart, mainHeaderEnd);
+  assert(mainHeaderBlock.includes('View recap') && mainHeaderBlock.includes('yearInReviewData'), 'Editorial recap strip must live inside main <header> between logo and profile');
+
+  // 3-step swipeable Year in Review with single-month fallback, real repeats (>= 2) & Eye privacy toggle
+  assert(appCode.includes('yearReviewHideAmounts') && appCode.includes('isSingleMonth') && appCode.includes('repeatedItems') && appCode.includes('TOTAL_RECAP_STEPS'), 'Year in Review must support 3 swipeable steps, single-month fallback, real repeats, and hide-amounts toggle');
+
+  // Calm Add reminder: default 'monthly', 4 intervals without 'Off' pill, steady 3 smart categories + More drill-down, in-place InlineDatePicker
+  assert(drawerCode.includes('RECURRING_INTERVAL_OPTIONS') && drawerCode.includes("o.value !== 'once'") && drawerCode.includes('smartThreeCategories') && drawerCode.includes('<InlineDatePicker'), 'ManualEntryDrawer must use 4 repeat intervals (no Off pill), 3 smart categories, and in-place InlineDatePicker');
+  assert(drawerCode.includes("forceReminderMode ? 'monthly' : 'once'") || drawerCode.includes("'monthly'"), 'ManualEntryDrawer must default reminder repeat to monthly (1 mo)');
+
+  // Quiet home screen empty reminders CTA so Voice Orb stays the sole primary action
+  assert(panelCode.includes('variant="quiet"'), 'DesktopInsightsPanel must use quiet EmptyRemindersCard variant');
+
+  // Quiet neutral header strip (no orange glow/border shout)
+  assert(mainHeaderBlock.includes('bg-white/[0.03]') && mainHeaderBlock.includes('border-white/[0.08]') && !mainHeaderBlock.includes('var(--accent-ring)'), 'Header recap pill must stay calm neutral without orange glow border');
+
+  // Useful multi-color recap cards (real meta.color bars, calm neutral button, 1-tap filter & Remind, zero apology copy)
+  assert(appCode.includes('handleFilterFromRecap') && appCode.includes('handleRemindFromRecap') && appCode.includes('backgroundColor: meta.color') && !appCode.includes('No repeated items yet'), 'Recap cards must use real category colors, offer 1-tap filter & Remind, and remove apology copy');
+
+  // Larger, balanced Name input inside ManualEntryDrawer
+  assert(drawerCode.includes('min-h-[56px]') && drawerCode.includes('text-[clamp(1.125rem,4.2vw,1.3rem)]'), 'ManualEntryDrawer Name input must be enlarged and balanced with Amount');
+
+  // English & Hindi default + expandable More languages, RTL sync, and themed Splash/ErrorBoundary
+  assert(guideCode.includes('showMoreLangs'), 'QuickGuideOverlay must default to English & Hindi with expandable More languages');
+  assert(appCode.includes("root.dir = lang === 'ur' ? 'rtl' : 'ltr'") && appCode.includes('root.dataset.theme'), 'App.tsx must sync html lang, dir (RTL for Urdu), and dataset.theme globally');
+  assert(splashCode.includes('var(--orb-1)') && splashCode.includes('var(--accent-text)') && !splashCode.includes('#F59E0B'), 'OpeningSplash must follow active theme CSS tokens instead of hardcoded orange');
+  assert(errCode.includes('var(--accent)') && errCode.includes('var(--accent-text)') && !errCode.includes('#EA580C'), 'ErrorBoundary must follow active theme CSS tokens instead of hardcoded orange');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed\n`);

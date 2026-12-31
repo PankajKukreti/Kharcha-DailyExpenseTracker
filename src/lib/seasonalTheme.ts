@@ -100,6 +100,55 @@ function makeTheme(effect: SeasonalEffect, isPreview: boolean): ActiveSeasonalTh
   };
 }
 
+export function isYearInReviewWindow(now: Date = new Date()): boolean {
+  const m = now.getMonth() + 1;
+  const d = now.getDate();
+  return (m === 12 && d >= 18) || (m === 1 && d <= 15);
+}
+
+export function resolveRegionalGreeting(
+  now: Date = new Date(),
+  currencyCode = 'INR',
+  baseTheme?: ActiveSeasonalTheme
+): string | null {
+  const m = now.getMonth() + 1;
+  const d = now.getDate();
+  const code = (currencyCode || 'INR').toUpperCase();
+
+  // Universal fixed holidays first
+  if ((m === 12 && d >= 31) || (m === 1 && d <= 3)) return 'Happy New Year';
+  if (m === 12 && d >= 24 && d <= 26) return 'Merry Christmas';
+  if (m === 10 && d === 31 && ['USD', 'CAD', 'GBP', 'AUD', 'EUR', 'NZD'].includes(code)) {
+    return 'Happy Halloween';
+  }
+  if (m === 7 && d === 4 && code === 'USD') return 'Happy 4th of July';
+  if (m === 7 && d === 1 && code === 'CAD') return 'Happy Canada Day';
+  if (m === 1 && d === 26 && code === 'AUD') return 'Happy Australia Day';
+  if (m === 11 && d >= 22 && d <= 28 && now.getDay() === 4 && code === 'USD') {
+    return 'Happy Thanksgiving';
+  }
+  if (m === 10 && d >= 8 && d <= 14 && now.getDay() === 1 && code === 'CAD') {
+    return 'Happy Thanksgiving';
+  }
+  // Lunar New Year window (verified 2026-2028) for East/SE Asia currencies
+  if (['CNY', 'SGD', 'HKD', 'MYR', 'TWD', 'VND', 'KRW'].includes(code)) {
+    const lnyPeaks = ['2026-02-17', '2027-02-06', '2028-01-26'];
+    for (const iso of lnyPeaks) {
+      const diff = daysBetweenUTC(now, parseISODate(iso));
+      if (diff >= -1 && diff <= 2) return 'Happy Lunar New Year';
+    }
+  }
+  if (code === 'INR') {
+    return baseTheme?.greeting ?? null;
+  }
+  if (baseTheme?.effect === 'eid' && ['AED', 'SAR', 'QAR', 'KWD', 'MYR', 'IDR', 'PKR', 'BDT'].includes(code)) {
+    return 'Eid Mubarak';
+  }
+  return baseTheme?.effect === 'christmas' || baseTheme?.effect === 'new_year'
+    ? baseTheme.greeting
+    : null;
+}
+
 export function resolveSeasonalTheme(now: Date = new Date(), search = ''): ActiveSeasonalTheme {
   // Optional preview override: ?season=new_year | christmas | lohri | holi | diwali | eid | republic_day | independence_day | dussehra | gurpurab | winter | monsoon | off
   if (search) {

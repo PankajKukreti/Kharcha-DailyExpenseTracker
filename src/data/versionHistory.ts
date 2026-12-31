@@ -7,6 +7,47 @@ export interface VersionLogEntry {
 // Keep entries short, user-facing feature names so anyone can scan what changed.
 export const VERSION_HISTORY: ReadonlyArray<VersionLogEntry> = [
   {
+    version: '11.8.3',
+    items: [
+      'Calm neutral seasonal header pill (removed orange glow, border, and loud uppercase text) with a quiet View recap link',
+      'Redesigned 3-step Recap with real category colors on bars & stacked split, calm neutral Next/Done buttons, zero repeated or apologetic copy, Highest day & Categories summary for single months, tap any category to filter home list, and 1-tap Remind on repeat/biggest entries',
+      'Larger, easier-to-read item Name input in Add/Edit balanced cleanly with the Amount box',
+    ],
+  },
+  {
+    version: '11.8.2',
+    items: [
+      'Single-row header recap strip nestled neatly between the Kharcha logo and your profile photo (removed the extra banner strip below the header)',
+      '3-step swipeable Year in Review story cards with smart single-month wording, honest regular-vs-biggest items, and a privacy Eye toggle to hide amounts',
+      'Calmer Add reminder & Add expense drawer: Repeat defaults to 1 mo with no Off pill (tap the active interval again to make one-time), steady 3 smart categories + More drill-down with zero mid-typing jump, in-place calendar (no clipped row 31, Today/Tomorrow for reminders), and quiet disabled button until ready',
+      'Quiet empty reminders card & outlined Due soon Add chip so the Voice Orb remains the clear primary action',
+      'English & Hindi shown by default with other languages on demand (plus honest voice/menu notes), automatic Urdu RTL layout sync, and theme-matched Opening Splash & Error screen',
+    ],
+  },
+  {
+    version: '11.8.1',
+    items: [
+      'Clean white checkmarks and unified pill toggle switches everywhere (replaced dark native checkboxes)',
+      'Smarter Edit entry: quiet Save until you make a change, calm 2-step Delete, tactile Added today animation, single collapsible Category & Repeat rows with zero triple-highlighting or clipped labels, and Add reminder title',
+      '4-state filter pills: tapping a quick item pill highlights its parent category with a crisp outline ring',
+      'In-place drill-down pickers inside Settings, Voice confirm, and CSV Import (no stacked popups) with flush bottom-anchored sheets and fluid widths on wide screens',
+      '13 major Indian languages with native script + English subtitles and searchable filtering',
+      'Smooth animated theme-switching transition, calm auto-save indicator on Monthly budget, reorganized Privacy & FAQ (collapsed by default, plain-English copy), and matching empty Reminders card on home & sheet',
+      'Dynamic regional festival greetings (India & worldwide holidays by currency) in the open header space plus a clean 1-screen Year in Review summary (Dec 18 – Jan 15)',
+    ],
+  },
+  {
+    version: '11.8.0',
+    items: [
+      'One unified category system everywhere (added real Investments & Kids & Family categories across parser, Add/Edit picker, charts, CSV export/import, and cloud rules)',
+      'Voice Orb and Search now share the same engine — asking for an item or category by voice finds and filters matching entries with count and total, aligned to Mon–Sun This Week',
+      'Adaptive filter pills hide 0-entry tabs automatically, auto-show newly used categories, and center the active pill clear of edge fades; Top spending legend displays every active category',
+      '3-day upcoming reminder lookahead with 1-click Add right on desktop (and a calm + Add reminder slot when empty); cleaner mobile Details discovery row',
+      'Cleaner Excel (CSV) backups: removed redundant Type column and empty Payment Mode column, and exported readable category labels',
+      'Responsive fluid layouts across phone, tablet, laptop, desktop, and installed PWA — hidden mobile outer scrollbar, natural list flow, generous dock clearance, and theme-matched Privacy & FAQ styling',
+    ],
+  },
+  {
     version: '11.7.7',
     items: [
       'Separate dashed card for More in <Category> in Search with a clear label (Same category · not in total) and dimmed styling so it never looks like a date divider or direct match',

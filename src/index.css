@@ -126,6 +126,19 @@ body,
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Keep mobile & installed PWA free of a redundant outer right-edge scrollbar */
+@media (max-width: 1023px) {
+  html,
+  body {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  html::-webkit-scrollbar,
+  body::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 /* Crisp responsive transitions on interactive controls */
 #root,
 #root button,

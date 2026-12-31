@@ -1,4 +1,10 @@
-import { CategoryId, PaymentMode, TransactionType } from '../data/categories';
+import {
+  CategoryId,
+  getCategoryMeta,
+  PaymentMode,
+  resolveCategoryFromLabelOrId,
+  TransactionType,
+} from '../data/categories';
 import { detectDefaultCurrency, getCurrencySpec } from './currencies';
 import { AppLanguage } from './i18n';
 import { shiftLocalDateISO, toLocalDateISO } from './parser';
@@ -328,9 +334,8 @@ export function loadAppState(): AppState {
       )
       .map((tx) => {
         const safeCategory =
-          typeof tx.category === 'string' && VALID_CATEGORIES.has(tx.category) && tx.category !== 'Income'
-            ? (tx.category as CategoryId)
-            : 'Other';
+          (typeof tx.category === 'string' ? resolveCategoryFromLabelOrId(tx.category) : null) ??
+          'Other';
         const safeDate =
           typeof tx.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(tx.date)
             ? tx.date
@@ -589,17 +594,25 @@ export function saveSafetySnapshot(label: string, state: AppState): void {
 
 export function exportTransactionsCSV(transactions: Transaction[], currencyCode: string): void {
   const spec = getCurrencySpec(currencyCode);
-  const header = ['Date', 'Type', 'Category', 'Note', 'Payment Mode', `Amount (${spec.code})`];
+  const hasPaymentModes = transactions.some((tx) => Boolean(tx.paymentMode?.trim()));
+  const header = hasPaymentModes
+    ? ['Date', 'Category', 'Note', 'Payment Mode', `Amount (${spec.code})`]
+    : ['Date', 'Category', 'Note', `Amount (${spec.code})`];
   const rows = [...transactions]
     .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)
-    .map((tx) => [
-      escapeCSV(tx.date),
-      escapeCSV(tx.type),
-      escapeCSV(tx.category),
-      escapeCSV(tx.note),
-      escapeCSV(tx.paymentMode ?? ''),
-      escapeCSV(tx.amount.toFixed(spec.decimals)),
-    ]);
+    .map((tx) => {
+      const visibleCategory = getCategoryMeta(tx.category).label;
+      const base = [
+        escapeCSV(tx.date),
+        escapeCSV(visibleCategory),
+        escapeCSV(tx.note),
+      ];
+      if (hasPaymentModes) {
+        base.push(escapeCSV(tx.paymentMode ?? ''));
+      }
+      base.push(escapeCSV(tx.amount.toFixed(spec.decimals)));
+      return base;
+    });
 
   const csv = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -644,9 +657,8 @@ export function parseBackupJSON(raw: string): AppState | null {
       )
       .map((t) => {
         const safeCategory =
-          typeof t.category === 'string' && VALID_CATEGORIES.has(t.category) && t.category !== 'Income'
-            ? (t.category as CategoryId)
-            : 'Other';
+          (typeof t.category === 'string' ? resolveCategoryFromLabelOrId(t.category) : null) ??
+          'Other';
         const safeMode =
           typeof t.paymentMode === 'string' && VALID_MODES.has(t.paymentMode)
             ? (t.paymentMode as PaymentMode)
@@ -701,19 +713,6 @@ function parseCSVLine(line: string): string[] {
   return result;
 }
 
-const VALID_CATEGORIES = new Set<string>([
-  'Subscriptions',
-  'Food',
-  'Health',
-  'Entertainment',
-  'Shopping',
-  'Transport',
-  'Groceries',
-  'Bills',
-  'Income',
-  'Other',
-]);
-
 const VALID_MODES = new Set<string>(['Cash', 'Card', 'UPI/Online', 'Bank']);
 
 export function parseBackupOrCSV(raw: string, fallbackSettings: AppSettings): AppState | null {
@@ -744,7 +743,6 @@ export function parseBackupOrCSV(raw: string, fallbackSettings: AppSettings): Ap
 
   const header = parseCSVLine(lines[0]).map((h) => h.toLowerCase());
   const dateIdx = header.findIndex((h) => h.startsWith('date'));
-  const typeIdx = header.findIndex((h) => h.startsWith('type'));
   const catIdx = header.findIndex((h) => h.startsWith('category'));
   const noteIdx = header.findIndex((h) => h.startsWith('note') || h.startsWith('item'));
   const modeIdx = header.findIndex((h) => h.includes('mode') || h.includes('payment'));
@@ -766,8 +764,7 @@ export function parseBackupOrCSV(raw: string, fallbackSettings: AppSettings): Ap
       continue;
     }
     const rawCat = catIdx >= 0 ? (cols[catIdx] ?? '').trim() : 'Other';
-    const category: CategoryId =
-      VALID_CATEGORIES.has(rawCat) && rawCat !== 'Income' ? (rawCat as CategoryId) : 'Other';
+    const category: CategoryId = resolveCategoryFromLabelOrId(rawCat) ?? 'Other';
     const note = (noteIdx >= 0 ? cols[noteIdx] ?? '' : '').trim() || category;
     const rawMode = modeIdx >= 0 ? (cols[modeIdx] ?? '').trim() : '';
     const paymentMode = VALID_MODES.has(rawMode) ? (rawMode as PaymentMode) : undefined;

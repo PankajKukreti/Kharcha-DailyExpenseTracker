@@ -1,4 +1,10 @@
-import { CategoryId, INTEREST_PRESETS, PaymentMode, TransactionType } from '../data/categories';
+import {
+  CategoryId,
+  getCategoryMeta,
+  INTEREST_PRESETS,
+  PaymentMode,
+  TransactionType,
+} from '../data/categories';
 import { getItemSuggestions } from '../data/catalog';
 import { roundForCurrency } from './currencies';
 
@@ -329,6 +335,16 @@ function stemWord(word: string): string {
 
 const CATEGORY_RULES: Array<{ category: CategoryId; pattern: RegExp }> = [
   {
+    category: 'Investments',
+    pattern:
+      /\b(investments?|invest|nps|sip|mutual\s*funds?|stocks?|shares?|etf|ppf|demat|zerodha|broking|brokers?|groww|upstox|fixed\s*deposits?|fd)\b/i,
+  },
+  {
+    category: 'Kids',
+    pattern:
+      /\b(kids?|child(?:ren)?|baby|babies|infant|diapers?|school(?:\s+fees?)?|tuition|uniforms?|daycare|toys?|baby\s*food)\b/i,
+  },
+  {
     category: 'Subscriptions',
     pattern:
       /\b(netflix|hotstar|jiocinema|sonyliv|zee5|prime video|amazon prime|spotify|youtube music|youtube premium|disney|hulu|apple tv|icloud|google one|chatgpt|subscriptions?|ott|memberships?|plans?|recharges?|mobile recharges?|jio|airtel)\b/i,
@@ -346,12 +362,12 @@ const CATEGORY_RULES: Array<{ category: CategoryId; pattern: RegExp }> = [
   {
     category: 'Groceries',
     pattern:
-      /\b(grocer(?:y|ies)|household|ration|supermarket|milk|doodh|bread|eggs?|veggies?|vegetables?|sabzi|fruits?|apples?|bananas?|onions?|tomato(?:es)?|potato(?:es)?|rice|flour|atta|aata|dahi|masala|oil|sugar|salt|spices?|kirana|bigbasket|blinkit|instamart|zepto|walmart|costco|whole foods|aldi|trader joe|paneer|butter|cheese|yogurt|curd|soaps?|detergents?|surf|ariel|tide|vim|harpic|phenyl|lizol|colin|scrubber|shampoos?|toothpaste|colgate|maids?|cooks?|househelp|clean(?:er|ers|ing)?|sweep(?:ing)?|dusting|wiping|washing|laundry|ironing|dhobi|brooms?|jhadu|mops?|mopping|pocha|pochha|wipers?|tissues?|toilet paper|garbage|plumbers?|electricians?|carpenters?|diapers?|baby)\b/i,
+      /\b(grocer(?:y|ies)|household|ration|supermarket|milk|doodh|bread|eggs?|veggies?|vegetables?|sabzi|fruits?|apples?|bananas?|onions?|tomato(?:es)?|potato(?:es)?|rice|flour|atta|aata|dahi|masala|oil|sugar|salt|spices?|kirana|bigbasket|blinkit|instamart|zepto|walmart|costco|whole foods|aldi|trader joe|paneer|butter|cheese|yogurt|curd|soaps?|detergents?|surf|ariel|tide|vim|harpic|phenyl|lizol|colin|scrubber|shampoos?|toothpaste|colgate|maids?|cooks?|househelp|clean(?:er|ers|ing)?|sweep(?:ing)?|dusting|wiping|washing|laundry|ironing|dhobi|brooms?|jhadu|mops?|mopping|pocha|pochha|wipers?|tissues?|toilet paper|garbage|plumbers?|electricians?|carpenters?)\b/i,
   },
   {
     category: 'Bills',
     pattern:
-      /\b(rent|electricity|power|electric|water bill|water|gas bill|cooking gas|cylinders?|wifi|wi-fi|internet|broadband|phone bill|postpaid|dth|cable|tata sky|school fees?|tuition|society fees?|newspaper|utilit(?:y|ies)|insurance|tax(?:es)?|emi|loans?|mortgage|maintenance|society|factura|alquiler|luz|agua|bijli|kiraya)\b/i,
+      /\b(rent|electricity|power|electric|water bill|water|gas bill|cooking gas|cylinders?|lpg|indane|hp\s*gas|bharat\s*gas|png|wifi|wi-fi|internet|broadband|phone bill|postpaid|dth|cable|tata sky|society fees?|newspaper|utilit(?:y|ies)|insurance|tax(?:es)?|emi|loans?|mortgage|maintenance|society|factura|alquiler|luz|agua|bijli|kiraya)\b/i,
   },
   {
     category: 'Health',
@@ -371,6 +387,8 @@ const CATEGORY_RULES: Array<{ category: CategoryId; pattern: RegExp }> = [
 ];
 
 const EXPLICIT_CATEGORY_WORDS: ReadonlyArray<{ pattern: RegExp; category: CategoryId }> = [
+  { pattern: /\b(?:in|into|under|to|as)\s+(?:the\s+)?(investments?|invest|sip|nps|stocks?)(?:\s+category)?\b/i, category: 'Investments' },
+  { pattern: /\b(?:in|into|under|to|as)\s+(?:the\s+)?(kids?|family|baby|school)(?:\s+category)?\b/i, category: 'Kids' },
   { pattern: /\b(?:in|into|under|to|as)\s+(?:the\s+)?(subscriptions?|plans?)(?:\s+category)?\b/i, category: 'Subscriptions' },
   { pattern: /\b(?:in|into|under|to|as)\s+(?:the\s+)?(food|dining|meals?)(?:\s+category)?\b/i, category: 'Food' },
   { pattern: /\b(?:in|into|under|to|as)\s+(?:the\s+)?(health|fitness|care|medical)(?:\s+category)?\b/i, category: 'Health' },
@@ -1034,22 +1052,9 @@ export function parseLiveTokens(interimText: string, currencySymbol: string, cur
   }
 
   const category = detectCategory(text, type, currencyCode);
-  if (category !== 'Other' || pills.length > 0) {
-    const emojiMap: Record<CategoryId, string> = {
-      Food: '🍜',
-      Transport: '🚕',
-      Bills: '⚡',
-      Shopping: '🛍️',
-      Groceries: '🛒',
-      Health: '💊',
-      Entertainment: '🎬',
-      Subscriptions: '📺',
-      Income: '💰',
-      Other: '✨',
-    };
-    if (category !== 'Other') {
-      pills.push({ id: 'category', kind: 'category', emoji: emojiMap[category], label: category });
-    }
+  if (category !== 'Other') {
+    const meta = getCategoryMeta(category);
+    pills.push({ id: 'category', kind: 'category', emoji: meta.emoji, label: meta.label });
   }
 
   const mode = detectPaymentMode(text);
@@ -1197,14 +1202,16 @@ export function getRememberedSuggestions(
 }
 
 const RELATED_CATEGORY_TERMS: Record<CategoryId, string[]> = {
+  Investments: ['invest', 'investment', 'investments', 'sip', 'nps', 'mutual', 'stock', 'stocks', 'share', 'shares', 'zerodha', 'broking', 'groww', 'upstox', 'demat', 'ppf', 'etf', 'fd'],
+  Kids: ['kid', 'kids', 'baby', 'infant', 'diaper', 'diapers', 'school', 'tuition', 'uniform', 'daycare', 'toy', 'toys', 'family'],
   Subscriptions: ['plan', 'plans', 'subscription', 'subscriptions', 'ott', 'streaming', 'membership', 'recharge', 'cloud'],
   Food: ['food', 'chai', 'tea', 'coffee', 'dining', 'eat', 'drink', 'meal', 'delivery', 'snacks', 'cafe'],
   Health: ['health', 'fitness', 'gym', 'workout', 'medical', 'medicine', 'doctor', 'care', 'self care', 'personal care', 'salon', 'haircut', 'skincare', 'grooming'],
   Entertainment: ['fun', 'movie', 'movies', 'cinema', 'entertainment', 'game', 'gaming', 'travel', 'trip', 'trips', 'vacation', 'holiday', 'hotel', 'flight', 'outing'],
   Shopping: ['shopping', 'shop', 'clothes', 'style', 'impulse', 'gift', 'gifts', 'order', 'orders', 'gadgets', 'electronics'],
   Transport: ['transport', 'commute', 'ride', 'rides', 'cab', 'taxi', 'auto', 'fuel', 'petrol', 'uber', 'ola', 'metro'],
-  Groceries: ['groceries', 'grocery', 'household', 'home', 'kirana', 'ration', 'vegetables', 'veggies', 'sabzi', 'milk', 'doodh', 'daily', 'maid', 'laundry', 'diaper', 'diapers', 'pocha', 'jhadu', 'mop', 'mopping', 'clean', 'cleaning', 'sweeping', 'washing', 'harpic', 'phenyl', 'vim', 'surf', 'lizol', 'colin'],
-  Bills: ['bills', 'bill', 'utility', 'utilities', 'rent', 'wifi', 'internet', 'electricity', 'water', 'mobile', 'dth', 'cable', 'postpaid', 'tuition', 'newspaper'],
+  Groceries: ['groceries', 'grocery', 'household', 'home', 'kirana', 'ration', 'vegetables', 'veggies', 'sabzi', 'milk', 'doodh', 'daily', 'maid', 'laundry', 'pocha', 'jhadu', 'mop', 'mopping', 'clean', 'cleaning', 'sweeping', 'washing', 'harpic', 'phenyl', 'vim', 'surf', 'lizol', 'colin'],
+  Bills: ['bills', 'bill', 'utility', 'utilities', 'rent', 'wifi', 'internet', 'electricity', 'water', 'gas', 'cylinder', 'lpg', 'mobile', 'dth', 'cable', 'postpaid', 'newspaper', 'insurance'],
   Income: ['income', 'salary', 'earned', 'refund', 'bonus', 'cashback', 'received'],
   Other: ['other', 'misc'],
 };
@@ -1255,6 +1262,8 @@ const SEARCH_SYNONYM_GROUPS: ReadonlyArray<readonly string[]> = [
 export type SearchMatchTier = 'direct' | 'related' | 'none';
 
 const CATEGORY_DISPLAY_TERMS: Record<CategoryId, string[]> = {
+  Investments: ['investments', 'investment', 'invest'],
+  Kids: ['kids', 'kid', 'family', 'kids & family'],
   Subscriptions: ['plans', 'plan', 'subscriptions', 'subscription'],
   Food: ['food'],
   Health: ['health'],
@@ -1262,7 +1271,7 @@ const CATEGORY_DISPLAY_TERMS: Record<CategoryId, string[]> = {
   Shopping: ['shopping'],
   Transport: ['transport'],
   Groceries: ['household', 'groceries', 'grocery'],
-  Bills: ['bills', 'bill', 'utilities', 'utility'],
+  Bills: ['bills', 'bill', 'utilities', 'utility', 'bills & utilities'],
   Income: ['income'],
   Other: ['other'],
 };

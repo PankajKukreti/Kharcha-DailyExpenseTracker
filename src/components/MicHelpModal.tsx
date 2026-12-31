@@ -222,22 +222,23 @@ export function MicHelpModal({
           !isEmbeddedPreview && !isUnsupported && !isStandalone ? `Step ${step} of 2` : undefined
         }
         icon={<MicOff className="h-[18px] w-[18px]" />}
-        maxWidthClass="max-w-[390px]"
+        maxWidthClass="sm:max-w-[460px] lg:max-w-[520px]"
         zIndexClass="z-[75]"
         footer={footer}
         onClose={onClose}
       >
         <div className="space-y-3.5">
           {!isEmbeddedPreview && (!soundEnabled || !voiceRepliesEnabled) && (
-            <div className="flex items-center justify-between gap-2 rounded-[var(--radius-card)] border border-[#F59E0B]/30 bg-[#F59E0B]/10 px-3.5 py-2.5">
-              <span className="flex items-center gap-2 text-meta font-medium text-[#FDE68A]">
+            <div className="flex items-center justify-between gap-2 rounded-[var(--radius-card)] border border-[var(--accent-ring)] bg-[var(--accent-soft)] px-3.5 py-2.5">
+              <span className="flex items-center gap-2 text-meta font-medium text-[var(--accent-text)]">
                 <Volume2 className="h-4 w-4 shrink-0" />
                 Sound is muted
               </span>
               <button
                 type="button"
                 onClick={onEnableSound}
-                className="rounded-full bg-[#F59E0B] px-3 py-1 text-meta font-semibold text-[#0F172A] hover:opacity-90"
+                style={{ backgroundColor: 'var(--accent)' }}
+                className="rounded-full px-3 py-1 text-meta font-semibold text-white hover:opacity-90"
               >
                 Turn on
               </button>
@@ -269,7 +270,13 @@ export function MicHelpModal({
           ) : step === 1 ? (
             <div className="space-y-3 rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-4">
               <div className="flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[#161B26] px-2.5 py-2">
-                <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#F59E0B] text-[#0F172A] shadow-[0_0_16px_rgba(245,158,11,0.65)]">
+                <span
+                  style={{
+                    backgroundColor: 'var(--accent)',
+                    boxShadow: '0 0 16px var(--accent-soft)',
+                  }}
+                  className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white"
+                >
                   <SlidersHorizontal className="h-4 w-4 stroke-[2.4]" />
                 </span>
                 <span className="truncate text-ui font-medium text-ink-muted">
@@ -279,9 +286,9 @@ export function MicHelpModal({
 
               <div className="flex items-center justify-center gap-2 pt-0.5 text-ui font-semibold text-ink-primary">
                 <span>Tap icon</span>
-                <ArrowRight className="h-3.5 w-3.5 text-[#F59E0B]" />
+                <ArrowRight className="h-3.5 w-3.5 text-[var(--accent-text)]" />
                 <span>Mic</span>
-                <ArrowRight className="h-3.5 w-3.5 text-[#F59E0B]" />
+                <ArrowRight className="h-3.5 w-3.5 text-[var(--accent-text)]" />
                 <span className="text-[#34D399]">Allow</span>
               </div>
             </div>
@@ -309,7 +316,7 @@ export function MicHelpModal({
                       {label}
                     </span>
                     {idx < path.length - 1 && (
-                      <ArrowRight className="h-3.5 w-3.5 text-[#F59E0B]" />
+                      <ArrowRight className="h-3.5 w-3.5 text-[var(--accent-text)]" />
                     )}
                   </span>
                 ))}

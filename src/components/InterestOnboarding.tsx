@@ -52,9 +52,13 @@ export function InterestOnboarding({
       <div className="fixed inset-0 z-[90] flex flex-col items-center justify-center bg-[#080A0E] px-6 text-center">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,rgba(16,185,129,0.14)_0%,rgba(249,115,22,0.12)_28%,#080A0E_68%)]"
+          style={{
+            background:
+              'linear-gradient(to top, var(--wash-live) 0%, var(--wash-accent) 30%, #080A0E 70%)',
+          }}
+          className="pointer-events-none absolute inset-0"
         />
-        <div className="relative z-10 flex max-w-[360px] flex-col items-center gap-5">
+        <div className="relative z-10 flex max-w-[min(420px,92vw)] flex-col items-center gap-5">
           <div className="flex flex-wrap items-center justify-center gap-3">
             {chosen.map((item, idx) => (
               <div
@@ -81,8 +85,11 @@ export function InterestOnboarding({
           </div>
 
           {phase === 'loading' && (
-            <div className="h-1.5 w-44 overflow-hidden rounded-full bg-white/[0.1]">
-              <div className="animate-splash-bar h-full w-full rounded-full bg-[#34D399]" />
+            <div className="h-1.5 w-48 overflow-hidden rounded-full bg-white/[0.1]">
+              <div
+                style={{ backgroundColor: 'var(--accent-bright)' }}
+                className="animate-splash-bar h-full w-full rounded-full"
+              />
             </div>
           )}
         </div>
@@ -94,11 +101,15 @@ export function InterestOnboarding({
     <div className="fixed inset-0 z-[90] flex flex-col bg-[#080A0E] text-ink-primary">
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,rgba(249,115,22,0.14)_0%,rgba(15,23,42,0.28)_30%,#080A0E_70%)]"
+        style={{
+          background:
+            'linear-gradient(to top, var(--wash-accent) 0%, rgba(15,23,42,0.24) 32%, #080A0E 72%)',
+        }}
+        className="pointer-events-none absolute inset-0"
       />
 
-      <div className="relative z-10 mx-auto flex h-full w-full max-w-[480px] flex-col px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-[max(14px,env(safe-area-inset-top))] sm:max-w-[700px] sm:px-6 md:max-w-[900px]">
-        <div className="flex items-center justify-between">
+      <div className="relative z-10 mx-auto flex h-full w-full max-w-[min(1160px,94vw)] flex-col px-2 pb-[max(20px,env(safe-area-inset-bottom))] pt-[max(16px,env(safe-area-inset-top))] sm:px-5 lg:justify-center lg:py-8">
+        <div className="flex shrink-0 items-center justify-between">
           <span className="text-body font-semibold text-ink-primary">
             Personalize Kharcha
           </span>
@@ -106,28 +117,30 @@ export function InterestOnboarding({
             type="button"
             onClick={onSkip}
             aria-label="Go back without hiding personalize"
-            className="min-h-[36px] rounded-full px-3 text-ui font-medium text-ink-muted hover:text-ink-primary"
+            className="min-h-[38px] rounded-full px-3.5 text-ui font-medium text-ink-muted hover:bg-white/[0.06] hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]"
           >
             Back
           </button>
         </div>
 
-        <div className="mt-1.5 flex items-baseline justify-between gap-2">
-          <h1 className="text-[clamp(1.25rem,4.5vw,1.6rem)] font-bold leading-tight tracking-[-0.02em] text-ink-primary">
-            What do you spend on most?
-          </h1>
-          {selected.length > 0 && (
-            <span className="shrink-0 text-meta font-semibold text-[var(--accent-text)] tabular-nums">
-              {selected.length} selected
-            </span>
-          )}
+        <div className="mt-2 shrink-0 sm:mt-4">
+          <div className="flex items-baseline justify-between gap-2">
+            <h1 className="text-[clamp(1.3rem,4.2vw,1.75rem)] font-bold leading-tight tracking-[-0.02em] text-ink-primary">
+              What do you spend on most?
+            </h1>
+            {selected.length > 0 && (
+              <span className="shrink-0 text-meta font-semibold text-[var(--accent-text)] tabular-nums sm:text-ui">
+                {selected.length} selected
+              </span>
+            )}
+          </div>
+          <p className="mt-1 text-meta text-ink-muted sm:text-ui">
+            Pick a few to tailor quick items — change anytime in Settings.
+          </p>
         </div>
-        <p className="mt-0.5 text-meta text-ink-muted sm:text-ui">
-          Pick a few to tailor quick items — change anytime in Settings.
-        </p>
 
-        <div className="mt-2.5 min-h-0 flex-1 overflow-y-auto no-scrollbar pb-2">
-          <div className="grid min-h-0 flex-1 grid-cols-2 content-start gap-2 sm:grid-cols-3 sm:gap-2.5 md:grid-cols-5">
+        <div className="mt-3 min-h-0 flex-1 overflow-y-auto no-scrollbar pb-2 lg:mt-6 lg:flex-none">
+          <div className="grid min-h-0 flex-1 grid-cols-2 content-start gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-5 lg:gap-3.5">
             {INTEREST_PRESETS.map((preset) => {
               const active = selected.includes(preset.id);
               return (
@@ -136,32 +149,32 @@ export function InterestOnboarding({
                   type="button"
                   aria-pressed={active}
                   onClick={() => toggle(preset.id)}
-                  className={`relative flex flex-col items-start rounded-[var(--radius-card)] border p-2 text-left transition-colors duration-150 sm:p-3 ${
+                  className={`relative flex min-h-[104px] flex-col items-start rounded-[var(--radius-card)] border p-3 text-left transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)] sm:min-h-[120px] sm:p-4 lg:min-h-[132px] lg:p-5 ${
                     active
-                      ? 'border-[var(--accent-bright)] bg-[var(--accent-soft)] shadow-[0_6px_18px_var(--accent-soft)]'
-                      : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-white/[0.2]'
+                      ? 'border-[var(--accent-bright)] bg-[var(--accent-soft)] shadow-[0_6px_20px_var(--accent-soft)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-white/[0.22] hover:bg-white/[0.04]'
                   }`}
                 >
                   <div className="flex w-full items-center justify-between">
-                    <span className="text-[20px] leading-none sm:text-[24px]" aria-hidden="true">
+                    <span className="text-[22px] leading-none sm:text-[26px]" aria-hidden="true">
                       {preset.emoji}
                     </span>
                     <span
                       className={`flex h-5 w-5 items-center justify-center rounded-full border transition-colors duration-150 ${
                         active
                           ? 'border-transparent text-white'
-                          : 'border-white/[0.14] bg-transparent text-transparent'
+                          : 'border-white/[0.18] bg-transparent text-transparent'
                       }`}
                       style={active ? { backgroundColor: 'var(--accent)' } : undefined}
                       aria-hidden="true"
                     >
-                      <Check className="h-3.5 w-3.5 stroke-[3]" />
+                      <Check className="h-3.5 w-3.5 stroke-[3] text-white" />
                     </span>
                   </div>
-                  <p className="mt-1.5 text-ui font-semibold leading-snug text-ink-primary sm:mt-2">
+                  <p className="mt-2.5 text-ui font-semibold leading-snug text-ink-primary sm:mt-3">
                     {preset.title}
                   </p>
-                  <p className="mt-0.5 line-clamp-1 text-meta text-ink-muted">
+                  <p className="mt-1 text-meta leading-snug text-ink-muted">
                     {preset.suggestedItems.slice(0, 3).join(' · ')}
                   </p>
                 </button>
@@ -175,7 +188,7 @@ export function InterestOnboarding({
           disabled={selected.length === 0}
           onClick={() => setPhase('loading')}
           style={selected.length > 0 ? { backgroundColor: 'var(--accent)' } : undefined}
-          className="mt-2 min-h-[46px] w-full shrink-0 rounded-[14px] text-body font-semibold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:bg-white/[0.1] disabled:text-ink-muted sm:mx-auto sm:max-w-[360px]"
+          className="mt-3 min-h-[48px] w-full shrink-0 rounded-[14px] text-body font-semibold text-white transition-all hover:opacity-90 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)] disabled:cursor-not-allowed disabled:bg-white/[0.1] disabled:text-ink-muted sm:mx-auto sm:max-w-[380px] lg:mt-6"
         >
           {selected.length === 0 ? 'Select at least 1' : `Set up my tracker (${selected.length})`}
         </button>

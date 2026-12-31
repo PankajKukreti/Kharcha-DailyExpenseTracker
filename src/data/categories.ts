@@ -7,6 +7,8 @@ export type CategoryId =
   | 'Entertainment'
   | 'Subscriptions'
   | 'Groceries'
+  | 'Investments'
+  | 'Kids'
   | 'Income'
   | 'Other';
 
@@ -17,6 +19,7 @@ export type PaymentMode = 'Cash' | 'Card' | 'UPI/Online' | 'Bank';
 export interface CategoryMeta {
   id: CategoryId;
   label: string;
+  shortLabel?: string;
   emoji: string;
   color: string;
   bgTint: string;
@@ -24,29 +27,35 @@ export interface CategoryMeta {
 }
 
 export const CATEGORIES: readonly CategoryMeta[] = [
-  { id: 'Subscriptions', label: 'Plans', emoji: '📺', color: '#818CF8', bgTint: 'rgba(129,140,248,0.16)', defaultType: 'expense' },
   { id: 'Food', label: 'Food', emoji: '🍽️', color: '#F97316', bgTint: 'rgba(249,115,22,0.16)', defaultType: 'expense' },
-  { id: 'Health', label: 'Health', emoji: '💊', color: '#FB7185', bgTint: 'rgba(251,113,133,0.16)', defaultType: 'expense' },
-  { id: 'Entertainment', label: 'Fun', emoji: '🎬', color: '#F472B6', bgTint: 'rgba(244,114,182,0.16)', defaultType: 'expense' },
-  { id: 'Shopping', label: 'Shopping', emoji: '🛍️', color: '#A78BFA', bgTint: 'rgba(167,139,250,0.16)', defaultType: 'expense' },
   { id: 'Transport', label: 'Transport', emoji: '🚕', color: '#38BDF8', bgTint: 'rgba(56,189,248,0.16)', defaultType: 'expense' },
   { id: 'Groceries', label: 'Household', emoji: '🛒', color: '#22C55E', bgTint: 'rgba(34,197,94,0.16)', defaultType: 'expense' },
-  { id: 'Bills', label: 'Bills & Utilities', emoji: '⚡', color: '#EAB308', bgTint: 'rgba(234,179,8,0.16)', defaultType: 'expense' },
+  { id: 'Bills', label: 'Bills & Utilities', shortLabel: 'Bills', emoji: '⚡', color: '#EAB308', bgTint: 'rgba(234,179,8,0.16)', defaultType: 'expense' },
+  { id: 'Health', label: 'Health', emoji: '💊', color: '#FB7185', bgTint: 'rgba(251,113,133,0.16)', defaultType: 'expense' },
+  { id: 'Shopping', label: 'Shopping', emoji: '🛍️', color: '#A78BFA', bgTint: 'rgba(167,139,250,0.16)', defaultType: 'expense' },
+  { id: 'Entertainment', label: 'Fun', emoji: '🎬', color: '#F472B6', bgTint: 'rgba(244,114,182,0.16)', defaultType: 'expense' },
+  { id: 'Subscriptions', label: 'Plans', emoji: '📺', color: '#818CF8', bgTint: 'rgba(129,140,248,0.16)', defaultType: 'expense' },
+  { id: 'Investments', label: 'Investments', shortLabel: 'Invest', emoji: '📈', color: '#14B8A6', bgTint: 'rgba(20,184,166,0.16)', defaultType: 'expense' },
+  { id: 'Kids', label: 'Kids & Family', shortLabel: 'Kids', emoji: '🧸', color: '#F59E0B', bgTint: 'rgba(245,158,11,0.16)', defaultType: 'expense' },
   { id: 'Income', label: 'Income', emoji: '💰', color: '#10B981', bgTint: 'rgba(16,185,129,0.18)', defaultType: 'income' },
   { id: 'Other', label: 'Other', emoji: '✨', color: '#94A3B8', bgTint: 'rgba(148,163,184,0.16)', defaultType: 'expense' },
 ] as const;
 
 export const EXPENSE_CATEGORY_ORDER: readonly CategoryId[] = [
-  'Subscriptions',
   'Food',
-  'Health',
-  'Entertainment',
-  'Shopping',
   'Transport',
+  'Other',
   'Groceries',
   'Bills',
-  'Other',
+  'Health',
+  'Shopping',
+  'Entertainment',
+  'Subscriptions',
+  'Investments',
+  'Kids',
 ] as const;
+
+export const VALID_EXPENSE_CATEGORY_SET: ReadonlySet<string> = new Set<string>(EXPENSE_CATEGORY_ORDER);
 
 export const CATEGORY_MAP: Record<CategoryId, CategoryMeta> = CATEGORIES.reduce(
   (acc, item) => {
@@ -55,6 +64,30 @@ export const CATEGORY_MAP: Record<CategoryId, CategoryMeta> = CATEGORIES.reduce(
   },
   {} as Record<CategoryId, CategoryMeta>
 );
+
+export function getCategoryShortLabel(id: CategoryId): string {
+  const meta = CATEGORY_MAP[id] ?? CATEGORY_MAP.Other;
+  return meta.shortLabel ?? meta.label;
+}
+
+/** Resolve either an internal ID ('Groceries') or a visible label ('Household', 'Bills & Utilities', 'Investments', 'Kids & Family'). */
+export function resolveCategoryFromLabelOrId(raw: string): CategoryId | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (VALID_EXPENSE_CATEGORY_SET.has(trimmed)) return trimmed as CategoryId;
+  const lower = trimmed.toLowerCase();
+  for (const cat of CATEGORIES) {
+    if (cat.id === 'Income') continue;
+    if (
+      cat.id.toLowerCase() === lower ||
+      cat.label.toLowerCase() === lower ||
+      (cat.shortLabel && cat.shortLabel.toLowerCase() === lower)
+    ) {
+      return cat.id;
+    }
+  }
+  return null;
+}
 
 export const PAYMENT_MODES: readonly PaymentMode[] = [
   'Cash',
@@ -133,14 +166,14 @@ export const INTEREST_PRESETS: readonly InterestPreset[] = [
     id: 'investments',
     title: 'Investments',
     emoji: '📈',
-    category: 'Other',
+    category: 'Investments',
     suggestedItems: ['SIP', 'Mutual Funds', 'NPS', 'FD', 'Stocks'],
   },
   {
     id: 'kids',
     title: 'Kids & Family',
     emoji: '🧸',
-    category: 'Groceries',
+    category: 'Kids',
     suggestedItems: ['School', 'Diapers', 'Toys', 'Fees', 'Baby food'],
   },
 ] as const;

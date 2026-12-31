@@ -1,7 +1,8 @@
-import { CategoryId } from '../data/categories';
+import { CATEGORIES, CategoryId, getCategoryMeta } from '../data/categories';
 import { formatMoney } from './currencies';
 import { AppLanguage, getSpeechLang } from './i18n';
-import { isWithinLast7Days, Transaction } from './store';
+import { classifySearchMatch } from './parser';
+import { isInCurrentWeek, Transaction } from './store';
 
 export interface VoiceQAStats {
   spentToday: number;
@@ -16,6 +17,7 @@ export interface VoiceQAResult {
   answer: string;
   shouldExpandSummary?: boolean;
   isOffTopic?: boolean;
+  searchQueryToApply?: string;
 }
 
 export function stopSpeaking(): void {
@@ -47,19 +49,35 @@ function moneySpeech(amount: number, currency: string): string {
   return formatMoney(Math.abs(amount), currency, { compact: true });
 }
 
-const CATEGORY_WORDS: ReadonlyArray<{ id: CategoryId; label: string; regex: RegExp }> = [
-  { id: 'Food', label: 'Food', regex: /\b(food|dining|tea|chai|coffee|lunch|dinner|snacks?|sweet|laddu)\b/i },
-  { id: 'Transport', label: 'Transport', regex: /\b(transport|travel|commute|uber|ola|auto|cab|fuel|petrol|parking|metro|bus)\b/i },
-  { id: 'Groceries', label: 'Groceries', regex: /\b(grocer(?:y|ies)|vegetables?|milk|fruits?|ration)\b/i },
-  { id: 'Bills', label: 'Bills', regex: /\b(bills?|electricity|wifi|internet|rent|water|gas|utility)\b/i },
-  { id: 'Shopping', label: 'Shopping', regex: /\b(shopping|clothes|shoes|amazon|flipkart)\b/i },
-  { id: 'Health', label: 'Health', regex: /\b(health|medicine|doctor|hospital|pharmacy|gym)\b/i },
-  { id: 'Entertainment', label: 'Fun', regex: /\b(entertainment|fun|movie|cinema|games?|party)\b/i },
-  { id: 'Subscriptions', label: 'Plans', regex: /\b(subscriptions?|plans?|netflix|spotify|prime|hotstar|recharge)\b/i },
-  { id: 'Other', label: 'Other', regex: /\bother\b/i },
-];
+function findCategoryFromQuery(q: string): { id: CategoryId; label: string } | null {
+  for (const cat of CATEGORIES) {
+    if (cat.id === 'Income') continue;
+    const terms = [cat.id, cat.label, cat.shortLabel].filter(Boolean) as string[];
+    for (const term of terms) {
+      const escaped = term.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (new RegExp(`\\b${escaped}\\b`, 'i').test(q)) {
+        return { id: cat.id, label: cat.label };
+      }
+    }
+  }
+  return null;
+}
 
-// 100% local in-app voice Q&A — answers ONLY Kharcha app questions, nothing leaves the device.
+function extractSearchTermFromVoice(raw: string): string {
+  return raw
+    .trim()
+    .replace(
+      /^(?:show(?:\s+me)?|find|search(?:\s+for)?|look\s+up|filter(?:\s+by)?|how\s+much(?:\s+did\s+i\s+spend|\s+spent|\s+on|\s+for)?|total(?:\s+spent)?(?:\s+on|\s+for)?|what(?:'s|s|\s+is)?(?:\s+my)?(?:\s+spend|\s+total)?(?:\s+on|\s+for)?)\s+/i,
+      ''
+    )
+    .replace(/\b(?:this\s+month|expenses?|entries?|items?|please|in\s+kharcha)\b/gi, '')
+    .replace(/[?!.]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// 100% local in-app voice Q&A + unified search — uses the exact same CATEGORIES & classifySearchMatch
+// engine as the Search bar, so Voice Orb and Search always return consistent results.
 export function tryAnswerInAppQuestion(
   rawTranscript: string,
   stats: VoiceQAStats,
@@ -69,13 +87,14 @@ export function tryAnswerInAppQuestion(
   const q = rawTranscript.trim().toLowerCase();
   if (!q) return null;
 
-  // If the utterance contains a clear number + item word AND doesn't look like a question, let expense parser handle it!
-  const looksLikeQuestion =
-    /\?|\b(what|what's|whats|how much|show|tell|check|summary|overview|report|total|average|avg|left|remaining|budget|top|most|highest|last|latest|recent|count|many entries|this week|today's|month(?:ly)?)\b/i.test(
+  // If the utterance contains a clear number + item word AND doesn't look like a question/search,
+  // let the expense parser handle adding it!
+  const looksLikeQuestionOrSearch =
+    /\?|\b(what|what's|whats|how much|show|find|search|look up|filter|tell|check|summary|overview|report|total|average|avg|left|remaining|budget|top|most|highest|last|latest|recent|count|many entries|this week|today's|month(?:ly)?)\b/i.test(
       q
     );
   const hasDigit = /\d/.test(q);
-  if (hasDigit && !looksLikeQuestion) return null;
+  if (hasDigit && !looksLikeQuestionOrSearch) return null;
 
   // 1. Month overview / monthly spend
   if (/(month|monthly).*(spend|spent|total|overview|summary|expense)|show.*(month|overview|summary)/.test(q)) {
@@ -135,13 +154,13 @@ export function tryAnswerInAppQuestion(
     };
   }
 
-  // 5. This week's spend
-  if (/this week|last 7 days|weekly/.test(q)) {
+  // 5. This week's spend (aligned with the "This Week" filter pill: Mon–Sun!)
+  if (/this week|current week|weekly/.test(q)) {
     const weekTotal = transactions
-      .filter((tx) => isWithinLast7Days(tx.date))
+      .filter((tx) => isInCurrentWeek(tx.date))
       .reduce((sum, tx) => sum + Math.abs(tx.amount), 0);
     return {
-      answer: `You spent ${moneySpeech(weekTotal, currency)} in the last 7 days.`,
+      answer: `You spent ${moneySpeech(weekTotal, currency)} this week.`,
     };
   }
 
@@ -151,8 +170,9 @@ export function tryAnswerInAppQuestion(
       return { answer: `No expenses recorded yet this month.` };
     }
     const top = stats.breakdown[0];
+    const label = getCategoryMeta(top.category).label;
     return {
-      answer: `Your top category is ${top.category} at ${moneySpeech(top.amount, currency)}.`,
+      answer: `Your top category is ${label} at ${moneySpeech(top.amount, currency)}.`,
       shouldExpandSummary: true,
     };
   }
@@ -179,9 +199,9 @@ export function tryAnswerInAppQuestion(
     };
   }
 
-  // 9. Specific category spend ("how much on food?")
+  // 9. Explicit category spend ("how much on investments?", "spent on household")
   if (/how much|spent on|total on|spend on/.test(q)) {
-    const cat = CATEGORY_WORDS.find((c) => c.regex.test(q));
+    const cat = findCategoryFromQuery(q);
     if (cat) {
       const found = stats.breakdown.find((b) => b.category === cat.id);
       const amt = found ? found.amount : 0;
@@ -190,14 +210,34 @@ export function tryAnswerInAppQuestion(
           amt > 0
             ? `You spent ${moneySpeech(amt, currency)} on ${cat.label} this month.`
             : `No ${cat.label} expenses this month.`,
+        searchQueryToApply: amt > 0 ? cat.label : undefined,
       };
     }
   }
 
-  // 10. Off-topic question / random speech without any number
+  // 10. Unified search fallback — run the exact same classifySearchMatch engine as the Search bar!
+  const candidateQuery = extractSearchTermFromVoice(rawTranscript);
+  if (candidateQuery.length >= 2) {
+    const directMatches = transactions.filter((tx) => classifySearchMatch(tx, candidateQuery) === 'direct');
+    const relatedMatches =
+      directMatches.length === 0
+        ? transactions.filter((tx) => classifySearchMatch(tx, candidateQuery) === 'related')
+        : [];
+    const matched = directMatches.length > 0 ? directMatches : relatedMatches;
+    if (matched.length > 0) {
+      const total = matched.reduce((sum, tx) => sum + Math.abs(tx.amount), 0);
+      const label = directMatches.length > 0 ? 'matching' : 'related';
+      return {
+        answer: `Found ${matched.length} ${label} ${matched.length === 1 ? 'entry' : 'entries'} for “${candidateQuery}” totaling ${moneySpeech(total, currency)}.`,
+        searchQueryToApply: candidateQuery,
+      };
+    }
+  }
+
+  // 11. Off-topic / unmatched speech without any number
   if (!hasDigit) {
     return {
-      answer: `I only track expenses — try saying "Tea 20" or "My monthly spend".`,
+      answer: `I didn't find “${candidateQuery || rawTranscript.trim()}” — try “Tea 20” or “Monthly spend”.`,
       isOffTopic: true,
     };
   }

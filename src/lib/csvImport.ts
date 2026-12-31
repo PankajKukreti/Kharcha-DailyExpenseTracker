@@ -1,4 +1,8 @@
-import { CategoryId, PaymentMode } from '../data/categories';
+import {
+  CategoryId,
+  PaymentMode,
+  resolveCategoryFromLabelOrId,
+} from '../data/categories';
 import { Transaction } from './store';
 
 export interface ParsedCsvTable {
@@ -37,17 +41,7 @@ export const KHARCHA_AI_CSV_PROMPT = `Convert my attached/pasted expense data in
 8. Amount: positive plain number only (no currency symbol, no commas, e.g. 250 or 149.50).
 9. Return ONLY the clean CSV block — no extra commentary. Tell me afterwards how many rows were converted and how many income/blank rows were skipped.`;
 
-const VALID_CATEGORIES = new Set<string>([
-  'Subscriptions',
-  'Food',
-  'Health',
-  'Entertainment',
-  'Shopping',
-  'Transport',
-  'Groceries',
-  'Bills',
-  'Other',
-]);
+
 
 const MONTH_MAP: Record<string, number> = {
   jan: 1, january: 1,
@@ -273,13 +267,15 @@ export function parseFlexibleAmount(raw: string): { value: number | null; isCred
 }
 
 function normalizeCategory(raw: string): CategoryId {
-  const trimmed = raw.trim();
-  if (VALID_CATEGORIES.has(trimmed)) return trimmed as CategoryId;
-  const l = trimmed.toLowerCase();
+  const resolved = resolveCategoryFromLabelOrId(raw);
+  if (resolved) return resolved;
+  const l = raw.trim().toLowerCase();
+  if (/invest|sip|nps|mutual\s*fund|stock|share|broker|zerodha|groww|upstox|demat|ppf|etf|\bfd\b/.test(l)) return 'Investments';
+  if (/kid|kids|baby|infant|diaper|school|tuition|uniform|daycare|toy|toys/.test(l)) return 'Kids';
   if (/food|dining|meal|lunch|dinner|breakfast|cafe|restaurant|tea|coffee|snack/.test(l)) return 'Food';
   if (/grocer|supermarket|veg|fruit|milk|household|mart|kirana/.test(l)) return 'Groceries';
   if (/transport|travel|fuel|petrol|diesel|uber|cab|taxi|auto|metro|bus|flight|parking/.test(l)) return 'Transport';
-  if (/bill|utility|electric|water|internet|wifi|rent|gas|phone|recharge|emi|insurance/.test(l)) return 'Bills';
+  if (/bill|utility|electric|water|internet|wifi|rent|gas|cylinder|phone|recharge|emi|insurance/.test(l)) return 'Bills';
   if (/shop|amazon|flipkart|cloth|order|gift|mall|myntra|meesho/.test(l)) return 'Shopping';
   if (/health|med|doctor|hospital|gym|pharmacy|clinic/.test(l)) return 'Health';
   if (/sub|netflix|spotify|prime|hotstar|plan|membership/.test(l)) return 'Subscriptions';

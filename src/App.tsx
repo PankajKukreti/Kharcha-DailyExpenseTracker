@@ -4,11 +4,15 @@ import {
   ArrowUp,
   Bell,
   Check,
+  ChevronRight,
+  Eye,
+  EyeOff,
   Keyboard,
   Loader2,
   Mic,
   Search,
   Settings,
+  Sparkles,
   Trash2,
   Undo2,
   X,
@@ -16,11 +20,16 @@ import {
 import {
   CATEGORY_MAP,
   CategoryId,
+  EXPENSE_CATEGORY_ORDER,
   getCategoryMeta,
   getSmartEmoji,
-  INTEREST_PRESETS,
+  resolveCategoryFromLabelOrId,
 } from './data/categories';
-import { resolveSeasonalTheme } from './lib/seasonalTheme';
+import {
+  isYearInReviewWindow,
+  resolveRegionalGreeting,
+  resolveSeasonalTheme,
+} from './lib/seasonalTheme';
 import { formatMoney, getCurrencySpec } from './lib/currencies';
 import { t } from './lib/i18n';
 import { initAdaptiveMotion, triggerHaptic } from './lib/haptics';
@@ -116,6 +125,7 @@ import { OpeningSplash } from './components/OpeningSplash';
 import { PwaUpdateBanner } from './components/PwaUpdateBanner';
 import { QuickGuideOverlay } from './components/QuickGuideOverlay';
 import { FestiveLogoMark } from './components/SeasonalBackdrop';
+import { SheetShell } from './components/SheetShell';
 import { ToastBanner } from './components/ToastBanner';
 import { VoiceConfirmSheet } from './components/VoiceConfirmSheet';
 import { VoiceDock, VoiceOrbState } from './components/VoiceDock';
@@ -144,38 +154,26 @@ const VersionHistoryModal = lazy(() =>
   import('./components/VersionHistoryModal').then((m) => ({ default: m.VersionHistoryModal }))
 );
 
-const CATEGORY_FILTER_ORDER: ReadonlyArray<{ tab: string; category: CategoryId }> = [
-  { tab: 'Plans', category: 'Subscriptions' },
-  { tab: 'Food', category: 'Food' },
-  { tab: 'Health', category: 'Health' },
-  { tab: 'Fun', category: 'Entertainment' },
-  { tab: 'Shopping', category: 'Shopping' },
-  { tab: 'Transport', category: 'Transport' },
-  { tab: 'Groceries', category: 'Groceries' },
-  { tab: 'Bills', category: 'Bills' },
-  { tab: 'Other', category: 'Other' },
-] as const;
-
 const UNDO_WINDOW_MS = 5000;
-const PAGE_SIZE = 6;
-const SEARCH_PAGE_SIZE = 5;
-const RELATED_PAGE_SIZE = 5;
+const PAGE_SIZE = 14;
+const SEARCH_PAGE_SIZE = 6;
+const RELATED_PAGE_SIZE = 6;
 const HIGHLIGHT_DURATION_MS = 15000;
-const MAX_TOTAL_PILLS = 10;
+const MAX_TOTAL_PILLS = 12;
 
-/** Progressive step expansion: 1 click <=21 entries, 2 clicks <=45, 3 clicks max even on huge months. */
+/** Progressive step expansion: 1 click <=28 entries, 2 clicks <=56, 3 clicks max even on huge months. */
 function getNextExpandLimit(currentLimit: number, total: number, initialSize: number): number {
   const remaining = total - currentLimit;
   if (remaining <= 0) return total;
   if (initialSize <= SEARCH_PAGE_SIZE) {
-    if (remaining <= 12) return total;
-    if (currentLimit <= initialSize) return currentLimit + 10;
+    if (remaining <= 14) return total;
+    if (currentLimit <= initialSize) return currentLimit + 12;
     return total;
   }
-  if (remaining <= 15) return total;
-  if (currentLimit <= initialSize) return currentLimit + 12;
-  if (remaining <= 28) return total;
-  return currentLimit + 24;
+  if (remaining <= 18) return total;
+  if (currentLimit <= initialSize) return currentLimit + 16;
+  if (remaining <= 32) return total;
+  return currentLimit + 28;
 }
 
 /** Safely highlight matched query text in direct search results (no HTML injection). */
@@ -233,6 +231,10 @@ export default function App() {
   const [showImportHelper, setShowImportHelper] = useState(false);
   const [showReminders, setShowReminders] = useState(false);
   const [showVersionHistory, setShowVersionHistory] = useState(false);
+  const [showYearReview, setShowYearReview] = useState(false);
+  const [yearReviewStep, setYearReviewStep] = useState(0);
+  const [yearReviewHideAmounts, setYearReviewHideAmounts] = useState(false);
+  const yearReviewSwipeRef = useRef<{ x: number; y: number } | null>(null);
   const [pendingReminderHighlightId, setPendingReminderHighlightId] = useState<string | null>(null);
   const [activeReminderHighlightId, setActiveReminderHighlightId] = useState<string | null>(null);
   const [reminderSavedBanner, setReminderSavedBanner] = useState<{
@@ -383,6 +385,131 @@ export default function App() {
       ),
     []
   );
+  const reviewWindowOpen = useMemo(() => isYearInReviewWindow(new Date()), []);
+  const reviewYear = useMemo(() => {
+    const now = new Date();
+    return now.getMonth() === 0 && now.getDate() <= 15
+      ? now.getFullYear() - 1
+      : now.getFullYear();
+  }, []);
+  const regionalGreeting = useMemo(
+    () => resolveRegionalGreeting(new Date(), state.settings.currency, seasonalTheme),
+    [state.settings.currency, seasonalTheme]
+  );
+  const yearInReviewData = useMemo(() => {
+    const prefix = `${reviewYear}-`;
+    const txs = state.transactions.filter((tx) => tx.date.startsWith(prefix));
+    if (txs.length === 0) return null;
+    let totalSpent = 0;
+    const catTotals = new Map<CategoryId, number>();
+    const monthTotals = new Map<string, number>();
+    const dayTotals = new Map<string, number>();
+    const itemStats = new Map<
+      string,
+      { note: string; count: number; total: number; category: CategoryId; lastDate: string }
+    >();
+
+    for (const tx of txs) {
+      totalSpent += tx.amount;
+      catTotals.set(tx.category, (catTotals.get(tx.category) ?? 0) + tx.amount);
+      const mp = tx.date.slice(0, 7);
+      monthTotals.set(mp, (monthTotals.get(mp) ?? 0) + tx.amount);
+      dayTotals.set(tx.date, (dayTotals.get(tx.date) ?? 0) + tx.amount);
+      const key = tx.note.trim().toLowerCase();
+      if (key) {
+        const prev = itemStats.get(key);
+        if (prev) {
+          prev.count += 1;
+          prev.total += tx.amount;
+          if (tx.date > prev.lastDate) prev.lastDate = tx.date;
+        } else {
+          itemStats.set(key, {
+            note: tx.note.trim(),
+            count: 1,
+            total: tx.amount,
+            category: tx.category,
+            lastDate: tx.date,
+          });
+        }
+      }
+    }
+
+    const activeMonths = Math.max(1, monthTotals.size);
+    const isSingleMonth = monthTotals.size === 1;
+    const onlyMonthPrefix = Array.from(monthTotals.keys())[0] ?? `${reviewYear}-01`;
+    const singleMonthLabel = formatMonthLabel(onlyMonthPrefix);
+    const todayNow = new Date();
+    const daysElapsedInMonth =
+      onlyMonthPrefix === getMonthPrefix(todayNow)
+        ? Math.max(1, todayNow.getDate())
+        : new Date(
+            Number(onlyMonthPrefix.slice(0, 4)),
+            Number(onlyMonthPrefix.slice(5, 7)),
+            0
+          ).getDate();
+    const dailyAvg = totalSpent / Math.max(1, daysElapsedInMonth);
+    const monthlyAvg = totalSpent / activeMonths;
+
+    const sortedCategories = Array.from(catTotals.entries())
+      .map(([id, total]) => ({
+        id,
+        total,
+        pct: totalSpent > 0 ? Math.round((total / totalSpent) * 100) : 0,
+      }))
+      .sort((a, b) => b.total - a.total);
+    const topCategory = sortedCategories[0] ?? null;
+    const topCategories = sortedCategories.slice(0, 4);
+
+    let highestDay: { date: string; total: number } | null = null;
+    for (const [dateStr, total] of dayTotals.entries()) {
+      if (!highestDay || total > highestDay.total) {
+        highestDay = { date: dateStr, total };
+      }
+    }
+
+    let biggestMonth: { prefix: string; label: string; total: number } | null = null;
+    let calmestMonth: { prefix: string; label: string; total: number } | null = null;
+    if (!isSingleMonth) {
+      for (const [mp, total] of monthTotals.entries()) {
+        if (!biggestMonth || total > biggestMonth.total) {
+          biggestMonth = { prefix: mp, label: formatMonthLabel(mp), total };
+        }
+        if (!calmestMonth || total < calmestMonth.total) {
+          calmestMonth = { prefix: mp, label: formatMonthLabel(mp), total };
+        }
+      }
+    }
+
+    const allItems = Array.from(itemStats.values());
+    const repeatedItems = allItems
+      .filter((item) => item.count >= 2)
+      .sort((a, b) => b.count - a.count || b.total - a.total)
+      .slice(0, 3);
+    const biggestItems = [...txs]
+      .sort((a, b) => b.amount - a.amount)
+      .slice(0, 3)
+      .map((tx) => ({ note: tx.note, total: tx.amount, date: tx.date, category: tx.category }));
+
+    return {
+      year: reviewYear,
+      totalSpent,
+      entryCount: txs.length,
+      activeMonths,
+      isSingleMonth,
+      onlyMonthPrefix,
+      singleMonthLabel,
+      dailyAvg,
+      monthlyAvg,
+      categoriesUsed: sortedCategories.length,
+      highestDay,
+      topCategory,
+      topCategories,
+      biggestMonth,
+      calmestMonth,
+      repeatedItems,
+      biggestItems,
+    };
+  }, [reviewYear, state.transactions]);
   const [showSplash, setShowSplash] = useState<boolean>(() => {
     if (seasonalTheme.isPreview) return true;
     try {
@@ -401,6 +528,14 @@ export default function App() {
   }, []);
   const pendingVoice = voiceQueue[voiceQueueIndex] ?? null;
   const lang = state.settings.language ?? 'en';
+
+  // Keep <html> theme, language, and RTL direction (Urdu) synced globally for portals, Splash & ErrorBoundary
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.theme = state.settings.accentTheme ?? 'amber';
+    root.lang = lang;
+    root.dir = lang === 'ur' ? 'rtl' : 'ltr';
+  }, [lang, state.settings.accentTheme]);
 
   const persistPendingQueue = useCallback(() => {
     const uid = userRef.current?.uid;
@@ -1265,6 +1400,11 @@ export default function App() {
           if (qa.shouldExpandSummary) {
             setMobileSummaryExpanded(true);
           }
+          if (qa.searchQueryToApply) {
+            setActiveFilter('All');
+            setSelectedPills([]);
+            setSearchQuery(qa.searchQueryToApply);
+          }
           showHint(qa.answer, 4800);
           if (stateRef.current.settings.voiceRepliesEnabled ?? true) {
             speakText(
@@ -1407,6 +1547,10 @@ export default function App() {
       if (shouldReturn) setShowReminders(true);
       return true;
     }
+    if (showYearReview) {
+      setShowYearReview(false);
+      return true;
+    }
     if (showVersionHistory) {
       setShowVersionHistory(false);
       if (returnToSettingsRef.current) {
@@ -1503,6 +1647,7 @@ export default function App() {
     showReminders,
     showSettings,
     showVersionHistory,
+    showYearReview,
   ]);
 
   useEffect(() => {
@@ -2163,59 +2308,56 @@ export default function App() {
 
   const detectedVoiceType: 'expense' = 'expense';
 
-  // Smart personalized filter tabs:
-  // If user chose specific interests in Personalize (e.g. Commute only), show ONLY All / Today / This Week + those exact categories!
+  // Real-data-driven filter tabs: show ONLY tabs & categories that actually have entries
+  // in the displayed month (zero dead-end "0 entries" pills; newly added categories auto-appear).
   const visibleFilterTabs = useMemo(() => {
-    const allowedCategories = new Set<CategoryId>();
-    const interests = Array.isArray(state.settings.selectedInterests)
-      ? state.settings.selectedInterests
-      : [];
-    if (interests.length > 0) {
-      for (const preset of INTEREST_PRESETS) {
-        if (interests.includes(preset.id)) {
-          allowedCategories.add(preset.category);
-        }
-      }
-    } else {
-      for (const tx of state.transactions) {
-        if (tx.category !== 'Income') {
-          allowedCategories.add(tx.category as CategoryId);
-        }
+    const todayISO = toLocalDateISO();
+    const isThisMonth = selectedMonth === currentMonth;
+    const monthCats = new Set<CategoryId>();
+    let todayCount = 0;
+    let weekCount = 0;
+    for (const tx of state.transactions) {
+      if (!tx.date.startsWith(selectedMonth) || tx.category === 'Income') continue;
+      monthCats.add(tx.category as CategoryId);
+      if (isThisMonth) {
+        if (tx.date === todayISO) todayCount += 1;
+        if (isInCurrentWeek(tx.date)) weekCount += 1;
       }
     }
-    const tabs: string[] =
-      selectedMonth === currentMonth ? ['All', 'Today', 'This Week'] : ['All'];
-    for (const item of CATEGORY_FILTER_ORDER) {
+    const tabs: string[] = ['All'];
+    if (isThisMonth && todayCount > 0) tabs.push('Today');
+    if (isThisMonth && weekCount > todayCount) tabs.push('This Week');
+    for (const catId of EXPENSE_CATEGORY_ORDER) {
       if (tabs.length >= MAX_TOTAL_PILLS) break;
-      if (allowedCategories.has(item.category)) {
-        tabs.push(item.tab);
+      if (monthCats.has(catId)) {
+        tabs.push(catId);
       }
     }
     return tabs;
-  }, [currentMonth, selectedMonth, state.settings.selectedInterests, state.transactions]);
+  }, [currentMonth, selectedMonth, state.transactions]);
 
-  // Allow any real expense category (e.g. tapped from CategoryBar like Groceries/Shopping/Other)
-  // while still snapping back to All if an obsolete non-category tab vanishes.
+  // Snap back to All automatically if the active filter no longer has entries in this month.
   useEffect(() => {
-    const isRealCategory =
-      activeFilter !== 'Income' && Boolean(CATEGORY_MAP[activeFilter as CategoryId]);
-    if (!visibleFilterTabs.includes(activeFilter) && !isRealCategory) {
-      setActiveFilter('All');
+    if (activeFilter !== 'All' && !visibleFilterTabs.includes(activeFilter)) {
+      const normalized = resolveCategoryFromLabelOrId(activeFilter);
+      if (normalized && visibleFilterTabs.includes(normalized)) {
+        setActiveFilter(normalized);
+      } else {
+        setActiveFilter('All');
+      }
     }
   }, [activeFilter, visibleFilterTabs]);
 
-  // Temporary active pill shown right after "This Week" when a CategoryBar category
-  // is active but not part of the user's personalized pill row.
+  // Temporary active pill shown only when a user actively selects an unpinned category.
   const tempCategoryTab = useMemo(() => {
-    const isRealCategory =
-      activeFilter !== 'Income' && Boolean(CATEGORY_MAP[activeFilter as CategoryId]);
+    const normalized = resolveCategoryFromLabelOrId(activeFilter);
     if (
-      isRealCategory &&
-      !visibleFilterTabs.includes(activeFilter) &&
+      normalized &&
+      !visibleFilterTabs.includes(normalized) &&
       !searchQuery.trim() &&
       selectedPills.length === 0
     ) {
-      return activeFilter as CategoryId;
+      return normalized;
     }
     return null;
   }, [activeFilter, searchQuery, selectedPills.length, visibleFilterTabs]);
@@ -2245,13 +2387,13 @@ export default function App() {
     };
   }, [updateFilterEdgeFade, visibleFilterTabs.length, tempCategoryTab, selectedPills.length]);
 
-  // Keep the active filter pill (including temporary CategoryBar pill) scrolled into view
+  // Keep the active filter pill centered cleanly away from edge fade gradients
   useEffect(() => {
     const strip = filterStripRef.current;
     if (!strip || searchQuery.trim() || selectedPills.length > 0) return;
     const raf = window.requestAnimationFrame(() => {
       const activeBtn = strip.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]');
-      activeBtn?.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+      activeBtn?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
       window.setTimeout(updateFilterEdgeFade, 260);
     });
     return () => window.cancelAnimationFrame(raf);
@@ -2275,6 +2417,30 @@ export default function App() {
     }
     return out;
   }, [state.settings.customQuickItems, visibleFilterTabs.length]);
+
+  // Parent categories linked to currently selected item pills (4th visual state: outline ring)
+  const relatedParentCategories = useMemo(() => {
+    const out = new Set<CategoryId>();
+    for (const pill of selectedPills) {
+      const key = pill.trim().toLowerCase();
+      if (!key) continue;
+      let matched = false;
+      for (const [catKey, items] of Object.entries(state.settings.customQuickItems ?? {})) {
+        if (Array.isArray(items) && items.some((x) => x.trim().toLowerCase() === key)) {
+          const resolved = resolveCategoryFromLabelOrId(catKey);
+          if (resolved) {
+            out.add(resolved);
+            matched = true;
+          }
+        }
+      }
+      if (!matched) {
+        const inferred = inferCategoryAndAlias(pill.trim(), state.settings.currency).category;
+        if (inferred) out.add(inferred);
+      }
+    }
+    return out;
+  }, [selectedPills, state.settings.currency, state.settings.customQuickItems]);
 
   // Top 4 most-repeated real expenses for 1-tap quick repeat chips inside Add Expense drawer
   const frequentQuickItems = useMemo(() => {
@@ -2396,13 +2562,8 @@ export default function App() {
           activeFilter !== 'Today' &&
           activeFilter !== 'This Week'
         ) {
-          const filterMatch =
-            activeFilter === 'Fun'
-              ? tx.category === 'Entertainment'
-              : activeFilter === 'Plans'
-                ? tx.category === 'Subscriptions'
-                : tx.category === activeFilter;
-          if (!filterMatch) continue;
+          const resolvedFilter = resolveCategoryFromLabelOrId(activeFilter) ?? activeFilter;
+          if (tx.category !== resolvedFilter) continue;
         }
         direct.push(tx);
       }
@@ -2422,7 +2583,8 @@ export default function App() {
 
   const remainingEntries = filteredTransactions.length - visibleLimit;
   const effectiveLimit =
-    !searchQuery.trim() && remainingEntries > 0 && remainingEntries <= 2
+    !searchQuery.trim() &&
+    (filteredTransactions.length <= 22 || (remainingEntries > 0 && remainingEntries <= 4))
       ? filteredTransactions.length
       : visibleLimit;
   const hasInlineDirectMore =
@@ -2638,7 +2800,7 @@ export default function App() {
         data-theme={state.settings.accentTheme ?? 'amber'}
         className="relative flex min-h-[100dvh] w-full items-center justify-center bg-[#080A0E] px-6 text-center text-[#F1F5F9]"
       >
-        <div className="w-full max-w-[360px] rounded-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)] p-6 shadow-2xl">
+        <div className="w-full max-w-[min(460px,92vw)] rounded-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)] p-6 shadow-2xl">
           <p className="text-[clamp(2.2rem,8vw,2.75rem)] font-bold tracking-tight text-ink-primary/90 tabular-nums">404</p>
           <h1 className="mt-1 text-title font-semibold text-ink-primary">{t(lang, 'pageNotFound')}</h1>
           <p className="mt-2 text-ui leading-relaxed text-ink-muted">
@@ -2679,7 +2841,14 @@ export default function App() {
       />
 
       {/* Single clean opening splash (~1.8s on festival days, ~1.25s plain) — home screen stays pure */}
-      {showSplash && <OpeningSplash theme={seasonalTheme} onDone={handleSplashDone} />}
+      {showSplash && (
+        <OpeningSplash
+          theme={seasonalTheme}
+          greeting={regionalGreeting}
+          appName={t(lang, 'appName')}
+          onDone={handleSplashDone}
+        />
+      )}
 
       <PwaUpdateBanner />
 
@@ -2705,7 +2874,7 @@ export default function App() {
         </div>
       )}
 
-      <div className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col min-h-0 px-4 pb-[calc(var(--dock-clearance,156px)+16px)] pt-[max(14px,env(safe-area-inset-top))] sm:px-6 lg:pb-0">
+      <div className="relative z-10 mx-auto flex w-full max-w-[min(1280px,95vw)] flex-1 flex-col min-h-0 px-4 pb-[calc(var(--dock-clearance,168px)+28px)] pt-[max(14px,env(safe-area-inset-top))] sm:px-6 lg:pb-0">
         {/* Clean Minimal Top Bar — swaps into WhatsApp-style contextual action bar while selecting */}
         {selectMode ? (
           <header className="animate-fade-in sticky top-[max(8px,env(safe-area-inset-top))] z-30 mb-4 flex min-h-[52px] items-center justify-between gap-2 rounded-2xl border border-white/[0.14] bg-[#161B26]/95 px-2.5 shadow-[0_10px_28px_rgba(0,0,0,0.5)] backdrop-blur-md">
@@ -2740,8 +2909,8 @@ export default function App() {
             </div>
           </header>
         ) : (
-          <header className="mb-2.5 flex items-center justify-between gap-3 sm:mb-3.5">
-            <div className="flex items-center gap-2.5">
+          <header className="mb-2.5 flex items-center justify-between gap-2.5 sm:mb-3.5 sm:gap-4">
+            <div className="flex shrink-0 items-center gap-2.5">
               <div className="relative h-8 w-8 shrink-0">
                 <img
                   src="/pwa-192x192.png"
@@ -2755,6 +2924,51 @@ export default function App() {
               </h1>
             </div>
 
+            {/* Calm neutral greeting / recap strip inside the header bar (Linear/Vercel restraint) */}
+            {(regionalGreeting || (reviewWindowOpen && yearInReviewData)) ? (
+              yearInReviewData ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setYearReviewStep(0);
+                    setShowYearReview(true);
+                  }}
+                  className="group flex h-9 min-w-0 flex-1 items-center justify-between gap-2 rounded-full border border-white/[0.08] bg-white/[0.03] px-3.5 text-left transition-colors duration-150 hover:border-white/[0.15] hover:bg-white/[0.06] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30 sm:h-10 sm:px-4"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      className="h-1.5 w-1.5 shrink-0 rounded-full opacity-80"
+                      style={{ backgroundColor: 'var(--accent-bright)' }}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate text-meta font-medium text-ink-secondary group-hover:text-ink-primary sm:text-ui">
+                      {regionalGreeting || `${reviewYear} recap`}
+                    </span>
+                    <span className="hidden truncate text-meta text-ink-muted md:inline">
+                      · {yearInReviewData.isSingleMonth ? yearInReviewData.singleMonthLabel : `${reviewYear} recap`}
+                    </span>
+                  </div>
+                  <span className="inline-flex shrink-0 items-center gap-0.5 text-meta font-medium text-ink-secondary transition-colors group-hover:text-ink-primary">
+                    <span className="hidden sm:inline">View recap</span>
+                    <ChevronRight className="h-3.5 w-3.5 opacity-70 transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true" />
+                  </span>
+                </button>
+              ) : (
+                <div className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.03] px-3.5 sm:h-10 sm:px-4">
+                  <span
+                    className="h-1.5 w-1.5 shrink-0 rounded-full opacity-75"
+                    style={{ backgroundColor: 'var(--accent-bright)' }}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate text-meta font-medium text-ink-secondary sm:text-ui">
+                    {regionalGreeting}
+                  </span>
+                </div>
+              )
+            ) : (
+              <div className="flex-1" aria-hidden="true" />
+            )}
+
             <button
               type="button"
               onClick={() => {
@@ -2762,7 +2976,7 @@ export default function App() {
                 setShowSettings(true);
               }}
               aria-label={pendingReminderHighlightId ? 'Open settings (new reminder)' : 'Open settings'}
-              className="relative flex h-10 items-center justify-center gap-2 rounded-full border border-white/[0.1] bg-[#121620]/90 text-[#CBD5E1] hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 px-1.5"
+              className="relative flex h-10 shrink-0 items-center justify-center gap-2 rounded-full border border-white/[0.1] bg-[#121620]/90 text-[#CBD5E1] hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 px-1.5"
             >
               {user?.photoURL ? (
                 <img
@@ -2785,9 +2999,9 @@ export default function App() {
           </header>
         )}
 
-        {/* Responsive Content Grid — desktop locks viewport height and scrolls list independently */}
-        <div className="grid grid-cols-1 gap-2.5 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)] lg:items-stretch lg:gap-8">
-          <div className="no-scrollbar min-w-0 lg:min-h-0 lg:overflow-y-auto lg:pb-[calc(var(--dock-clearance,156px)+16px)]">
+        {/* Responsive Content Grid — fluid across mobile, tablet, laptop, and desktop */}
+        <div className="grid grid-cols-1 gap-2.5 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(360px,430px)_minmax(0,1fr)] xl:grid-cols-[minmax(380px,460px)_minmax(0,1fr)] lg:items-stretch lg:gap-8">
+          <div className="no-scrollbar min-w-0 lg:min-h-0 lg:overflow-y-auto lg:pb-[calc(var(--dock-clearance,168px)+36px)]">
             {/* Single unified summary card (no stacked Hide details + Spent boxes!) */}
             <HeroDashboard
               currency={state.settings.currency}
@@ -2813,26 +3027,26 @@ export default function App() {
               remainingBalance={stats.remainingBalance}
               mobileExpanded={mobileSummaryExpanded}
               onToggleMobileExpand={() => setMobileSummaryExpanded((v) => !v)}
+              hasReminders={activeReminders.length > 0}
+              onAddReminder={() => {
+                returnToSettingsRef.current = false;
+                setForceReminderMode(true);
+                setManualDraft({ date: shiftLocalDateISO(1) });
+              }}
               categoryBarSlot={
                 <CategoryBar
                   breakdown={stats.breakdown}
                   currency={state.settings.currency}
                   activeCategory={activeFilter}
                   onSelectCategory={(cat) => {
-                    const normalizedTab =
-                      cat === 'Subscriptions'
-                        ? 'Plans'
-                        : cat === 'Entertainment'
-                          ? 'Fun'
-                          : cat;
                     setSelectedPills([]);
-                    setActiveFilter(normalizedTab);
+                    setActiveFilter(cat);
                   }}
                 />
               }
             />
             {dueReminder && stats.isCurrentMonth && (
-              <div className="mt-2">
+              <div className="mt-2 lg:hidden">
                 <DueReminderCard
                   reminder={dueReminder}
                   currency={state.settings.currency}
@@ -2849,6 +3063,12 @@ export default function App() {
                 returnToSettingsRef.current = false;
                 openRemindersWithOptionalHighlight(remId);
               }}
+              onAddReminder={() => {
+                returnToSettingsRef.current = false;
+                setForceReminderMode(true);
+                setManualDraft({ date: shiftLocalDateISO(1) });
+              }}
+              onQuickAddReminder={(rem) => handleConfirmDueReminder(rem, rem.amount, false)}
             />
           </div>
 
@@ -3074,6 +3294,13 @@ export default function App() {
               {visibleFilterTabs.map((tab) => {
                 const active =
                   activeFilter === tab && !searchQuery.trim() && selectedPills.length === 0;
+                const isRelatedParent =
+                  !active &&
+                  !searchQuery.trim() &&
+                  tab !== 'All' &&
+                  tab !== 'Today' &&
+                  tab !== 'This Week' &&
+                  relatedParentCategories.has(tab as CategoryId);
                 const display =
                   tab === 'All'
                     ? t(lang, 'all')
@@ -3081,21 +3308,14 @@ export default function App() {
                       ? t(lang, 'today')
                       : tab === 'This Week'
                         ? t(lang, 'thisWeek')
-                        : tab === 'Entertainment'
-                          ? 'Fun'
-                          : tab === 'Subscriptions'
-                            ? 'Plans'
-                            : tab === 'Bills'
-                              ? 'Bills & Utilities'
-                              : tab === 'Groceries'
-                                ? 'Household'
-                                : tab;
+                        : getCategoryMeta(tab as CategoryId).label;
                 return (
                   <Fragment key={tab}>
                     <button
                       role="tab"
                       type="button"
                       aria-selected={active}
+                      data-pill-state={active ? 'selected' : isRelatedParent ? 'related' : 'default'}
                       onClick={() => {
                         if (filterDragRef.current.moved) return;
                         setSearchQuery('');
@@ -3103,10 +3323,21 @@ export default function App() {
                         setActiveFilter(active && tab !== 'All' ? 'All' : tab);
                         setMobileSummaryExpanded(false);
                       }}
-                      className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-full px-3 text-meta font-medium transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
+                      style={
+                        isRelatedParent
+                          ? {
+                              backgroundColor: 'var(--accent-soft)',
+                              color: 'var(--accent-text)',
+                              boxShadow: 'inset 0 0 0 1.5px var(--accent-ring)',
+                            }
+                          : undefined
+                      }
+                      className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-full px-3 text-meta font-medium transition-all duration-150 ease-out active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-bright)] ${
                         active
-                          ? 'bg-white text-[#0F172A]'
-                          : 'bg-white/[0.06] text-ink-secondary hover:bg-white/[0.11] hover:text-ink-primary'
+                          ? 'bg-white text-[#0F172A] shadow-sm'
+                          : isRelatedParent
+                            ? 'hover:opacity-90'
+                            : 'bg-white/[0.06] text-ink-secondary hover:bg-white/[0.12] hover:text-ink-primary'
                       }`}
                     >
                       {display}
@@ -3229,7 +3460,7 @@ export default function App() {
               ref={listScrollRef}
               onTouchStart={handleListTouchStart}
               onTouchEnd={handleListTouchEnd}
-              className="no-scrollbar min-h-[44dvh] flex-1 space-y-3 lg:min-h-0 lg:overflow-y-auto lg:pb-[calc(var(--dock-clearance,156px)+16px)]"
+              className="no-scrollbar min-h-[44dvh] flex-1 space-y-3 lg:min-h-0 lg:overflow-y-auto lg:pb-[calc(var(--dock-clearance,168px)+36px)]"
             >
             {/* Main Transaction List (supports left/right swipe across filter views) */}
             {(state.transactions.length === 0 ||
@@ -3511,9 +3742,7 @@ export default function App() {
                       onClick={(e) => expandWithoutJump(() => setVisibleLimit(nextLimit), e)}
                       className="inline-flex min-h-[34px] items-center justify-center rounded-full bg-white/[0.07] px-4 text-meta font-medium text-ink-secondary transition-colors hover:bg-white/[0.14] hover:text-ink-primary active:scale-95"
                     >
-                      {nextLimit >= total
-                        ? `Show all ${rem} more`
-                        : `${t(lang, 'showMore')} ${step}${t(lang, 'more') ? ` ${t(lang, 'more')}` : ''}`}
+                      {`${t(lang, 'showMore')} ${nextLimit >= total ? rem : step}${t(lang, 'more') ? ` ${t(lang, 'more')}` : ''}`}
                     </button>
                   </div>
                 );
@@ -3586,9 +3815,7 @@ export default function App() {
                         onClick={(e) => expandWithoutJump(() => setRelatedLimit(nextLimit), e)}
                         className="inline-flex min-h-[34px] items-center justify-center rounded-full bg-white/[0.05] px-4 text-meta font-medium text-ink-secondary transition-colors hover:bg-white/[0.1] hover:text-ink-primary active:scale-95"
                       >
-                        {nextLimit >= total
-                          ? `Show all ${rem} more`
-                          : `${t(lang, 'showMore')} ${step}${t(lang, 'more') ? ` ${t(lang, 'more')}` : ''}`}
+                        {`${t(lang, 'showMore')} ${nextLimit >= total ? rem : step}${t(lang, 'more') ? ` ${t(lang, 'more')}` : ''}`}
                       </button>
                     </div>
                   );
@@ -3610,9 +3837,7 @@ export default function App() {
                     onClick={(e) => expandWithoutJump(() => setVisibleLimit(nextLimit), e)}
                     className="min-h-[40px] rounded-full border border-[var(--border-subtle)] bg-white/[0.06] px-5 text-ui font-medium text-ink-secondary transition-colors hover:bg-white/[0.12] hover:text-ink-primary active:scale-95"
                   >
-                    {nextLimit >= total
-                      ? `Show all ${rem} more`
-                      : `${t(lang, 'showMore')} ${step}${t(lang, 'more') ? ` ${t(lang, 'more')}` : ''}`}
+                    {`${t(lang, 'showMore')} ${nextLimit >= total ? rem : step}${t(lang, 'more') ? ` ${t(lang, 'more')}` : ''}`}
                   </button>
                 </div>
               );
@@ -4064,7 +4289,7 @@ export default function App() {
           onClick={() => setPendingRestore(null)}
         >
           <div
-            className="w-full max-w-[360px] rounded-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)] p-5 shadow-2xl"
+            className="w-full max-w-[min(460px,92vw)] rounded-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)] p-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="text-title font-semibold text-ink-primary">Restore {pendingRestore.transactions.length} entries</h3>
@@ -4154,7 +4379,7 @@ export default function App() {
           onClick={() => setDuplicateCandidate(null)}
         >
           <div
-            className="w-full max-w-[360px] rounded-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)] p-5 shadow-2xl"
+            className="w-full max-w-[min(460px,92vw)] rounded-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)] p-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="text-title font-semibold text-ink-primary">Already added just now</h3>
@@ -4198,7 +4423,7 @@ export default function App() {
           onClick={() => setShowExportConfirm(false)}
         >
           <div
-            className="w-full max-w-[360px] rounded-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)] p-5 shadow-2xl"
+            className="w-full max-w-[min(460px,92vw)] rounded-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)] p-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="text-title font-semibold text-ink-primary">Download your expenses?</h3>
@@ -4240,7 +4465,7 @@ export default function App() {
           aria-label="Choose which entries to keep"
           className="fixed inset-0 z-[85] flex items-center justify-center touch-none overscroll-none bg-black/75 px-5 backdrop-blur-xs animate-fade-in"
         >
-          <div className="animate-sheet-up w-full max-w-[360px] rounded-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)] p-5 shadow-2xl">
+          <div className="animate-sheet-up w-full max-w-[min(460px,92vw)] rounded-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)] p-5 shadow-2xl">
             <h2 className="text-title font-semibold text-ink-primary">Choose how to sync</h2>
             <p className="mt-2 text-ui leading-relaxed text-ink-secondary">
               <strong className="text-ink-primary">{state.transactions.length}</strong> entries on this device and{' '}
@@ -4341,7 +4566,7 @@ export default function App() {
           onClick={() => setPendingQtyItem(null)}
         >
           <div
-            className="animate-sheet-up w-full max-w-[340px] rounded-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)] p-5 shadow-2xl"
+            className="animate-sheet-up w-full max-w-[min(460px,92vw)] rounded-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)] p-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="text-title font-semibold text-ink-primary">How many?</h3>
@@ -4508,6 +4733,371 @@ export default function App() {
         </Suspense>
       )}
 
+      {/* 3-step useful Recap cards: real category colors, calm neutral buttons, zero bloat, 1-tap filter & + Remind */}
+      {showYearReview && yearInReviewData && (() => {
+        const TOTAL_RECAP_STEPS = 3;
+        const step = Math.min(TOTAL_RECAP_STEPS - 1, Math.max(0, yearReviewStep));
+        const fmt = (val: number) =>
+          yearReviewHideAmounts
+            ? '••••'
+            : formatMoney(val, state.settings.currency, { compact: true });
+        const hasRepeats = yearInReviewData.repeatedItems.length > 0;
+        const isLast = step === TOTAL_RECAP_STEPS - 1;
+
+        const handleFilterFromRecap = (catId: CategoryId) => {
+          setShowYearReview(false);
+          setSearchQuery('');
+          if (yearInReviewData.isSingleMonth) {
+            setSelectedMonth(yearInReviewData.onlyMonthPrefix);
+          }
+          setActiveFilter(catId);
+        };
+
+        const handleRemindFromRecap = (payload: {
+          note: string;
+          amount: number;
+          category: CategoryId;
+          date: string;
+        }) => {
+          const base = new Date(`${payload.date}T12:00:00`);
+          const now = new Date();
+          const day = Number.isNaN(base.getTime()) ? now.getDate() : base.getDate();
+          let targetYear = now.getFullYear();
+          let targetMonth = now.getMonth() + 1; // next month
+          if (targetMonth > 11) {
+            targetMonth = 0;
+            targetYear += 1;
+          }
+          const maxDay = new Date(targetYear, targetMonth + 1, 0).getDate();
+          const clampedDay = Math.min(day, maxDay);
+          const nextDueISO = `${targetYear}-${String(targetMonth + 1).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`;
+
+          setShowYearReview(false);
+          setForceReminderMode(true);
+          setManualDraft({
+            note: payload.note,
+            amount: payload.amount,
+            category: payload.category,
+            date: nextDueISO,
+            type: 'expense',
+          });
+        };
+
+        return (
+          <SheetShell
+            ariaLabel={
+              yearInReviewData.isSingleMonth
+                ? `${yearInReviewData.singleMonthLabel} Recap`
+                : `${yearInReviewData.year} Year in Review`
+            }
+            title={
+              yearInReviewData.isSingleMonth
+                ? `${yearInReviewData.singleMonthLabel} recap`
+                : `${yearInReviewData.year} recap`
+            }
+            headerMeta={`${step + 1} / ${TOTAL_RECAP_STEPS}`}
+            icon={<Sparkles className="h-[17px] w-[17px]" />}
+            iconClassName="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-ink-secondary"
+            headerRight={
+              <button
+                type="button"
+                onClick={() => setYearReviewHideAmounts((v) => !v)}
+                aria-label={yearReviewHideAmounts ? 'Show amounts' : 'Hide amounts'}
+                title={yearReviewHideAmounts ? 'Show amounts' : 'Hide amounts'}
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-ink-secondary transition-colors hover:bg-white/[0.12] hover:text-ink-primary"
+              >
+                {yearReviewHideAmounts ? (
+                  <EyeOff className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <Eye className="h-4 w-4" aria-hidden="true" />
+                )}
+              </button>
+            }
+            zIndexClass="z-[72]"
+            onClose={() => setShowYearReview(false)}
+            footer={
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-center gap-1.5" aria-hidden="true">
+                  {[0, 1, 2].map((idx) => (
+                    <span
+                      key={idx}
+                      style={
+                        idx === step
+                          ? { backgroundColor: 'var(--accent-bright)' }
+                          : undefined
+                      }
+                      className={`h-1.5 rounded-full transition-all duration-200 ${
+                        idx === step ? 'w-5 opacity-85' : 'w-1.5 bg-white/[0.18]'
+                      }`}
+                    />
+                  ))}
+                </div>
+                <div className="flex gap-2">
+                  {step > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setYearReviewStep((s) => Math.max(0, s - 1))}
+                      className="min-h-[44px] rounded-[14px] border border-[var(--border-subtle)] bg-transparent px-5 text-body font-medium text-ink-secondary transition-colors hover:bg-white/[0.07] hover:text-ink-primary"
+                    >
+                      Back
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isLast) setShowYearReview(false);
+                      else setYearReviewStep((s) => Math.min(TOTAL_RECAP_STEPS - 1, s + 1));
+                    }}
+                    className="min-h-[44px] flex-1 rounded-[14px] border border-white/[0.14] bg-white/[0.10] text-body font-semibold text-ink-primary transition-colors hover:bg-white/[0.16] active:scale-[0.98]"
+                  >
+                    {isLast ? 'Done' : 'Next'}
+                  </button>
+                </div>
+              </div>
+            }
+          >
+            <div
+              className="min-h-[205px] py-2"
+              onTouchStart={(e) => {
+                yearReviewSwipeRef.current = {
+                  x: e.touches[0]?.clientX ?? 0,
+                  y: e.touches[0]?.clientY ?? 0,
+                };
+              }}
+              onTouchEnd={(e) => {
+                const start = yearReviewSwipeRef.current;
+                yearReviewSwipeRef.current = null;
+                if (!start) return;
+                const dx = (e.changedTouches[0]?.clientX ?? 0) - start.x;
+                const dy = (e.changedTouches[0]?.clientY ?? 0) - start.y;
+                if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+                  if (dx < 0 && step < TOTAL_RECAP_STEPS - 1) setYearReviewStep((s) => s + 1);
+                  if (dx > 0 && step > 0) setYearReviewStep((s) => s - 1);
+                }
+              }}
+            >
+              {/* Slide 1: Crisp summary + 2 real useful stats (zero filler prose) */}
+              {step === 0 && (
+                <div className="animate-fade-in space-y-5 text-center">
+                  <div className="space-y-1 pt-1">
+                    <p className="text-meta font-medium text-ink-muted">
+                      {regionalGreeting ||
+                        (yearInReviewData.isSingleMonth
+                          ? yearInReviewData.singleMonthLabel
+                          : `${yearInReviewData.activeMonths} months tracked`)}
+                    </p>
+                    <p className="text-[clamp(2.25rem,8vw,2.75rem)] font-bold leading-tight tracking-tight text-ink-primary tabular-nums">
+                      {fmt(yearInReviewData.totalSpent)}
+                    </p>
+                    <p className="text-ui text-ink-secondary tabular-nums">
+                      {yearInReviewData.entryCount}{' '}
+                      {yearInReviewData.entryCount === 1 ? 'entry' : 'entries'} ·{' '}
+                      {yearInReviewData.isSingleMonth
+                        ? `${fmt(yearInReviewData.dailyAvg)}/day`
+                        : `${fmt(yearInReviewData.monthlyAvg)}/mo`}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5 text-left">
+                    {!yearInReviewData.isSingleMonth &&
+                    yearInReviewData.biggestMonth &&
+                    yearInReviewData.calmestMonth &&
+                    yearInReviewData.biggestMonth.prefix !== yearInReviewData.calmestMonth.prefix ? (
+                      <>
+                        <div className="rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-3.5">
+                          <p className="text-meta text-ink-muted">Highest month</p>
+                          <p className="mt-1 truncate text-body font-semibold text-ink-primary">
+                            {yearInReviewData.biggestMonth.label}
+                          </p>
+                          <p className="text-meta text-ink-secondary tabular-nums">
+                            {fmt(yearInReviewData.biggestMonth.total)}
+                          </p>
+                        </div>
+                        <div className="rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-3.5">
+                          <p className="text-meta text-ink-muted">Lowest month</p>
+                          <p className="mt-1 truncate text-body font-semibold text-ink-primary">
+                            {yearInReviewData.calmestMonth.label}
+                          </p>
+                          <p className="text-meta text-ink-secondary tabular-nums">
+                            {fmt(yearInReviewData.calmestMonth.total)}
+                          </p>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        {yearInReviewData.highestDay && (
+                          <div className="rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-3.5">
+                            <p className="text-meta text-ink-muted">Highest day</p>
+                            <p className="mt-1 truncate text-body font-semibold text-ink-primary">
+                              {formatReadableDate(yearInReviewData.highestDay.date)}
+                            </p>
+                            <p className="text-meta text-ink-secondary tabular-nums">
+                              {fmt(yearInReviewData.highestDay.total)}
+                            </p>
+                          </div>
+                        )}
+                        <div className="rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-3.5">
+                          <p className="text-meta text-ink-muted">Categories</p>
+                          <p className="mt-1 text-body font-semibold text-ink-primary tabular-nums">
+                            {yearInReviewData.categoriesUsed} used
+                          </p>
+                          <p className="text-meta text-ink-secondary">
+                            {yearInReviewData.topCategory
+                              ? `Top: ${getCategoryMeta(yearInReviewData.topCategory.id).label}`
+                              : 'Logged'}
+                          </p>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Slide 2: Real category colors, stacked bar, ZERO duplicate copy, 1-tap filter */}
+              {step === 1 && yearInReviewData.topCategories.length > 0 && (
+                <div className="animate-slide-from-right space-y-3.5">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <p className="text-ui font-semibold text-ink-primary">Top categories</p>
+                    <p className="text-meta text-ink-muted">Tap to filter</p>
+                  </div>
+
+                  {/* Multi-color stacked overview bar matching home CategoryBar */}
+                  <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+                    {yearInReviewData.topCategories.map((cat) => {
+                      const meta = getCategoryMeta(cat.id);
+                      return (
+                        <div
+                          key={cat.id}
+                          style={{
+                            width: `${Math.max(4, cat.pct)}%`,
+                            backgroundColor: meta.color,
+                          }}
+                          className="h-full"
+                        />
+                      );
+                    })}
+                  </div>
+
+                  <div className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-inset)]">
+                    {yearInReviewData.topCategories.map((cat) => {
+                      const meta = getCategoryMeta(cat.id);
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => handleFilterFromRecap(cat.id)}
+                          className="group flex w-full flex-col gap-1.5 px-4 py-3 text-left transition-colors hover:bg-white/[0.04] active:bg-white/[0.07]"
+                        >
+                          <div className="flex w-full items-center justify-between gap-2">
+                            <span className="flex min-w-0 items-center gap-2 text-ui font-medium text-ink-primary">
+                              <span
+                                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                                style={{ backgroundColor: meta.color }}
+                                aria-hidden="true"
+                              />
+                              <span className="truncate">{meta.label}</span>
+                            </span>
+                            <span className="flex shrink-0 items-center gap-1.5 text-meta text-ink-secondary tabular-nums">
+                              <span>
+                                {cat.pct}% · {fmt(cat.total)}
+                              </span>
+                              <ChevronRight className="h-3.5 w-3.5 text-ink-muted transition-transform group-hover:translate-x-0.5 group-hover:text-ink-primary" aria-hidden="true" />
+                            </span>
+                          </div>
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.07]">
+                            <div
+                              className="h-full rounded-full transition-all duration-500"
+                              style={{
+                                width: `${Math.max(4, cat.pct)}%`,
+                                backgroundColor: meta.color,
+                              }}
+                            />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Slide 3: Smart action — ZERO apology copy, real dots + 1-tap + Remind */}
+              {step === 2 && (
+                <div className="animate-slide-from-right space-y-3.5">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <p className="text-ui font-semibold text-ink-primary">
+                      {hasRepeats ? 'Repeat favorites' : 'Worth remembering'}
+                    </p>
+                    <p className="text-meta text-ink-muted">Set a reminder</p>
+                  </div>
+
+                  <div className="divide-y divide-[var(--border-subtle)] rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-4">
+                    {(hasRepeats
+                      ? yearInReviewData.repeatedItems.map((item) => ({
+                          key: item.note,
+                          title: item.note,
+                          sub: `${item.count}× · ${getCategoryMeta(item.category).label}`,
+                          amount: item.total,
+                          remindAmount: Math.round(item.total / Math.max(1, item.count)),
+                          category: item.category,
+                          date: item.lastDate,
+                        }))
+                      : yearInReviewData.biggestItems.map((item, idx) => ({
+                          key: `${item.note}_${idx}`,
+                          title: item.note,
+                          sub: `${getCategoryMeta(item.category).label} · ${formatReadableDate(item.date)}`,
+                          amount: item.total,
+                          remindAmount: item.total,
+                          category: item.category,
+                          date: item.date,
+                        }))
+                    ).map((row) => {
+                      const meta = getCategoryMeta(row.category);
+                      return (
+                        <div
+                          key={row.key}
+                          className="flex items-center justify-between gap-2.5 py-3"
+                        >
+                          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                            <span
+                              className="h-2.5 w-2.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: meta.color }}
+                              aria-hidden="true"
+                            />
+                            <div className="min-w-0">
+                              <p className="truncate text-ui font-medium text-ink-primary">
+                                {row.title}
+                              </p>
+                              <p className="truncate text-badge text-ink-muted">
+                                {row.sub} · {fmt(row.amount)}
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleRemindFromRecap({
+                                note: row.title,
+                                amount: row.remindAmount,
+                                category: row.category,
+                                date: row.date,
+                              })
+                            }
+                            className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-full border border-white/[0.12] bg-white/[0.05] px-2.5 text-badge font-medium text-ink-secondary transition-colors hover:border-white/[0.22] hover:bg-white/[0.11] hover:text-ink-primary active:scale-95"
+                          >
+                            <Bell className="h-3 w-3 opacity-80" aria-hidden="true" />
+                            <span>Remind</span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          </SheetShell>
+        );
+      })()}
+
       {/* Import from another app (Smart on-device CSV matcher + template + AI helper prompt) */}
       {showImportHelper && (
         <Suspense fallback={null}>
@@ -4611,7 +5201,7 @@ export default function App() {
           aria-label={busyAction === 'restoring' ? 'Restoring your entries' : 'Clearing data'}
           className="fixed inset-0 z-[95] flex items-center justify-center touch-none overscroll-none bg-[#080A0E]/88 px-6 backdrop-blur-md animate-fade-in"
         >
-          <div className="w-full max-w-[340px] rounded-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)]/95 p-5 shadow-2xl">
+          <div className="w-full max-w-[min(460px,92vw)] rounded-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)]/95 p-5 shadow-2xl">
             <div className="flex items-center gap-3">
               <img
                 src="/pwa-192x192.png"

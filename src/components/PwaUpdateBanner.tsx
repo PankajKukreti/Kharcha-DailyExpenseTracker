@@ -146,7 +146,7 @@ export function PwaUpdateBanner() {
     <div
       role="status"
       aria-live="polite"
-      className="fixed left-1/2 top-[max(12px,env(safe-area-inset-top))] z-[80] flex w-[calc(100%-24px)] max-w-[408px] -translate-x-1/2 items-center justify-between gap-3 rounded-[var(--radius-card)] border border-white/[0.14] bg-[#161B26]/95 px-4 py-2.5 text-ui text-ink-primary shadow-[0_12px_32px_rgba(0,0,0,0.65)] backdrop-blur-md"
+      className="fixed left-1/2 top-[max(12px,env(safe-area-inset-top))] z-[80] flex w-[calc(100%-24px)] max-w-[min(480px,92vw)] -translate-x-1/2 items-center justify-between gap-3 rounded-[var(--radius-card)] border border-white/[0.14] bg-[#161B26]/95 px-4 py-2.5 text-ui text-ink-primary shadow-[0_12px_32px_rgba(0,0,0,0.65)] backdrop-blur-md"
     >
       <span className="font-medium">New version ready</span>
       <div className="flex shrink-0 items-center gap-2">

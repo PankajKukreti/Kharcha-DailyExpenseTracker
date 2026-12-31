@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, Pencil, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, Pencil, X } from 'lucide-react';
 import {
   CategoryId,
   EXPENSE_CATEGORY_ORDER,
@@ -11,7 +11,7 @@ import {
 import { formatGroupedNumberInput, formatMoney, getCurrencySpec } from '../lib/currencies';
 import { formatReadableDate, ParsedTransaction } from '../lib/parser';
 import { useBodyScrollLock } from '../lib/useBodyScrollLock';
-import { OptionPickerSheet, PickerOption } from './OptionPickerSheet';
+import { OptionPickerList, PickerOption } from './OptionPickerSheet';
 
 interface VoiceConfirmSheetProps {
   parsed: ParsedTransaction;
@@ -163,7 +163,7 @@ export function VoiceConfirmSheet({
       onClick={onCancel}
     >
       <div
-        className="animate-sheet-up relative w-full max-w-[460px] overflow-hidden rounded-t-[var(--radius-sheet)] border border-[var(--border-subtle)] bg-[var(--surface-sheet)] pb-[max(20px,env(safe-area-inset-bottom))] shadow-[0_-18px_60px_rgba(0,0,0,0.65)] sm:rounded-[var(--radius-sheet)]"
+        className="animate-sheet-up relative w-full max-w-[min(540px,100vw)] overflow-hidden rounded-t-[var(--radius-sheet)] border-x border-t border-[var(--border-subtle)] bg-[var(--surface-sheet)] pb-[max(20px,env(safe-area-inset-bottom))] shadow-[0_-18px_60px_rgba(0,0,0,0.65)] sm:max-w-[500px] lg:max-w-[540px]"
         onClick={(e) => e.stopPropagation()}
         onTouchStart={(e) => {
           if (e.touches.length !== 1) return;
@@ -191,6 +191,58 @@ export function VoiceConfirmSheet({
         <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-white/[0.16]" aria-hidden="true" />
 
         <div className="px-4 pt-3 sm:px-5">
+          {openPicker ? (
+            <div className="animate-slide-from-right max-h-[68dvh] overflow-y-auto no-scrollbar pb-2">
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setOpenPicker(null)}
+                    aria-label="Back to confirmation"
+                    className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-ink-primary hover:bg-white/[0.12] active:scale-95"
+                  >
+                    <ChevronLeft className="h-[18px] w-[18px]" />
+                  </button>
+                  <h3 className="text-title font-semibold text-ink-primary">
+                    {openPicker === 'category' ? 'Category' : 'Payment mode'}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setOpenPicker(null)}
+                  aria-label="Close picker"
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-ink-muted hover:bg-white/[0.12] hover:text-ink-primary"
+                >
+                  <X className="h-[18px] w-[18px]" />
+                </button>
+              </div>
+              {openPicker === 'category' ? (
+                <OptionPickerList
+                  ariaLabel="Category"
+                  options={categoryOptions}
+                  selectedValue={draft.category === 'Income' ? 'Other' : draft.category}
+                  onSelect={(val) => {
+                    setDraft((prev) => ({ ...prev, category: val }));
+                    setOpenPicker(null);
+                  }}
+                />
+              ) : (
+                <OptionPickerList
+                  ariaLabel="Payment mode"
+                  options={paymentOptions}
+                  selectedValue={draft.paymentMode ?? ''}
+                  onSelect={(val) => {
+                    setDraft((prev) => ({
+                      ...prev,
+                      paymentMode: val === '' ? undefined : val,
+                    }));
+                    setOpenPicker(null);
+                  }}
+                />
+              )}
+            </div>
+          ) : (
+          <>
           {/* 1. IMPORTANT DATA FIRST: Amount + Item name */}
           <div className="flex items-center justify-between gap-3">
             <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-2.5">
@@ -407,33 +459,10 @@ export function VoiceConfirmSheet({
               )}
             </div>
           )}
+          </>
+          )}
         </div>
       </div>
-
-      {openPicker === 'category' && (
-        <OptionPickerSheet
-          title="Category"
-          options={categoryOptions}
-          selectedValue={draft.category === 'Income' ? 'Other' : draft.category}
-          onSelect={(val) => setDraft((prev) => ({ ...prev, category: val }))}
-          onClose={() => setOpenPicker(null)}
-        />
-      )}
-
-      {openPicker === 'payment' && (
-        <OptionPickerSheet
-          title="Payment mode"
-          options={paymentOptions}
-          selectedValue={draft.paymentMode ?? ''}
-          onSelect={(val) =>
-            setDraft((prev) => ({
-              ...prev,
-              paymentMode: val === '' ? undefined : val,
-            }))
-          }
-          onClose={() => setOpenPicker(null)}
-        />
-      )}
     </div>
   );
 }

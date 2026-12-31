@@ -2,7 +2,13 @@ import { useEffect, useState } from 'react';
 import { Bell, Check, Pencil } from 'lucide-react';
 import { getSmartEmoji } from '../data/categories';
 import { formatGroupedNumberInput, formatMoney, getCurrencySpec } from '../lib/currencies';
-import { getRepeatLabel, isRecurringRepeat, Reminder } from '../lib/reminders';
+import { toLocalDateISO } from '../lib/parser';
+import {
+  formatReminderDateLabel,
+  getRepeatLabel,
+  isRecurringRepeat,
+  Reminder,
+} from '../lib/reminders';
 
 interface DueReminderCardProps {
   reminder: Reminder;
@@ -52,14 +58,23 @@ export function DueReminderCard({
           </span>
           <div className="min-w-0">
             <p className="truncate text-ui font-semibold text-ink-primary">
-              Add {reminder.note} today?
+              {reminder.dueDate <= toLocalDateISO()
+                ? `Add ${reminder.note} today?`
+                : `Upcoming: ${reminder.note}`}
             </p>
             <p className="flex items-center gap-1.5 text-meta text-ink-muted">
               <Bell className="h-3 w-3 shrink-0 text-[var(--accent-text)]" />
               <span className="tabular-nums">
                 {formatMoney(reminder.amount, currency, { compact: true })}
               </span>
-              <span>· {isRecurringRepeat(reminder.repeat) ? getRepeatLabel(reminder.repeat) : 'Reminder'}</span>
+              <span>
+                ·{' '}
+                {reminder.dueDate <= toLocalDateISO()
+                  ? isRecurringRepeat(reminder.repeat)
+                    ? getRepeatLabel(reminder.repeat)
+                    : 'Reminder'
+                  : formatReminderDateLabel(reminder.dueDate)}
+              </span>
             </p>
           </div>
         </div>
@@ -113,16 +128,26 @@ export function DueReminderCard({
             </button>
           </div>
           {isRecurringRepeat(reminder.repeat) && (
-            <label className="flex cursor-pointer items-center gap-2 text-meta text-ink-secondary">
-              <input
-                type="checkbox"
-                checked={keepAsUsual}
-                onChange={(e) => setKeepAsUsual(e.target.checked)}
-                style={{ accentColor: 'var(--accent-bright)' }}
-                className="h-4 w-4 rounded"
-              />
+            <div className="flex items-center justify-between gap-2 pt-0.5 text-meta text-ink-secondary">
               <span>Save as new usual amount</span>
-            </label>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={keepAsUsual}
+                aria-label="Save as new usual amount"
+                onClick={() => setKeepAsUsual((v) => !v)}
+                style={keepAsUsual ? { backgroundColor: 'var(--accent)' } : undefined}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)] ${
+                  keepAsUsual ? '' : 'bg-white/[0.16]'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                    keepAsUsual ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
           )}
         </form>
       ) : (

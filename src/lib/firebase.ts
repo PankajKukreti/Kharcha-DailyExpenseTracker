@@ -27,7 +27,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { CategoryId, PaymentMode } from '../data/categories';
+import { CategoryId, PaymentMode, VALID_EXPENSE_CATEGORY_SET } from '../data/categories';
 import { AppSettings, Transaction } from './store';
 import { normalizeReminderRepeat, Reminder } from './reminders';
 
@@ -177,17 +177,7 @@ export async function signOutFromGoogle(): Promise<void> {
   await signOut(auth);
 }
 
-const VALID_CATEGORIES = new Set<string>([
-  'Subscriptions',
-  'Food',
-  'Health',
-  'Entertainment',
-  'Shopping',
-  'Transport',
-  'Groceries',
-  'Bills',
-  'Other',
-]);
+const VALID_CATEGORIES = VALID_EXPENSE_CATEGORY_SET;
 
 const VALID_PAYMENT_MODES = new Set<string>(['Cash', 'Card', 'UPI/Online', 'Bank']);
 

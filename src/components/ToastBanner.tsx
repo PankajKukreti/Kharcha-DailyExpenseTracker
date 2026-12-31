@@ -32,7 +32,7 @@ export function ToastBanner({
           borderColor: 'var(--accent-ring)',
           boxShadow: '0 14px 36px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.04)',
         }}
-        className="animate-toast-in pointer-events-auto flex w-full max-w-[400px] items-center justify-between gap-3 rounded-[var(--radius-card)] border bg-[#19202D]/98 px-4 py-3 backdrop-blur-md"
+        className="animate-toast-in pointer-events-auto flex w-full max-w-[min(460px,92vw)] items-center justify-between gap-3 rounded-[var(--radius-card)] border bg-[#19202D]/98 px-4 py-3 backdrop-blur-md"
       >
         <span className="flex min-w-0 items-start gap-2.5 text-body font-medium leading-snug text-ink-primary">
           {icon && <span className="mt-0.5 shrink-0">{icon}</span>}

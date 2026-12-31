@@ -150,7 +150,7 @@ export function VoiceDock({
 
       {/* Live floating pills & animated wave bars (collapses cleanly when idle to save space) */}
       {(isLive || isProcessing || Boolean(statusHint)) && (
-      <div className="pointer-events-none relative z-10 mb-2 flex w-full max-w-[440px] flex-col items-center gap-1.5">
+      <div className="pointer-events-none relative z-10 mb-2 flex w-full max-w-[min(480px,92vw)] flex-col items-center gap-1.5">
         {livePills.length > 0 && (isLive || isProcessing) && (
           <div className="flex flex-wrap items-center justify-center gap-1.5">
             {livePills.map((pill) => (
@@ -209,7 +209,7 @@ export function VoiceDock({
       )}
 
       {/* Balanced Dock: Personalize (left) | Voice Orb (center) | Keyboard (right) */}
-      <div className="pointer-events-auto relative z-10 flex w-full max-w-[340px] items-center justify-between">
+      <div className="pointer-events-auto relative z-10 flex w-full max-w-[min(400px,92vw)] items-center justify-between">
         <button
           type="button"
           onClick={onOpenPersonalize}
