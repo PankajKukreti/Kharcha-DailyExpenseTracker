@@ -167,7 +167,7 @@ export function HeroDashboard({
       aria-label="Monthly spending summary"
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className={`relative overflow-hidden rounded-[var(--radius-card)] border bg-[var(--surface-card)]/90 px-3.5 py-2.5 shadow-[0_18px_48px_rgba(0,0,0,0.45)] backdrop-blur-md sm:rounded-[var(--radius-sheet)] sm:p-4 ${
+      className={`relative overflow-hidden rounded-[var(--radius-card)] border bg-[var(--surface-card)]/90 px-4 py-3.5 shadow-[0_18px_48px_rgba(0,0,0,0.45)] backdrop-blur-md sm:rounded-[var(--radius-sheet)] sm:p-4 ${
         isCurrentMonth ? 'border-[var(--border-subtle)]' : 'border-[var(--accent-ring)]/40'
       } ${bumpClass}`}
     >
@@ -244,9 +244,10 @@ export function HeroDashboard({
               type="button"
               onClick={onJumpToCurrentMonth}
               style={{ color: 'var(--accent-text)', backgroundColor: 'var(--accent-soft)' }}
-              className="inline-flex min-h-[34px] shrink-0 items-center rounded-full px-3 text-meta font-semibold hover:opacity-90 active:scale-95 lg:hidden"
+              className="inline-flex min-h-[32px] shrink-0 items-center rounded-full px-2.5 text-meta font-semibold hover:opacity-90 active:scale-95 lg:hidden"
             >
-              {t(language, 'backToThisMonth')}
+              <span className="sm:hidden">This mo</span>
+              <span className="hidden sm:inline">{t(language, 'backToThisMonth')}</span>
             </button>
           )}
           {onToggleMobileExpand && (
@@ -254,9 +255,16 @@ export function HeroDashboard({
               type="button"
               onClick={onToggleMobileExpand}
               aria-expanded={mobileExpanded}
-              className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-full bg-white/[0.07] px-3 text-meta font-medium text-ink-secondary hover:bg-white/[0.13] active:scale-95 lg:hidden"
+              aria-label={mobileExpanded ? t(language, 'hideDetails') : t(language, 'details')}
+              className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-full bg-white/[0.07] px-2.5 text-meta font-medium text-ink-secondary hover:bg-white/[0.13] active:scale-95 lg:hidden"
             >
-              <span>{mobileExpanded ? t(language, 'hideDetails') : t(language, 'details')}</span>
+              {!isCurrentMonth ? (
+                <span className="hidden sm:inline">
+                  {mobileExpanded ? t(language, 'hideDetails') : t(language, 'details')}
+                </span>
+              ) : (
+                <span>{mobileExpanded ? t(language, 'hideDetails') : t(language, 'details')}</span>
+              )}
               {mobileExpanded ? (
                 <ChevronUp className="h-3.5 w-3.5" />
               ) : (
@@ -267,21 +275,40 @@ export function HeroDashboard({
         </div>
       </div>
 
-      {/* Row 2: Hero Spent amount (clean single-line) + reserved right slot for budget % (zero layout shift!) */}
+      {/* Row 2: Hero Spent amount (tappable on mobile to toggle Details, single-line with budget) + reserved right slot */}
       <div className="mt-1 flex items-center justify-between gap-2">
-        <div
-          key={`amt-${monthPrefix}`}
-          className={`flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 ${slideClass}`}
-        >
-          <p className="text-[clamp(1.5rem,6vw,2.5rem)] font-bold leading-[1.08] tracking-[-0.03em] text-ink-primary tabular-nums lg:text-[2.5rem]">
-            {formatMoney(spentThisMonth, currency, { compact: true })}
-          </p>
-          {hasBudget && (
-            <span className="whitespace-nowrap text-ui font-medium text-ink-muted tabular-nums">
-              {t(language, 'ofLabel')} {formatMoney(monthlyBudget, currency, { compact: true })}
+        {onToggleMobileExpand ? (
+          <button
+            type="button"
+            key={`amt-${monthPrefix}`}
+            onClick={onToggleMobileExpand}
+            aria-expanded={mobileExpanded}
+            className={`flex min-w-0 cursor-pointer flex-nowrap items-baseline gap-x-1.5 text-left lg:pointer-events-none lg:cursor-default ${slideClass}`}
+          >
+            <span className="whitespace-nowrap text-[clamp(1.375rem,5.4vw,2.5rem)] font-bold leading-[1.08] tracking-[-0.03em] text-ink-primary tabular-nums lg:text-[2.5rem]">
+              {formatMoney(spentThisMonth, currency, { compact: true })}
             </span>
-          )}
-        </div>
+            {hasBudget && (
+              <span className="whitespace-nowrap text-meta font-medium text-ink-muted tabular-nums sm:text-ui">
+                {t(language, 'ofLabel')} {formatMoney(monthlyBudget, currency, { compact: true })}
+              </span>
+            )}
+          </button>
+        ) : (
+          <div
+            key={`amt-${monthPrefix}`}
+            className={`flex min-w-0 flex-nowrap items-baseline gap-x-1.5 ${slideClass}`}
+          >
+            <p className="whitespace-nowrap text-[clamp(1.375rem,5.4vw,2.5rem)] font-bold leading-[1.08] tracking-[-0.03em] text-ink-primary tabular-nums lg:text-[2.5rem]">
+              {formatMoney(spentThisMonth, currency, { compact: true })}
+            </p>
+            {hasBudget && (
+              <span className="whitespace-nowrap text-meta font-medium text-ink-muted tabular-nums sm:text-ui">
+                {t(language, 'ofLabel')} {formatMoney(monthlyBudget, currency, { compact: true })}
+              </span>
+            )}
+          </div>
+        )}
 
         {/* Desktop reserved right-side readout for budget % — fades in without shifting ANY line */}
         {hasBudget && (
@@ -381,78 +408,82 @@ export function HeroDashboard({
         </div>
       </div>
 
+      {/* Always-visible slim budget progress bar (gives mobile calm color & anchor even when Details is collapsed) */}
+      {hasBudget && (
+        <div
+          ref={budgetBarRef}
+          className="group relative mt-2"
+          onMouseEnter={() => {
+            clearPctTimer();
+            setShowBudgetPct(true);
+          }}
+          onMouseLeave={() => {
+            clearPctTimer();
+            setShowBudgetPct(false);
+          }}
+        >
+          <button
+            type="button"
+            onClick={handleToggleBudgetPct}
+            onFocus={() => {
+              clearPctTimer();
+              setShowBudgetPct(true);
+            }}
+            onBlur={() => {
+              clearPctTimer();
+              setShowBudgetPct(false);
+            }}
+            aria-label={
+              isOverBudget
+                ? `Budget ${rawPct}% used, ${overPct}% over. Tap to show above`
+                : `Budget ${rawPct}% used, ${leftPct}% left. Tap to show above`
+            }
+            className="flex w-full cursor-pointer items-center py-1 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-ring)] rounded-full"
+          >
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+              <div
+                className="h-full rounded-full transition-[width] duration-300"
+                style={{
+                  width: `${Math.max(spentRatio > 0 ? 4 : 0, Math.round(spentRatio * 100))}%`,
+                  background: isOverBudget
+                    ? 'linear-gradient(90deg, #F59E0B, #FBBF24)'
+                    : spentRatio > 0.78
+                      ? 'linear-gradient(90deg, #F97316, #FBBF24)'
+                      : 'linear-gradient(90deg, var(--orb-1), var(--orb-2))',
+                }}
+              />
+            </div>
+          </button>
+        </div>
+      )}
+
       {/* Collapsible details section smoothly squeezed/expanded inside the SAME card */}
       <div className="summary-accordion" data-open={mobileExpanded}>
         <div className="summary-accordion-inner">
-          {isCurrentMonth && spentLastMonth > 0 && spentThisMonth > 0 && (
-            <p className="mt-1.5 text-meta font-medium tabular-nums text-ink-muted">
-              {spentThisMonth === spentLastMonth ? (
-                'Same as last month'
-              ) : (
-                <>
-                  <span
-                    className={spentThisMonth < spentLastMonth ? 'text-[#34D399]' : 'text-ink-secondary'}
-                  >
-                    {formatMoney(Math.abs(spentThisMonth - spentLastMonth), currency, { compact: true })}
-                  </span>{' '}
-                  {spentThisMonth < spentLastMonth ? 'less than last month' : 'more than last month'}
-                </>
-              )}
-            </p>
-          )}
+          {isCurrentMonth &&
+            spentLastMonth > 0 &&
+            spentThisMonth > 0 &&
+            (new Date().getDate() > 5 || spentThisMonth >= spentLastMonth) && (
+              <p className="mt-1.5 text-meta font-medium tabular-nums text-ink-muted">
+                {spentThisMonth === spentLastMonth ? (
+                  'Same as last month'
+                ) : (
+                  <>
+                    <span
+                      className={spentThisMonth < spentLastMonth ? 'text-[#34D399]' : 'text-ink-secondary'}
+                    >
+                      {formatMoney(Math.abs(spentThisMonth - spentLastMonth), currency, { compact: true })}
+                    </span>{' '}
+                    {spentThisMonth < spentLastMonth ? 'less than last month' : 'more than last month'}
+                  </>
+                )}
+              </p>
+            )}
 
           {spentThisMonth === 0 && !hasBudget && (
             <p className="mt-2 text-meta text-ink-muted">
               {isCurrentMonth ? t(language, 'noSpendingYet') : t(language, 'noSpendingMonth')}
             </p>
-          )}
-
-          {hasBudget && (
-            <div
-              ref={budgetBarRef}
-              className="group relative mt-1.5"
-              onMouseEnter={() => {
-                clearPctTimer();
-                setShowBudgetPct(true);
-              }}
-              onMouseLeave={() => {
-                clearPctTimer();
-                setShowBudgetPct(false);
-              }}
-            >
-              <button
-                type="button"
-                onClick={handleToggleBudgetPct}
-                onFocus={() => {
-                  clearPctTimer();
-                  setShowBudgetPct(true);
-                }}
-                onBlur={() => {
-                  clearPctTimer();
-                  setShowBudgetPct(false);
-                }}
-                aria-label={
-                  isOverBudget
-                    ? `Budget ${rawPct}% used, ${overPct}% over. Tap to show above`
-                    : `Budget ${rawPct}% used, ${leftPct}% left. Tap to show above`
-                }
-                className="flex w-full cursor-pointer items-center py-1.5 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-ring)] rounded-full"
-              >
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
-                  <div
-                    className="h-full rounded-full transition-[width] duration-300"
-                    style={{
-                      width: `${Math.max(spentRatio > 0 ? 4 : 0, Math.round(spentRatio * 100))}%`,
-                      background: isOverBudget
-                        ? 'linear-gradient(90deg, #F59E0B, #FBBF24)'
-                        : spentRatio > 0.78
-                          ? 'linear-gradient(90deg, #F97316, #FBBF24)'
-                          : 'linear-gradient(90deg, var(--orb-1), var(--orb-2))',
-                    }}
-                  />
-                </div>
-              </button>
-            </div>
           )}
 
           {/* Clean uncrowded bottom row: compact single-line Today & Budget left pairs */}

@@ -3,9 +3,58 @@ export interface VersionLogEntry {
   items: string[];
 }
 
+// Shared helper formatting the build timestamp in the user's local timezone (with date fallback)
+export function formatBuildDateTime(): string {
+  try {
+    if (typeof __BUILD_TIMESTAMP__ === 'string' && __BUILD_TIMESTAMP__) {
+      const dt = new Date(__BUILD_TIMESTAMP__);
+      if (!Number.isNaN(dt.getTime())) {
+        return dt.toLocaleString(undefined, {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+          hour: 'numeric',
+          minute: '2-digit',
+        });
+      }
+    }
+  } catch {
+    // Fallback to build date string below
+  }
+  return typeof __BUILD_DATE__ === 'string' ? __BUILD_DATE__ : '';
+}
+
 // Single source of truth for Version History & Future List (shown in Settings -> Version)
 // Keep entries short, user-facing feature names so anyone can scan what changed.
 export const VERSION_HISTORY: ReadonlyArray<VersionLogEntry> = [
+  {
+    version: '11.9.1',
+    items: [
+      'Filter sheet totals and counts now match the currently viewed month (with the month name shown right in the header)',
+      'Clearer past-month shortcut label on small phones ("This mo" instead of "Today")',
+      'Improved voice note parsing when the amount comes after the note or without "with" (like "burger with note for party 150")',
+      'Version info in Settings and Version History now shows the exact local update date and time',
+    ],
+  },
+  {
+    version: '11.9.0',
+    items: [
+      'Optional searchable Note/Tag field on expenses (plus voice like "burger 150 with note for party"), searchable in both the Search bar and Voice Orb',
+      'One compact Filter button to show only selected categories (like Food + Household) or hide specific ones (like Investments) with a live total preview',
+      'Smarter Policy & insurance detection (Policy Kid routes to Kids & Family; others to Bills & Utilities unless health/medical)',
+      'Zero-empty shortcut pills (only items you actually logged show up), softer Search focus dim/blur backdrop, and cleaner related items header',
+      'Polished mobile Home & Hero (tap amount to open Details, cleaner past-month header, no misleading early-month comparison), A–Z Category picker (Other last), habit-first Personalize grid, matched Settings text, and crisp clickable Recap Next/Done button',
+    ],
+  },
+  {
+    version: '11.8.4',
+    items: [
+      'Fixed shortcut pills (like Gym) mixing unrelated same-category items into main results — related items now live separately in the dashed More in <Category> card, and All months · shows clearly whenever results include another month',
+      'Richer, calmer mobile home view: slim budget bar and multi-color category strip stay visible even when Details is collapsed (tap to expand full breakdown), subtle category color dots on filter pills, roomier card spacing, and softer outlined Add button on due reminders',
+      'Clearer mobile header recap hint (shows the recap year beside the greeting)',
+      'Cleaned up Settings: Save as sheet now matches the other backup rows neutrally, and Ask when unsure fits cleanly without a wrapped word',
+    ],
+  },
   {
     version: '11.8.3',
     items: [

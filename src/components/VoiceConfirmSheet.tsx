@@ -139,10 +139,16 @@ export function VoiceConfirmSheet({
 
   const categoryOptions = useMemo<ReadonlyArray<PickerOption<CategoryId>>>(
     () =>
-      EXPENSE_CATEGORY_ORDER.map((id) => {
-        const c = getCategoryMeta(id);
-        return { value: id, label: c.label, leading: c.emoji };
-      }),
+      [...EXPENSE_CATEGORY_ORDER]
+        .sort((a, b) => {
+          if (a === 'Other') return 1;
+          if (b === 'Other') return -1;
+          return getCategoryMeta(a).label.localeCompare(getCategoryMeta(b).label);
+        })
+        .map((id) => {
+          const c = getCategoryMeta(id);
+          return { value: id, label: c.label, leading: c.emoji };
+        }),
     []
   );
 
@@ -383,6 +389,11 @@ export function VoiceConfirmSheet({
               <ChevronDown className="h-3.5 w-3.5 opacity-75" aria-hidden="true" />
             </button>
           </div>
+          {draft.memo && (
+            <p className="mt-2 truncate px-0.5 text-meta text-ink-secondary">
+              Note: <span className="text-ink-primary">{draft.memo}</span>
+            </p>
+          )}
 
           {/* 3. Primary Actions */}
           <div className="mt-3.5 grid grid-cols-[1fr_auto_auto] gap-2">

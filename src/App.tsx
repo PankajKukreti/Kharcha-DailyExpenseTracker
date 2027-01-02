@@ -12,6 +12,7 @@ import {
   Mic,
   Search,
   Settings,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Undo2,
@@ -116,6 +117,7 @@ import { useInstallPrompt } from './lib/useInstallPrompt';
 import { useVoiceRecognition } from './lib/useVoiceRecognition';
 import { speakText, stopSpeaking, tryAnswerInAppQuestion } from './lib/voiceAssistant';
 import { CategoryBar } from './components/CategoryBar';
+import { CategoryFilterSheet } from './components/CategoryFilterSheet';
 import { DesktopInsightsPanel } from './components/DesktopInsightsPanel';
 import { DueReminderCard } from './components/DueReminderCard';
 import { HeroDashboard } from './components/HeroDashboard';
@@ -300,6 +302,9 @@ export default function App() {
   const [listSlideDir, setListSlideDir] = useState<'prev' | 'next' | 'none'>('none');
   const [activeFilter, setActiveFilter] = useState<string>('All');
   const [selectedPills, setSelectedPills] = useState<string[]>([]);
+  const [includedCategories, setIncludedCategories] = useState<CategoryId[]>([]);
+  const [excludedCategories, setExcludedCategories] = useState<CategoryId[]>([]);
+  const [showCategoryFilterSheet, setShowCategoryFilterSheet] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const [filterEdgeFade, setFilterEdgeFade] = useState({ left: false, right: false });
@@ -1747,6 +1752,7 @@ export default function App() {
         category: entry.category,
         paymentMode: entry.paymentMode,
         note: entry.note,
+        ...(entry.memo ? { memo: entry.memo } : {}),
         date: entry.date,
       });
     },
@@ -1758,11 +1764,16 @@ export default function App() {
       setManualDraft(null);
       if (existingId) {
         const previous = stateRef.current.transactions.find((t) => t.id === existingId) ?? null;
-        const updatedTx = previous ? { ...previous, ...payload } : null;
+        const mergeUpdated = (t: Transaction): Transaction => {
+          const next: Transaction = { ...t, ...payload };
+          if (!payload.memo) delete next.memo;
+          return next;
+        };
+        const updatedTx = previous ? mergeUpdated(previous) : null;
         setState((prev) => ({
           ...prev,
           transactions: prev.transactions.map((t) =>
-            t.id === existingId ? { ...t, ...payload } : t
+            t.id === existingId ? mergeUpdated(t) : t
           ),
         }));
         if (updatedTx && userRef.current) {
@@ -2399,24 +2410,40 @@ export default function App() {
     return () => window.cancelAnimationFrame(raf);
   }, [activeFilter, searchQuery, selectedPills.length, tempCategoryTab, updateFilterEdgeFade]);
 
-  // Cap personalized item pills so TOTAL pills in the row NEVER exceed 10 (no endless horizontal scroll!)
+  // Zero-empty shortcut pills: ONLY show quick items that have >= 1 direct match in saved entries!
   const personalizedChips = useMemo(() => {
     const remainingSlots = Math.max(0, MAX_TOTAL_PILLS - visibleFilterTabs.length);
-    if (remainingSlots === 0) return [];
+    if (remainingSlots === 0 || state.transactions.length === 0) return [];
     const out: string[] = [];
     const seen = new Set<string>();
     for (const items of Object.values(state.settings.customQuickItems ?? {})) {
       if (!Array.isArray(items)) continue;
       for (const item of items) {
-        const key = item.trim().toLowerCase();
+        const clean = item.trim();
+        const key = clean.toLowerCase();
         if (!key || seen.has(key)) continue;
         seen.add(key);
-        out.push(item.trim());
+        const hasRealEntry = state.transactions.some(
+          (tx) => classifySearchMatch(tx, clean) === 'direct'
+        );
+        if (!hasRealEntry) continue;
+        out.push(clean);
         if (out.length >= remainingSlots) return out;
       }
     }
     return out;
-  }, [state.settings.customQuickItems, visibleFilterTabs.length]);
+  }, [state.settings.customQuickItems, state.transactions, visibleFilterTabs.length]);
+
+  // Auto-prune any active shortcut pill if editing/deleting its entries drops it to 0 direct matches
+  useEffect(() => {
+    if (selectedPills.length === 0) return;
+    const valid = selectedPills.filter((pill) =>
+      state.transactions.some((tx) => classifySearchMatch(tx, pill) === 'direct')
+    );
+    if (valid.length !== selectedPills.length) {
+      setSelectedPills(valid);
+    }
+  }, [selectedPills, state.transactions]);
 
   // Parent categories linked to currently selected item pills (4th visual state: outline ring)
   const relatedParentCategories = useMemo(() => {
@@ -2544,11 +2571,29 @@ export default function App() {
           else if (tier === 'related') related.push(tx);
           continue;
         }
-        // Shortcut chips behave identically to typing them in Search (scan ALL months)
+        // Shortcut chips match directly first; related category items live separately in the dashed card
         if (selectedPills.length > 0) {
-          const matchesAnyPill = selectedPills.some((pill) => smartSearchMatches(tx, pill));
-          if (!matchesAnyPill) continue;
-          direct.push(tx);
+          let hasDirect = false;
+          let hasRelated = false;
+          for (const pill of selectedPills) {
+            const tier = classifySearchMatch(tx, pill);
+            if (tier === 'direct') {
+              hasDirect = true;
+              break;
+            }
+            if (tier === 'related') {
+              hasRelated = true;
+            }
+          }
+          if (hasDirect) direct.push(tx);
+          else if (hasRelated) related.push(tx);
+          continue;
+        }
+        // Multi-select include / exclude filter sheet (e.g. Food + Household, or Hide Investments)
+        if (includedCategories.length > 0 && !includedCategories.includes(tx.category)) {
+          continue;
+        }
+        if (excludedCategories.includes(tx.category)) {
           continue;
         }
         // Match the Hero card month so All / Transport / Food totals always match the month summary above
@@ -2560,7 +2605,8 @@ export default function App() {
         if (
           activeFilter !== 'All' &&
           activeFilter !== 'Today' &&
-          activeFilter !== 'This Week'
+          activeFilter !== 'This Week' &&
+          includedCategories.length === 0
         ) {
           const resolvedFilter = resolveCategoryFromLabelOrId(activeFilter) ?? activeFilter;
           if (tx.category !== resolvedFilter) continue;
@@ -2569,7 +2615,18 @@ export default function App() {
       }
 
       return { directTransactions: direct, relatedTransactions: related };
-    }, [activeFilter, currentMonth, searchQuery, selectedMonth, selectedPills, state.transactions]);
+    }, [
+      activeFilter,
+      currentMonth,
+      excludedCategories,
+      includedCategories,
+      searchQuery,
+      selectedMonth,
+      selectedPills,
+      state.transactions,
+    ]);
+
+  const hasCustomCategoryFilter = includedCategories.length > 0 || excludedCategories.length > 0;
 
   const relatedSectionLabel = useMemo(() => {
     if (relatedSearchTransactions.length === 0) return 'Related items';
@@ -2941,8 +2998,11 @@ export default function App() {
                       style={{ backgroundColor: 'var(--accent-bright)' }}
                       aria-hidden="true"
                     />
-                    <span className="truncate text-meta font-medium text-ink-secondary group-hover:text-ink-primary sm:text-ui">
+                    <span className="hidden truncate text-meta font-medium text-ink-secondary group-hover:text-ink-primary sm:inline sm:text-ui">
                       {regionalGreeting || `${reviewYear} recap`}
+                    </span>
+                    <span className="truncate text-meta font-medium text-ink-secondary group-hover:text-ink-primary sm:hidden">
+                      {yearInReviewData.isSingleMonth ? yearInReviewData.singleMonthLabel : reviewYear}
                     </span>
                     <span className="hidden truncate text-meta text-ink-muted md:inline">
                       · {yearInReviewData.isSingleMonth ? yearInReviewData.singleMonthLabel : `${reviewYear} recap`}
@@ -2950,6 +3010,7 @@ export default function App() {
                   </div>
                   <span className="inline-flex shrink-0 items-center gap-0.5 text-meta font-medium text-ink-secondary transition-colors group-hover:text-ink-primary">
                     <span className="hidden sm:inline">View recap</span>
+                    <span className="sm:hidden">Recap</span>
                     <ChevronRight className="h-3.5 w-3.5 opacity-70 transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true" />
                   </span>
                 </button>
@@ -3000,7 +3061,7 @@ export default function App() {
         )}
 
         {/* Responsive Content Grid — fluid across mobile, tablet, laptop, and desktop */}
-        <div className="grid grid-cols-1 gap-2.5 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(360px,430px)_minmax(0,1fr)] xl:grid-cols-[minmax(380px,460px)_minmax(0,1fr)] lg:items-stretch lg:gap-8">
+        <div className="grid grid-cols-1 gap-3.5 sm:gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(360px,430px)_minmax(0,1fr)] xl:grid-cols-[minmax(380px,460px)_minmax(0,1fr)] lg:items-stretch lg:gap-8">
           <div className="no-scrollbar min-w-0 lg:min-h-0 lg:overflow-y-auto lg:pb-[calc(var(--dock-clearance,168px)+36px)]">
             {/* Single unified summary card (no stacked Hide details + Spent boxes!) */}
             <HeroDashboard
@@ -3074,6 +3135,19 @@ export default function App() {
 
           {/* Right column: search & pills stay pinned on desktop while ONLY the expense list scrolls */}
           <div className="flex min-w-0 flex-col gap-2 lg:min-h-0 lg:h-full lg:gap-3">
+            {/* Search focus scrim (iOS Spotlight / MD3): softly dims & blurs back entries while dropdown is open */}
+            {searchFocused && (
+              <div
+                aria-hidden="true"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  setSearchFocused(false);
+                  searchInputRef.current?.blur();
+                }}
+                className="fixed inset-0 z-10 bg-black/45 backdrop-blur-[4px] animate-fade-in"
+              />
+            )}
+
             {/* Search bar wrapped as a true search form (prevents autofill/password strips & red underlines) */}
             <div className="relative z-20">
               <form
@@ -3118,19 +3192,21 @@ export default function App() {
                   onChange={(e) => {
                     const nextVal = e.target.value;
                     setSearchQuery(nextVal);
-                    if (nextVal.trim() && activeFilter !== 'All') {
+                    if (nextVal.trim() && (activeFilter !== 'All' || hasCustomCategoryFilter)) {
                       setActiveFilter('All');
                       setSelectedPills([]);
+                      setIncludedCategories([]);
+                      setExcludedCategories([]);
                     }
                   }}
                   placeholder={t(lang, 'searchPlaceholder')}
                   aria-label="Search transactions"
-                  className={`min-h-[48px] w-full rounded-[14px] border bg-[#161B26] pl-12 text-body font-medium text-ink-primary shadow-[0_8px_24px_rgba(0,0,0,0.34)] placeholder:text-ink-muted focus:outline-none [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden ${
+                  className={`min-h-[48px] w-full rounded-[14px] border bg-[#161B26] pl-12 text-body font-medium text-ink-primary placeholder:text-ink-muted focus:outline-none [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden ${
                     searchQuery ? 'pr-12' : 'pr-4'
                   } ${
                     searchFocused || searchQuery
-                      ? 'border-[var(--accent-bright)] ring-2 ring-[var(--accent-soft)]'
-                      : 'border-white/[0.16]'
+                      ? 'border-white/25 shadow-2xl'
+                      : 'border-white/[0.14] shadow-[0_8px_24px_rgba(0,0,0,0.34)]'
                   }`}
                 />
                 <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1">
@@ -3160,7 +3236,7 @@ export default function App() {
                   <div
                     role="listbox"
                     aria-label="Search suggestions"
-                    className="no-scrollbar animate-fade-in absolute inset-x-0 top-full mt-2 max-h-[min(380px,52vh)] overflow-y-auto overscroll-contain rounded-2xl border border-white/[0.16] bg-[#151A25]/98 shadow-[0_24px_64px_rgba(0,0,0,0.85)] backdrop-blur-xl"
+                    className="no-scrollbar animate-fade-in absolute inset-x-0 top-full mt-2 max-h-[min(380px,52vh)] overflow-y-auto overscroll-contain rounded-2xl border border-white/[0.14] bg-[#151A25]/96 shadow-2xl backdrop-blur-xl"
                   >
                     {searchSuggestions.map((item) => (
                       <button
@@ -3256,8 +3332,40 @@ export default function App() {
                 )}
             </div>
 
-            {/* Filter pills with smooth edge fade cue when more pills scroll off-screen */}
-            <div className="relative min-w-0">
+            {/* Pinned small Filter button (multi-select include/exclude sheet) + scrollable pills */}
+            <div className="flex min-w-0 items-center gap-1.5">
+              <button
+                type="button"
+                aria-label="Filter categories"
+                aria-pressed={hasCustomCategoryFilter}
+                onClick={() => {
+                  setMobileSummaryExpanded(false);
+                  setShowCategoryFilterSheet(true);
+                }}
+                style={
+                  hasCustomCategoryFilter
+                    ? {
+                        backgroundColor: 'var(--accent-soft)',
+                        color: 'var(--accent-text)',
+                        boxShadow: 'inset 0 0 0 1px var(--accent-ring)',
+                      }
+                    : undefined
+                }
+                className={`inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-full px-2.5 text-meta font-medium transition-colors active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)] ${
+                  hasCustomCategoryFilter
+                    ? 'font-semibold'
+                    : 'bg-white/[0.06] text-ink-secondary hover:bg-white/[0.12] hover:text-ink-primary'
+                }`}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                {hasCustomCategoryFilter && (
+                  <span className="tabular-nums">
+                    {includedCategories.length + excludedCategories.length}
+                  </span>
+                )}
+              </button>
+
+            <div className="relative min-w-0 flex-1">
             <div
               ref={filterStripRef}
               role="tablist"
@@ -3291,9 +3399,36 @@ export default function App() {
               }}
               className="no-scrollbar flex w-full min-w-0 touch-pan-x overscroll-x-contain items-center gap-1.5 overflow-x-auto pb-0.5 pr-1 [-webkit-overflow-scrolling:touch]"
             >
+              {hasCustomCategoryFilter && !searchQuery.trim() && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (filterDragRef.current.moved) return;
+                    setIncludedCategories([]);
+                    setExcludedCategories([]);
+                  }}
+                  style={{
+                    backgroundColor: 'var(--accent-soft)',
+                    color: 'var(--accent-text)',
+                    boxShadow: 'inset 0 0 0 1px var(--accent-ring)',
+                  }}
+                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full pl-3 pr-2 text-meta font-semibold active:scale-95"
+                >
+                  <span>
+                    {includedCategories.length > 0
+                      ? `${includedCategories.slice(0, 2).map((c) => getCategoryMeta(c).shortLabel ?? getCategoryMeta(c).label).join(' + ')}${includedCategories.length > 2 ? ` +${includedCategories.length - 2}` : ''}`
+                      : `Hiding ${excludedCategories.slice(0, 1).map((c) => getCategoryMeta(c).shortLabel ?? getCategoryMeta(c).label).join('')}${excludedCategories.length > 1 ? ` +${excludedCategories.length - 1}` : ''}`}
+                  </span>
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
+
               {visibleFilterTabs.map((tab) => {
                 const active =
-                  activeFilter === tab && !searchQuery.trim() && selectedPills.length === 0;
+                  activeFilter === tab &&
+                  !searchQuery.trim() &&
+                  selectedPills.length === 0 &&
+                  !hasCustomCategoryFilter;
                 const isRelatedParent =
                   !active &&
                   !searchQuery.trim() &&
@@ -3320,6 +3455,8 @@ export default function App() {
                         if (filterDragRef.current.moved) return;
                         setSearchQuery('');
                         setSelectedPills([]);
+                        setIncludedCategories([]);
+                        setExcludedCategories([]);
                         setActiveFilter(active && tab !== 'All' ? 'All' : tab);
                         setMobileSummaryExpanded(false);
                       }}
@@ -3332,7 +3469,7 @@ export default function App() {
                             }
                           : undefined
                       }
-                      className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-full px-3 text-meta font-medium transition-all duration-150 ease-out active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-bright)] ${
+                      className={`inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-meta font-medium transition-all duration-150 ease-out active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-bright)] ${
                         active
                           ? 'bg-white text-[#0F172A] shadow-sm'
                           : isRelatedParent
@@ -3340,7 +3477,14 @@ export default function App() {
                             : 'bg-white/[0.06] text-ink-secondary hover:bg-white/[0.12] hover:text-ink-primary'
                       }`}
                     >
-                      {display}
+                      {!active && tab !== 'All' && tab !== 'Today' && tab !== 'This Week' && (
+                        <span
+                          aria-hidden="true"
+                          className="h-1.5 w-1.5 shrink-0 rounded-full opacity-90"
+                          style={{ backgroundColor: getCategoryMeta(tab as CategoryId).color }}
+                        />
+                      )}
+                      <span>{display}</span>
                     </button>
                   </Fragment>
                 );
@@ -3454,6 +3598,7 @@ export default function App() {
               />
             )}
             </div>
+            </div>
 
             {/* Scrollable transaction list region (full-height swipe zone even when empty/filtered card is short) */}
             <div
@@ -3514,8 +3659,8 @@ export default function App() {
               ) : filteredTransactions.length === 0 && relatedSearchTransactions.length === 0 ? (
                 <div className="px-4 py-7 text-center">
                   <p className="mb-1 text-badge font-medium uppercase tracking-[0.06em] text-ink-muted tabular-nums">
-                    {selectedMonth !== currentMonth &&
-                      (Boolean(searchQuery.trim()) || selectedPills.length > 0)
+                    {(Boolean(searchQuery.trim()) || selectedPills.length > 0) &&
+                    state.transactions.some((tx) => !tx.date.startsWith(selectedMonth))
                       ? `All months · 0 ${t(lang, 'entries')}`
                       : `0 ${t(lang, 'entries')}`}
                   </p>
@@ -3552,14 +3697,17 @@ export default function App() {
                         onClick={() => {
                           setActiveFilter('All');
                           setSelectedPills([]);
+                          setIncludedCategories([]);
+                          setExcludedCategories([]);
                           setSearchQuery('');
                         }}
-                        style={{ backgroundColor: 'var(--accent)' }}
-                        className="inline-flex min-h-[40px] items-center justify-center rounded-full px-5 text-ui font-semibold text-white transition-opacity hover:opacity-90 active:scale-95"
+                        className="inline-flex min-h-[40px] items-center justify-center rounded-full border border-white/[0.16] bg-white/[0.08] px-5 text-ui font-medium text-ink-primary transition-colors hover:bg-white/[0.14] active:scale-95"
                       >
-                        {searchQuery.trim() || selectedPills.length > 0
+                        {searchQuery.trim()
                           ? 'Clear search'
-                          : t(lang, 'showAll')}
+                          : selectedPills.length > 0 || hasCustomCategoryFilter
+                            ? 'Clear filter'
+                            : t(lang, 'showAll')}
                       </button>
                     ) : (
                       <button
@@ -3567,9 +3715,10 @@ export default function App() {
                         onClick={() => {
                           setSelectedMonth(currentMonth);
                           setActiveFilter('All');
+                          setIncludedCategories([]);
+                          setExcludedCategories([]);
                         }}
-                        style={{ backgroundColor: 'var(--accent)' }}
-                        className="inline-flex min-h-[40px] items-center justify-center rounded-full px-5 text-ui font-semibold text-white transition-opacity hover:opacity-90 active:scale-95"
+                        className="inline-flex min-h-[40px] items-center justify-center rounded-full border border-white/[0.16] bg-white/[0.08] px-5 text-ui font-medium text-ink-primary transition-colors hover:bg-white/[0.14] active:scale-95"
                       >
                         {t(lang, 'backToThisMonth')}
                       </button>
@@ -3601,8 +3750,9 @@ export default function App() {
                           </span>
                           {idx === 0 && (
                             <span className="shrink-0 text-badge font-medium text-ink-muted tabular-nums">
-                              {selectedMonth !== currentMonth &&
-                                (Boolean(searchQuery.trim()) || selectedPills.length > 0) && (
+                              {hasCustomCategoryFilter && <span className="mr-1">Filtered ·</span>}
+                              {(Boolean(searchQuery.trim()) || selectedPills.length > 0) &&
+                                filteredTransactions.some((item) => !item.date.startsWith(selectedMonth)) && (
                                   <span className="mr-1">All months ·</span>
                                 )}
                               {filteredTransactions.length}{' '}
@@ -3707,12 +3857,20 @@ export default function App() {
                               </span>
                             )}
                           </div>
-                          <div className="mt-0.5 flex items-center gap-1.5 text-meta text-ink-muted">
-                            <span className="truncate font-medium text-ink-secondary">
+                          <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-meta text-ink-muted">
+                            <span className="shrink-0 font-medium text-ink-secondary">
                               {searchQuery.trim()
                                 ? renderHighlightedMatch(meta.label, searchQuery)
                                 : meta.label}
                             </span>
+                            {tx.memo && (
+                              <span className="truncate text-ink-muted">
+                                ·{' '}
+                                {searchQuery.trim()
+                                  ? renderHighlightedMatch(tx.memo, searchQuery)
+                                  : tx.memo}
+                              </span>
+                            )}
                           </div>
                         </div>
 
@@ -3751,21 +3909,18 @@ export default function App() {
             )}
 
             {/* Visually distinct separate dashed card for same-category suggestions (excluded from direct match total) */}
-            {searchQuery.trim() && relatedSearchTransactions.length > 0 && (
+            {(Boolean(searchQuery.trim()) || selectedPills.length > 0) &&
+              relatedSearchTransactions.length > 0 && (
               <section
                 aria-label={relatedSectionLabel}
                 className="overflow-hidden rounded-[var(--radius-card)] border border-dashed border-white/[0.14] bg-white/[0.02]"
               >
                 <div className="flex items-center justify-between gap-2 border-b border-dashed border-white/[0.1] bg-white/[0.03] px-4 py-1.5">
-                  <span className="truncate text-badge font-semibold uppercase tracking-[0.06em] text-ink-secondary">
+                  <span className="min-w-0 truncate text-badge font-semibold uppercase tracking-[0.06em] text-ink-secondary">
                     {relatedSectionLabel}
                   </span>
-                  <span className="shrink-0 text-badge font-medium text-ink-muted tabular-nums">
-                    {filteredTransactions.length === 0
-                      ? selectedMonth !== currentMonth
-                        ? `All months · 0 direct matches · ${relatedSearchTransactions.length} related`
-                        : `0 direct matches · ${relatedSearchTransactions.length} related`
-                      : `${relatedSearchTransactions.length} more · not in total`}
+                  <span className="shrink-0 whitespace-nowrap text-badge font-medium text-ink-muted tabular-nums">
+                    {relatedSearchTransactions.length} related
                   </span>
                 </div>
                 {relatedSearchTransactions.slice(0, relatedLimit).map((tx, relIdx) => {
@@ -4036,10 +4191,30 @@ export default function App() {
         />
       )}
 
+      {/* Multi-select Include / Exclude Category Filter Sheet */}
+      {showCategoryFilterSheet && (
+        <CategoryFilterSheet
+          transactions={state.transactions.filter((tx) => tx.date.startsWith(selectedMonth))}
+          currency={state.settings.currency}
+          scopeLabel={formatMonthLabel(selectedMonth)}
+          includedCategories={includedCategories}
+          excludedCategories={excludedCategories}
+          onApply={(inc, exc) => {
+            setSearchQuery('');
+            setSelectedPills([]);
+            setActiveFilter('All');
+            setIncludedCategories(inc);
+            setExcludedCategories(exc);
+          }}
+          onClose={() => setShowCategoryFilterSheet(false)}
+        />
+      )}
+
       {/* Personalization Sheet */}
       {showOnboarding && (
         <InterestOnboarding
           initialSelected={state.settings.selectedInterests}
+          transactions={state.transactions}
           onComplete={(selectedIds, quickItems) => {
             handleUpdateSettings({
               hasCompletedOnboarding: true,
@@ -4848,7 +5023,7 @@ export default function App() {
                       if (isLast) setShowYearReview(false);
                       else setYearReviewStep((s) => Math.min(TOTAL_RECAP_STEPS - 1, s + 1));
                     }}
-                    className="min-h-[44px] flex-1 rounded-[14px] border border-white/[0.14] bg-white/[0.10] text-body font-semibold text-ink-primary transition-colors hover:bg-white/[0.16] active:scale-[0.98]"
+                    className="min-h-[44px] flex-1 rounded-[14px] bg-white text-body font-semibold text-[#0B0E14] transition-colors hover:bg-white/90 active:scale-[0.98]"
                   >
                     {isLast ? 'Done' : 'Next'}
                   </button>

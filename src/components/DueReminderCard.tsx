@@ -82,8 +82,12 @@ export function DueReminderCard({
           <button
             type="button"
             onClick={() => onConfirmAdd(reminder, reminder.amount, false)}
-            style={{ backgroundColor: 'var(--accent)' }}
-            className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-full px-3 text-meta font-semibold text-white hover:opacity-90 active:scale-95"
+            style={{
+              backgroundColor: 'var(--accent-soft)',
+              color: 'var(--accent-text)',
+              boxShadow: 'inset 0 0 0 1px var(--accent-ring)',
+            }}
+            className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-full px-3 text-meta font-semibold transition-all hover:brightness-110 active:scale-95"
           >
             <Check className="h-3.5 w-3.5 stroke-[2.5]" />
             <span>Add</span>

@@ -12,7 +12,7 @@ Single notebook recording **every bug caught, root cause, better standard, and p
 
 ---
 
-## Mistake Counter: **39 caught & permanently guarded**
+## Mistake Counter: **48 caught & permanently guarded**
 
 ### Zero-Jump Pre-Ship Checklist (run before EVERY UI change)
 - [x] **No item teleports on tap/toggle:** Selection grids (`Personalize`, `Add/Edit Category`) stay in **one fixed-order grid** and highlight **in place** — never split into `Selected` vs `More` lists and never filter/swap slots on click.
@@ -25,7 +25,60 @@ Single notebook recording **every bug caught, root cause, better standard, and p
 
 ---
 
-## Active Diary (`v11.8.3` Restraint & Utility Audit)
+## Active Diary (`v11.9.0` Notes/Tags, Filter Sheet, Zero-Empty Pills & Hierarchy Polish)
+
+### 48. Dead-end shortcut pills, truncated headers & dull Recap Next button
+- **What broke:** Unused quick-item pills (`Gym ×`, `Medicine ×`) stayed visible with 0 entries leading to blank screens; dashed related header clipped to `MORE IN HE...`; mobile header pill clipped to `Happy ... Recap ›`; Search placeholder clipped to `...or setti`; Year in Review `Next`/`Done` (`bg-white/[0.10]`) looked disabled/unclickable.
+- **Rule (all apps):** Hide shortcut pills unless they have **>= 1 real direct match** (auto-pruning when edits/deletes hit 0), keep secondary labels short (`1 related`, `Search expenses or notes…`), and give primary modal CTAs like Recap `Next`/`Done` unmistakable clickable contrast (`bg-white text-[#0B0E14]`).
+- **Prevented by:** `npm test` Check #26.
+
+### 47. Static un-sorted pickers & mismatched Settings row weights
+- **What broke:** `ManualEntryDrawer` `Category` drill-down used arbitrary grid order (`Other` at #3); `InterestOnboarding` always showed `Subscriptions` first regardless of actual entries; `SettingsModal` `Recover:` and `Install app` rendered muted gray while sibling rows used crisp primary ink.
+- **Rule (all apps):** Vertical category pickers sort **A → Z** (`Other` last); preference grids sort **habit-first** (snapshotted once on mount so tapping never shifts cards, A → Z fallback when empty); sibling Settings rows share matching `text-ui font-medium text-ink-primary`.
+- **Prevented by:** `npm test` Check #26.
+
+### 46. Missing multi-category include/exclude filter & noisy Search overlay
+- **What broke:** Users could only filter 1 category at a time with no way to view `Food + Household` or hide `Investments`; focusing Search showed a loud orange ring and opaque dropdown cutoff.
+- **Rule (all apps):** Pin one compact `Filter` icon button at the left of the pill row opening **one simple A → Z `SheetShell`** (`Only` / `Hide` rows for used categories + live `Show X entries · ₹Y` CTA). Use an iOS Spotlight/MD3 dimmed+blurred scrim (`bg-black/45 backdrop-blur-[4px]`) behind focused Search.
+- **Prevented by:** `npm test` Check #26.
+
+### 45. Past-month Hero truncation, wrapped budget & premature early-month comparison
+- **What broke:** On narrow phones, past-month Row 1 crushed `Spent in Dec 2026` to `Spe...`, `of ₹20,000` wrapped onto a second line, and day 2 of a new month celebrated `"₹18k less than last month"`.
+- **Rule (all apps):** Make Hero amount Row 2 clickable on mobile to toggle `Details`, keep `₹X of ₹Y` single-line (`flex-nowrap`), shorten past-month mobile actions (`Today` + chevron), and suppress `"less than last month"` during days 1–5.
+- **Prevented by:** `npm test` Check #26.
+
+### 44. Voice `"with note ..."` leaked literally into item name & `"Policy Kid"` routed to `Health`
+- **What broke:** `"add burger with note for party"` dumped `"with note"` into `note` because transactions lacked a separate searchable `memo` field; `"Policy Kid"` had no `policy`/`lic` rule and fell into `Health`.
+- **Rule (all apps):** Extract explicit note/tag cues (`with note`, `note:`, `tagged`) into optional `memo?: string` (synced in Firestore rules, CSV, Search bar, AND Voice Orb search), and route `policy`/`lic`/`insurance` smartly (`Kids` when paired with `kid`/`child`, `Health` with `health`/`medical`, else `Bills`).
+- **Prevented by:** `npm test` Check #26.
+
+---
+
+## Earlier Diary (`v11.8.4` Mobile Color, Pill Parity & Settings Calm Audit)
+
+### 43. Two unlabeled bars stacked inside collapsed mobile Hero card
+- **What broke:** Placing a full-width multi-color category strip directly under the 8%-full budget progress bar created two unlabeled bars with conflicting meanings (8% vs 100%) right under `₹1,685 of ₹20,000`.
+- **Rule (all apps):** **Never stack two unlabeled horizontal bars** inside one summary card. At rest, show only the **single budget progress bar** (clearly tied to `₹X of ₹Y`); keep the labeled `Top spending` multi-color bar + legend strictly inside `Details`.
+- **Prevented by:** `npm test` Check #25 asserts `compactCategoryBarSlot` does NOT exist in `HeroDashboard` or `App.tsx`.
+
+### 42. Mobile home hid budget bar behind `Details ⌄` & had competing orange `Add`
+- **What broke:** On mobile, collapsing `Details` hid the budget progress bar, leaving a cramped gray card plus a bright solid orange `✓ Add` on `DueReminderCard` fighting the Voice Orb.
+- **Rule (all apps):** Keep the **single slim budget bar** visible on mobile even when `Details` is closed, add subtle category dots to inactive filter pills, give mobile cards comfortable padding (`px-4 py-3.5`, `gap-3.5`), and soften `DueReminderCard`'s `Add` button to an outlined pill so the Voice Orb remains the sole bright CTA.
+- **Prevented by:** `npm test` Check #25 asserts outlined `DueReminderCard` `Add` and category dots on filter pills.
+
+### 41. Stuck orange highlight on `Save as sheet` & orphan `"it"` line wrap in Settings
+- **What broke:** `SettingsModal` hardcoded `var(--accent-soft)` orange background/icon/chevron onto `Save as sheet` beside neutral `Restore backup`/`Import`, and `Ask when unsure`'s subtitle wrapped a lone `"it"` onto a second line.
+- **Rule (all apps):** Action rows inside Settings groups share the same calm neutral styling unless actively highlighted by search; keep toggle subtitles tight enough to avoid single-word orphan wraps (`Ask once for new words & remember`).
+- **Prevented by:** `npm test` Check #25 checks neutral `Save as sheet` row and short `Ask when unsure` subtitle.
+
+### 40. Shortcut pill `Gym` pulled unrelated `Health` item (`Policy Kid`) into main results with no `All months` label
+- **What broke:** `selectedPills` used `smartSearchMatches` (which mixes `direct` + `related` category matches) instead of `classifySearchMatch`, so tapping `Gym` showed `Policy Kid` (`Health`, Dec 24) inside the main card while `All months ·` only appeared when viewing a *past* month.
+- **Rule (all apps):** Shortcut pills MUST split `direct` vs `related` matches using `classifySearchMatch` (never pollute direct results with same-category entries), show the dashed `More in <Category>` card for `selectedPills` too, and display `All months ·` whenever returned entries span outside `selectedMonth`.
+- **Prevented by:** `npm test` Check #25 checks `classifySearchMatch(tx, pill)` and `filteredTransactions.some((item) => !item.date.startsWith(selectedMonth))`.
+
+---
+
+## Earlier Diary (`v11.8.3` Restraint & Utility Audit)
 
 ### 39. Tiny Name input next to giant Amount input inside Add/Edit drawer
 - **What broke:** Inside `Edit entry` / `Add expense`, the item name (`Ghee`) sat in a narrow 46px / 15px box while the amount (`205`) loomed at ~28px bold — making names harder to scan and edit.

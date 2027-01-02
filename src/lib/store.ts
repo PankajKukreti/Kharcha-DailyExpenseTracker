@@ -17,6 +17,7 @@ export interface Transaction {
   category: CategoryId;
   paymentMode?: PaymentMode;
   note: string;
+  memo?: string;
   date: string; // YYYY-MM-DD
   createdAt: number;
 }
@@ -346,6 +347,8 @@ export function loadAppState(): AppState {
           typeof tx.paymentMode === 'string' && VALID_MODES.has(tx.paymentMode)
             ? (tx.paymentMode as PaymentMode)
             : undefined;
+        const safeMemo =
+          typeof tx.memo === 'string' && tx.memo.trim() ? tx.memo.trim().slice(0, 120) : undefined;
         return {
           id: typeof tx.id === 'string' && tx.id.trim() ? tx.id : makeId(),
           amount: Math.abs(Number(tx.amount)),
@@ -353,6 +356,7 @@ export function loadAppState(): AppState {
           category: safeCategory,
           paymentMode: safeMode,
           note: safeNote,
+          ...(safeMemo ? { memo: safeMemo } : {}),
           date: safeDate,
           createdAt:
             typeof tx.createdAt === 'number' && Number.isFinite(tx.createdAt)
@@ -595,9 +599,11 @@ export function saveSafetySnapshot(label: string, state: AppState): void {
 export function exportTransactionsCSV(transactions: Transaction[], currencyCode: string): void {
   const spec = getCurrencySpec(currencyCode);
   const hasPaymentModes = transactions.some((tx) => Boolean(tx.paymentMode?.trim()));
-  const header = hasPaymentModes
-    ? ['Date', 'Category', 'Note', 'Payment Mode', `Amount (${spec.code})`]
-    : ['Date', 'Category', 'Note', `Amount (${spec.code})`];
+  const hasMemos = transactions.some((tx) => Boolean(tx.memo?.trim()));
+  const header = ['Date', 'Category', 'Note'];
+  if (hasMemos) header.push('Memo/Tag');
+  if (hasPaymentModes) header.push('Payment Mode');
+  header.push(`Amount (${spec.code})`);
   const rows = [...transactions]
     .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)
     .map((tx) => {
@@ -607,6 +613,9 @@ export function exportTransactionsCSV(transactions: Transaction[], currencyCode:
         escapeCSV(visibleCategory),
         escapeCSV(tx.note),
       ];
+      if (hasMemos) {
+        base.push(escapeCSV(tx.memo ?? ''));
+      }
       if (hasPaymentModes) {
         base.push(escapeCSV(tx.paymentMode ?? ''));
       }
@@ -663,6 +672,8 @@ export function parseBackupJSON(raw: string): AppState | null {
           typeof t.paymentMode === 'string' && VALID_MODES.has(t.paymentMode)
             ? (t.paymentMode as PaymentMode)
             : undefined;
+        const safeMemo =
+          typeof t.memo === 'string' && t.memo.trim() ? t.memo.trim().slice(0, 120) : undefined;
         return {
           id: typeof t.id === 'string' && t.id.trim() ? t.id : makeId(),
           amount: Math.abs(Number(t.amount)),
@@ -670,6 +681,7 @@ export function parseBackupJSON(raw: string): AppState | null {
           category: safeCategory,
           paymentMode: safeMode,
           note: typeof t.note === 'string' && t.note.trim() ? t.note.trim().slice(0, 80) : safeCategory,
+          ...(safeMemo ? { memo: safeMemo } : {}),
           date: t.date,
           createdAt:
             typeof t.createdAt === 'number' && Number.isFinite(t.createdAt)
@@ -745,6 +757,7 @@ export function parseBackupOrCSV(raw: string, fallbackSettings: AppSettings): Ap
   const dateIdx = header.findIndex((h) => h.startsWith('date'));
   const catIdx = header.findIndex((h) => h.startsWith('category'));
   const noteIdx = header.findIndex((h) => h.startsWith('note') || h.startsWith('item'));
+  const memoIdx = header.findIndex((h) => h.startsWith('memo') || h.startsWith('tag'));
   const modeIdx = header.findIndex((h) => h.includes('mode') || h.includes('payment'));
   const amountIdx = header.findIndex((h) => h.startsWith('amount'));
   if (dateIdx === -1 || amountIdx === -1) return null;
@@ -766,6 +779,7 @@ export function parseBackupOrCSV(raw: string, fallbackSettings: AppSettings): Ap
     const rawCat = catIdx >= 0 ? (cols[catIdx] ?? '').trim() : 'Other';
     const category: CategoryId = resolveCategoryFromLabelOrId(rawCat) ?? 'Other';
     const note = (noteIdx >= 0 ? cols[noteIdx] ?? '' : '').trim() || category;
+    const rawMemo = memoIdx >= 0 ? (cols[memoIdx] ?? '').trim().slice(0, 120) : '';
     const rawMode = modeIdx >= 0 ? (cols[modeIdx] ?? '').trim() : '';
     const paymentMode = VALID_MODES.has(rawMode) ? (rawMode as PaymentMode) : undefined;
 
@@ -776,6 +790,7 @@ export function parseBackupOrCSV(raw: string, fallbackSettings: AppSettings): Ap
       category,
       paymentMode,
       note: note.slice(0, 60),
+      ...(rawMemo ? { memo: rawMemo } : {}),
       date,
       createdAt: baseTime - i * 10,
     });
@@ -880,6 +895,7 @@ export function buildSmartSearchSuggestions(
     return transactions.some(
       (tx) =>
         tx.note.toLowerCase().includes(needle) ||
+        (tx.memo?.toLowerCase().includes(needle) ?? false) ||
         tx.category.toLowerCase().includes(needle) ||
         (tx.paymentMode?.toLowerCase().includes(needle) ?? false) ||
         String(tx.amount).includes(needle)

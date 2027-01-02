@@ -13,10 +13,13 @@ export default defineConfig(() => {
     timeZone: 'UTC',
   });
 
+  const buildTimestamp = new Date().toISOString();
+
   return {
     define: {
-      __APP_VERSION__: JSON.stringify('11.8.3'),
+      __APP_VERSION__: JSON.stringify('11.9.1'),
       __BUILD_DATE__: JSON.stringify(buildDate),
+      __BUILD_TIMESTAMP__: JSON.stringify(buildTimestamp),
     },
     plugins: [
       react(),

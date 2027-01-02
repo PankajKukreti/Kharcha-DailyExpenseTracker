@@ -64,7 +64,7 @@ const STRINGS = {
     backToThisMonth: 'Back to this month',
     noSpendingYet: 'No spending logged yet — tap the mic below to start.',
     noSpendingMonth: 'No spending logged during this month.',
-    searchPlaceholder: 'Search expenses, reminders, or settings…',
+    searchPlaceholder: 'Search expenses or notes…',
     noMatching: 'No matching entries',
     tryAnotherWord: 'Try another word or clear your filters.',
     showAll: 'Show all',

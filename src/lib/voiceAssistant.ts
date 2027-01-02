@@ -70,6 +70,7 @@ function extractSearchTermFromVoice(raw: string): string {
       /^(?:show(?:\s+me)?|find|search(?:\s+for)?|look\s+up|filter(?:\s+by)?|how\s+much(?:\s+did\s+i\s+spend|\s+spent|\s+on|\s+for)?|total(?:\s+spent)?(?:\s+on|\s+for)?|what(?:'s|s|\s+is)?(?:\s+my)?(?:\s+spend|\s+total)?(?:\s+on|\s+for)?)\s+/i,
       ''
     )
+    .replace(/^(?:(?:with\s+(?:a\s+|the\s+)?(?:note|memo|tag)|tagged|note|memo|tag)\s+)/i, '')
     .replace(/\b(?:this\s+month|expenses?|entries?|items?|please|in\s+kharcha)\b/gi, '')
     .replace(/[?!.]+$/g, '')
     .replace(/\s+/g, ' ')

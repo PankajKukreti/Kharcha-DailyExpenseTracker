@@ -126,6 +126,7 @@ service cloud.firestore {
           'category',
           'paymentMode',
           'note',
+          'memo',
           'date',
           'createdAt',
           'updatedAt'
@@ -137,6 +138,7 @@ service cloud.firestore {
         && data.category is string && isValidCategory(data.category)
         && (!('paymentMode' in data) || isValidPaymentMode(data.paymentMode))
         && data.note is string && data.note.size() > 0 && data.note.size() <= 80
+        && (!('memo' in data) || (data.memo is string && data.memo.size() <= 120))
         && data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
         && data.createdAt is number && data.createdAt > 0
         && data.updatedAt == request.time;
@@ -193,6 +195,7 @@ service cloud.firestore {
             'category',
             'paymentMode',
             'note',
+            'memo',
             'date',
             'updatedAt'
           ]);

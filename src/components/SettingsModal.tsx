@@ -23,6 +23,7 @@ import {
   Upload,
   WifiOff,
 } from 'lucide-react';
+import { formatBuildDateTime } from '../data/versionHistory';
 import { CURRENCIES, formatGroupedNumberInput, getCurrencySpec } from '../lib/currencies';
 import type { User } from '../lib/firebase';
 import { AppLanguage, LANGUAGE_OPTIONS, t } from '../lib/i18n';
@@ -807,7 +808,7 @@ export function SettingsModal({
                   },
                   {
                     label: 'Ask when unsure',
-                    desc: 'Prompt category for new words once & remember it',
+                    desc: 'Ask once for new words & remember',
                     checked: settings.askWhenUnsure ?? true,
                     onToggle: () =>
                       onUpdateSettings({ askWhenUnsure: !(settings.askWhenUnsure ?? true) }),
@@ -860,14 +861,13 @@ export function SettingsModal({
               <button
                 type="button"
                 onClick={onExportSheet}
-                className="flex min-h-[48px] w-full items-center justify-between px-4 py-2.5 text-left transition-colors hover:bg-white/[0.04]"
-                style={{ backgroundColor: 'var(--accent-soft)' }}
+                className="flex min-h-[48px] w-full items-center justify-between px-4 py-2.5 text-left text-ui font-medium text-ink-primary transition-colors hover:bg-white/[0.04]"
               >
-                <span className="inline-flex items-center gap-2.5 text-ui font-semibold text-ink-primary">
-                  <FileSpreadsheet className="h-4 w-4 shrink-0 text-[var(--accent-text)]" />
+                <span className="inline-flex items-center gap-2.5">
+                  <FileSpreadsheet className="h-4 w-4 shrink-0 text-ink-muted" />
                   <span>Save as sheet</span>
                 </span>
-                <ChevronRight className="h-4 w-4 text-[var(--accent-text)]" aria-hidden="true" />
+                <ChevronRight className="h-4 w-4 text-ink-muted" aria-hidden="true" />
               </button>
 
               <button
@@ -918,7 +918,7 @@ export function SettingsModal({
                   onClick={onRecoverSnapshot}
                   className="flex min-h-[48px] w-full items-center justify-between gap-2 px-4 py-2.5 text-left transition-colors hover:bg-white/[0.04]"
                 >
-                  <span className="inline-flex min-w-0 items-center gap-2.5 text-ui font-medium text-ink-secondary">
+                  <span className="inline-flex min-w-0 items-center gap-2.5 text-ui font-medium text-ink-primary">
                     <RotateCcw className="h-4 w-4 shrink-0 text-[var(--accent-text)]" />
                     <span className="truncate">Recover: {latestSnapshotLabel}</span>
                   </span>
@@ -949,7 +949,7 @@ export function SettingsModal({
                   <ChevronRight className="h-4 w-4" aria-hidden="true" />
                 </button>
               ) : (
-                <div className="flex min-h-[48px] items-center gap-2.5 px-4 py-2.5 text-ui text-ink-secondary">
+                <div className="flex min-h-[48px] items-center gap-2.5 px-4 py-2.5 text-ui font-medium text-ink-primary">
                   <Smartphone className="h-4 w-4 shrink-0 text-ink-muted" />
                   <span>
                     {installStatus.isIOS
@@ -1107,7 +1107,7 @@ export function SettingsModal({
               onClick={onOpenVersionHistory}
               className={`rounded-full px-3 py-1 text-meta font-medium text-ink-muted underline decoration-white/15 underline-offset-4 tabular-nums transition-colors hover:text-ink-secondary ${getHighlightClass('version')}`}
             >
-              Version {__APP_VERSION__} · Updated {__BUILD_DATE__}
+              Version {__APP_VERSION__} · Updated {formatBuildDateTime()}
             </button>
           </div>
         </div>

@@ -135,6 +135,7 @@ export function ManualEntryDrawer({
     initialReminder?.repeat ?? (startsAsReminder ? 'monthly' : 'once')
   );
   const [note, setNote] = useState(initialReminder?.note ?? initialEntry?.note ?? '');
+  const [memo, setMemo] = useState(initialEntry?.memo ?? '');
   const [noteFocused, setNoteFocused] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [addedAgainDone, setAddedAgainDone] = useState(false);
@@ -169,15 +170,21 @@ export function ManualEntryDrawer({
 
   const allCategoryPickerOptions = useMemo(
     () =>
-      EXPENSE_CATEGORY_ORDER.map((id) => {
-        const meta = getCategoryMeta(id);
-        return {
-          value: id,
-          label: meta.label,
-          leading: meta.emoji,
-          searchText: `${meta.label} ${meta.shortLabel ?? ''} ${id}`,
-        };
-      }),
+      [...EXPENSE_CATEGORY_ORDER]
+        .sort((a, b) => {
+          if (a === 'Other') return 1;
+          if (b === 'Other') return -1;
+          return getCategoryMeta(a).label.localeCompare(getCategoryMeta(b).label);
+        })
+        .map((id) => {
+          const meta = getCategoryMeta(id);
+          return {
+            value: id,
+            label: meta.label,
+            leading: meta.emoji,
+            searchText: `${meta.label} ${meta.shortLabel ?? ''} ${id}`,
+          };
+        }),
     []
   );
 
@@ -304,6 +311,7 @@ export function ManualEntryDrawer({
       );
       return;
     }
+    const trimmedMemo = memo.trim().slice(0, 120);
     onSave(
       {
         amount: finalAmount,
@@ -312,6 +320,7 @@ export function ManualEntryDrawer({
         paymentMode: initialEntry?.paymentMode,
         date: chosenDate,
         note: cleanNote.slice(0, 60),
+        ...(trimmedMemo ? { memo: trimmedMemo } : {}),
       },
       initialEntry?.id
     );
@@ -331,13 +340,14 @@ export function ManualEntryDrawer({
     if (initialEntry?.id) {
       return (
         note.trim() !== (initialEntry.note ?? '').trim() ||
+        memo.trim() !== (initialEntry.memo ?? '').trim() ||
         formatInitialAmount(Number(digits)) !== formatInitialAmount(initialEntry.amount) ||
         category !== (initialEntry.category ?? 'Food') ||
         date !== (initialEntry.date ?? todayISO)
       );
     }
     return true;
-  }, [category, date, digits, initialEntry, initialReminder, isEditing, isEditingReminder, note, repeat, todayISO]);
+  }, [category, date, digits, initialEntry, initialReminder, isEditing, isEditingReminder, memo, note, repeat, todayISO]);
 
   const canDelete =
     (isEditing && onDelete && initialEntry?.id) ||
@@ -429,6 +439,7 @@ export function ManualEntryDrawer({
                   triggerHaptic(12);
                   setAddedAgainDone(true);
                   const cleanNote = note.trim() || getCategoryMeta(category).label;
+                  const trimmedMemo = memo.trim().slice(0, 120);
                   window.setTimeout(() => {
                     onAddAgainToday({
                       amount: finalAmount,
@@ -437,6 +448,7 @@ export function ManualEntryDrawer({
                       paymentMode: initialEntry?.paymentMode,
                       date: todayISO,
                       note: cleanNote.slice(0, 60),
+                      ...(trimmedMemo ? { memo: trimmedMemo } : {}),
                     });
                   }, 480);
                 }}
@@ -662,6 +674,22 @@ export function ManualEntryDrawer({
               </div>
             )}
           </div>
+
+          {/* Optional searchable note / tag */}
+          {!isIncomeEntry && !willSaveAsReminder && (
+            <input
+              type="text"
+              name="kharcha-memo-entry"
+              maxLength={80}
+              autoComplete="off"
+              enterKeyHint="done"
+              value={memo}
+              onChange={(e) => setMemo(e.target.value)}
+              placeholder="Note or tag (optional, e.g. for party)"
+              aria-label="Note or tag"
+              className="min-h-[42px] w-full rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 text-ui text-ink-primary placeholder:text-meta placeholder:text-ink-muted focus:border-white/30 focus:outline-none"
+            />
+          )}
 
           {/* Steady 3-category row + in-place More › drill-down (zero jump while typing, zero color wall!) */}
           {!isIncomeEntry && (

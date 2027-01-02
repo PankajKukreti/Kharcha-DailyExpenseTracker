@@ -11,7 +11,9 @@ import {
   formatReadableTime,
   parseVoiceInput,
   smartSearchMatches,
+  toLocalDateISO,
 } from '../src/lib/parser';
+import { tryAnswerInAppQuestion } from '../src/lib/voiceAssistant';
 import {
   clampDayToMonth,
   computeNextDueDate,
@@ -211,8 +213,9 @@ check('Multi-expense sentence splits cleanly into separate items', () => {
 });
 
 check('Future date with explicit year & recurring cue create reminders', () => {
-  const future = detectFutureOrRecurringCue('1 Jan 2027 rent 15000');
-  assert(future && future.dueDate === '2027-01-01' && future.repeat === 'once', 'Future cue failed');
+  const nextYear = new Date().getFullYear() + 1;
+  const future = detectFutureOrRecurringCue(`1 Jan ${nextYear} rent 15000`);
+  assert(future && future.dueDate === `${nextYear}-01-01` && future.repeat === 'once', 'Future cue failed');
   const monthly = detectFutureOrRecurringCue('Netflix 649 every month');
   assert(monthly && monthly.repeat === 'monthly', 'Monthly cue failed');
 });
@@ -821,15 +824,15 @@ check('v11.7.4 zero raw <select>, scroll lock, autoComplete off, smooth update, 
   assert(appCode.includes('matchSettingsSearch') && settingsCode.includes('highlightSetting') && settingsCode.includes('data-setting-id="language"'), 'Search must find and highlight Settings rows');
   assert(sheetCode.includes('min-h-0 flex-1 overflow-y-auto'), 'SheetShell scroll body must include min-h-0 so tall sheets always scroll');
   assert(remindersLibCode.includes("shortLabel: 'Off'") && remindersLibCode.includes("return 'One-time'"), 'Repeat row must use clear Off / One-time labels instead of confusing Once');
-  assert(i18nCode.includes('Search expenses, reminders, or settings…'), 'Search placeholder must mention expenses, reminders, and settings');
+  assert(i18nCode.includes('Search expenses or notes…'), 'Search placeholder must stay short and mention expenses and notes');
   assert(drawerCode.includes('InlineDatePicker') && !/type="date"/.test(drawerCode), 'ManualEntryDrawer must use in-place InlineDatePicker instead of stacked popup or fragile native type="date"');
   const onboardingCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/InterestOnboarding.tsx'), 'utf8');
   assert(catsCode.includes("id: 'investments'") && catsCode.includes("id: 'kids'"), 'INTEREST_PRESETS must include Investments and Kids & Family');
   assert(onboardingCode.includes('min-h-0 flex-1 grid-cols-2'), 'InterestOnboarding grid must include min-h-0 for smooth scrolling');
   assert(appCode.includes('setMobileSummaryExpanded(false)'), 'App.tsx must auto-collapse mobile Details on filter/search');
-  // Fixed-order zero-jump category grids in both Add/Edit (3x3) and Personalize (2x5) — zero swapping/teleporting on tap
-  assert(drawerCode.includes('EXPENSE_CATEGORY_ORDER.map') && !drawerCode.includes('EXPENSE_CATEGORY_ORDER.filter'), 'ManualEntryDrawer must use one fixed-order category grid (no slot swapping on tap)');
-  assert(!onboardingCode.includes('Selected ({selected.length})') && onboardingCode.includes('INTEREST_PRESETS.map'), 'InterestOnboarding must use one fixed-order grid (no teleporting between Selected and More)');
+  // Fixed-order zero-jump category grids in both Add/Edit (A-Z, Other last) and Personalize (habit-first snapshot on mount, zero teleporting on tap)
+  assert(drawerCode.includes('[...EXPENSE_CATEGORY_ORDER]') && !drawerCode.includes('EXPENSE_CATEGORY_ORDER.filter'), 'ManualEntryDrawer must use one fixed-order category list (no slot swapping on tap)');
+  assert(!onboardingCode.includes('Selected ({selected.length})') && onboardingCode.includes('orderedPresets.map'), 'InterestOnboarding must use one fixed-order grid (no teleporting between Selected and More)');
   // Suggestions sit BELOW inputs so typing never shifts inputs under user finger
   assert(drawerCode.indexOf('name="kharcha-note-entry"') < drawerCode.indexOf('{typedSuggestions.length > 0'), 'ManualEntryDrawer note suggestions must render below note input');
   assert(drawerCode.indexOf('name="kharcha-amount-entry"') < drawerCode.indexOf('{quickPriceOptions.length > 0'), 'ManualEntryDrawer quick prices must render below amount input');
@@ -862,7 +865,7 @@ check('v11.7.4 zero raw <select>, scroll lock, autoComplete off, smooth update, 
   assert(dockCode.includes('{(isLive || isProcessing || Boolean(statusHint)) && ('), 'VoiceDock must collapse its empty live pill spacer when idle');
   assert(dueCode.includes('{!editingAmount && (') && remindersSheetCode.includes('titleMeta={reminders.length > 0'), 'DueReminderCard must place Add inline on row 1 and RemindersSheet must use inline titleMeta count');
   // v11.7.7 distinct More in <Category> card, match highlight & 2-3 click zero-jump pagination
-  assert(appCode.includes('border-dashed border-white/[0.14]') && appCode.includes('more · not in total'), 'More in <Category> must render in its own dashed card labeled with count and not in total');
+  assert(appCode.includes('border-dashed border-white/[0.14]') && appCode.includes('} related'), 'More in <Category> must render in its own dashed card with concise related count');
   assert(appCode.includes('function renderHighlightedMatch(') && appCode.includes('function getNextExpandLimit(') && appCode.includes('expandWithoutJump'), 'App.tsx must highlight direct search matches and use zero-jump progressive expansion');
   assert(appCode.includes('Scroll back to top') && appCode.includes('showScrollTop'), 'App.tsx must include a subtle scroll-to-top pill for long lists');
   assert(!/>\s*Show all\s*<\/button>/.test(appCode) && !appCode.includes("({rem} {t(lang, 'left')})"), 'App.tsx must use one clean expand button per list (no duplicate Show all button or noisy (X left) suffix)');
@@ -1009,6 +1012,98 @@ check('v11.8.2 header dead-space strip, 3-step Year in Review, calm Add reminder
   assert(appCode.includes("root.dir = lang === 'ur' ? 'rtl' : 'ltr'") && appCode.includes('root.dataset.theme'), 'App.tsx must sync html lang, dir (RTL for Urdu), and dataset.theme globally');
   assert(splashCode.includes('var(--orb-1)') && splashCode.includes('var(--accent-text)') && !splashCode.includes('#F59E0B'), 'OpeningSplash must follow active theme CSS tokens instead of hardcoded orange');
   assert(errCode.includes('var(--accent)') && errCode.includes('var(--accent-text)') && !errCode.includes('#EA580C'), 'ErrorBoundary must follow active theme CSS tokens instead of hardcoded orange');
+});
+
+// 25. v11.8.4 Shortcut pill direct/related split, All months honesty, Settings calm rows & mobile color/breathing room
+check('v11.8.4 shortcut pill direct/related split, All months label, neutral Save as sheet, compact mobile color strip & quiet DueReminder Add', () => {
+  const appCode = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+  const heroCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/HeroDashboard.tsx'), 'utf8');
+  const settingsCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/SettingsModal.tsx'), 'utf8');
+  const dueCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/DueReminderCard.tsx'), 'utf8');
+
+  // Shortcut pills must separate direct vs related via classifySearchMatch (never put Policy Kid under Gym direct matches)
+  assert(appCode.includes('classifySearchMatch(tx, pill)') && appCode.includes('filteredTransactions.some((item) => !item.date.startsWith(selectedMonth))'), 'selectedPills must split direct/related matches and display All months · whenever outside selectedMonth');
+
+  // Neutral Save as sheet row & clean single-line Ask when unsure copy
+  assert(settingsCode.includes('Ask once for new words & remember') && !settingsCode.includes('<span>Save as sheet</span>\n                </span>\n                <ChevronRight className="h-4 w-4 text-[var(--accent-text)]"'), 'SettingsModal must neutralize Save as sheet row and prevent orphan word wrap on Ask when unsure');
+
+  // Single clean budget bar at rest (no stacked unlabeled second bar) + category dots + calm DueReminderCard Add button
+  assert(!heroCode.includes('compactCategoryBarSlot') && !appCode.includes('compactCategoryBarSlot'), 'HeroDashboard must not stack a second unlabeled category bar below the budget bar at rest');
+  assert(appCode.includes('getCategoryMeta(tab as CategoryId).color'), 'Filter pills must show subtle category color dots');
+  assert(dueCode.includes("boxShadow: 'inset 0 0 0 1px var(--accent-ring)'"), 'DueReminderCard Add button must use calm outlined pill styling');
+});
+
+// 26. v11.9.0 Searchable memo/tag, smart Policy routing, multi-select Filter sheet, zero-empty pills, A-Z/habit pickers, Search scrim & Hero/Settings/Recap polish
+check('v11.9.0 searchable memo/tag, Policy routing, CategoryFilterSheet, zero-empty pills, A-Z/habit pickers, Search scrim & Hero/Settings/Recap polish', () => {
+  const burgerMemo = parseVoiceInput('add burger 150 with note for party', 'INR', []);
+  assert(
+    burgerMemo.kind === 'transaction' &&
+      burgerMemo.data.amount === 150 &&
+      burgerMemo.data.note.toLowerCase().includes('burger') &&
+      !/with\s+note/i.test(burgerMemo.data.note) &&
+      burgerMemo.data.memo === 'for party',
+    `Expected memo "for party" cleanly separated from Burger note, got ${JSON.stringify(burgerMemo)}`
+  );
+
+  const policyKid = parseVoiceInput('policy kid 5000', 'INR', []);
+  assert(
+    policyKid.kind === 'transaction' && policyKid.data.category === 'Kids',
+    `Expected "policy kid 5000" -> Kids, got ${JSON.stringify(policyKid)}`
+  );
+
+  const licBill = parseVoiceInput('lic premium 2000', 'INR', []);
+  assert(
+    licBill.kind === 'transaction' && licBill.data.category === 'Bills',
+    `Expected "lic premium 2000" -> Bills, got ${JSON.stringify(licBill)}`
+  );
+
+  const healthIns = parseVoiceInput('health insurance 3000', 'INR', []);
+  assert(
+    healthIns.kind === 'transaction' && healthIns.data.category === 'Health',
+    `Expected "health insurance 3000" -> Health, got ${JSON.stringify(healthIns)}`
+  );
+
+  // Memo must be searchable as a direct match in Search bar AND Voice Orb
+  const memoTx = {
+    id: 'tx_memo_test',
+    amount: 150,
+    type: 'expense' as const,
+    category: 'Food' as const,
+    note: 'Burger',
+    memo: 'for party',
+    date: toLocalDateISO(),
+    createdAt: Date.now(),
+  };
+  assert(
+    classifySearchMatch(memoTx, 'party') === 'direct',
+    'classifySearchMatch must find optional memo/tag words as direct matches'
+  );
+  const voiceMemoSearch = tryAnswerInAppQuestion(
+    'search tagged party',
+    { spentToday: 150, spentThisMonth: 150, monthlyBudget: 0, remainingBalance: 0, daysLeft: 10, breakdown: [] },
+    [memoTx],
+    'INR'
+  );
+  assert(
+    Boolean(voiceMemoSearch && voiceMemoSearch.searchQueryToApply?.toLowerCase() === 'party'),
+    `Voice Orb search must find memo tags cleanly, got ${JSON.stringify(voiceMemoSearch)}`
+  );
+
+  const rulesCode = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
+  const filterSheetCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/CategoryFilterSheet.tsx'), 'utf8');
+  const drawerCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/ManualEntryDrawer.tsx'), 'utf8');
+  const interestCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/InterestOnboarding.tsx'), 'utf8');
+  const heroCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/HeroDashboard.tsx'), 'utf8');
+  const settingsCode = fs.readFileSync(path.resolve(process.cwd(), 'src/components/SettingsModal.tsx'), 'utf8');
+  const appCode = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+
+  assert(rulesCode.includes("'memo'"), 'firestore.rules must allow optional memo field on expenses');
+  assert(filterSheetCode.includes('Only') && filterSheetCode.includes('Hide') && filterSheetCode.includes('Show {previewStats.count}'), 'CategoryFilterSheet must provide Only/Hide multi-select filtering with live preview CTA');
+  assert(drawerCode.includes('Note or tag') && drawerCode.includes("if (a === 'Other') return 1"), 'ManualEntryDrawer must include optional Note/tag field and A-Z Category picker (Other last)');
+  assert(interestCode.includes('orderedPresets') && interestCode.includes('counts.get(b.category)'), 'InterestOnboarding must snapshot habit-first order with A-Z fallback');
+  assert(heroCode.includes('new Date().getDate() > 5') && heroCode.includes('flex-nowrap items-baseline'), 'HeroDashboard must guard early-month comparison and keep budget on one line');
+  assert(settingsCode.includes('text-ui font-medium text-ink-primary') && settingsCode.includes('Recover: {latestSnapshotLabel}'), 'SettingsModal Recover and Install app rows must match sibling primary ink');
+  assert(appCode.includes('bg-black/45 backdrop-blur-[4px]') && appCode.includes('Clear filter') && appCode.includes('bg-white text-body font-semibold text-[#0B0E14]') && appCode.includes('SlidersHorizontal'), 'App.tsx must include Search scrim, Clear filter copy, crisp white Recap Next/Done button, and pinned Filter sheet button');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed\n`);

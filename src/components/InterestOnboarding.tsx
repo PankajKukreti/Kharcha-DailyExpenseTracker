@@ -1,21 +1,37 @@
 import { useEffect, useState } from 'react';
 import { Check } from 'lucide-react';
 import { INTEREST_PRESETS } from '../data/categories';
+import { Transaction } from '../lib/store';
 
 interface InterestOnboardingProps {
   initialSelected?: string[];
+  transactions?: Transaction[];
   onComplete: (selectedIds: string[], quickItems: Record<string, string[]>) => void;
   onSkip: () => void;
 }
 
-// Optional Pinterest-style first-time category picker with animated settling transition
+// Optional Pinterest-style first-time category picker sorted habit-first (A -> Z fallback)
 export function InterestOnboarding({
   initialSelected = [],
+  transactions = [],
   onComplete,
   onSkip,
 }: InterestOnboardingProps) {
   const [selected, setSelected] = useState<string[]>(initialSelected);
   const [phase, setPhase] = useState<'pick' | 'loading' | 'settled'>('pick');
+  // Snapshot habit order once on mount so tapping cards never shifts positions
+  const [orderedPresets] = useState(() => {
+    const counts = new Map<string, number>();
+    for (const tx of transactions) {
+      counts.set(tx.category, (counts.get(tx.category) ?? 0) + 1);
+    }
+    return [...INTEREST_PRESETS].sort((a, b) => {
+      const ca = counts.get(a.category) ?? 0;
+      const cb = counts.get(b.category) ?? 0;
+      if (cb !== ca) return cb - ca;
+      return a.title.localeCompare(b.title);
+    });
+  });
 
   const toggle = (id: string) => {
     setSelected((prev) =>
@@ -141,7 +157,7 @@ export function InterestOnboarding({
 
         <div className="mt-3 min-h-0 flex-1 overflow-y-auto no-scrollbar pb-2 lg:mt-6 lg:flex-none">
           <div className="grid min-h-0 flex-1 grid-cols-2 content-start gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-5 lg:gap-3.5">
-            {INTEREST_PRESETS.map((preset) => {
+            {orderedPresets.map((preset) => {
               const active = selected.includes(preset.id);
               return (
                 <button

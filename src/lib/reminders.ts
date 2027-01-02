@@ -366,8 +366,14 @@ export function detectFutureOrRecurringCue(rawText: string): FutureReminderCue |
       if (month0 !== undefined && day >= 1 && day <= 31) {
         let year = explicitYear ?? now.getFullYear();
         let candidate = clampDayToMonth(year, month0, day);
-        // Without explicit year/remind cue, recent past dates (<= 3 months ago, e.g. Dec 12 on Dec 23) are past expenses!
-        if (!explicitYear && !explicitRemind && !isRecurring && isWithinPast3Months(candidate)) {
+        // Without explicit year/remind cue, recent past dates (<= 3 months ago, including Dec/Nov spoken in Jan-Mar) are past expenses!
+        const prevYearCandidate = clampDayToMonth(year - 1, month0, day);
+        if (
+          !explicitYear &&
+          !explicitRemind &&
+          !isRecurring &&
+          (isWithinPast3Months(candidate) || isWithinPast3Months(prevYearCandidate))
+        ) {
           return null;
         }
         if (!explicitYear && candidate <= todayISO) {
@@ -395,7 +401,13 @@ export function detectFutureOrRecurringCue(rawText: string): FutureReminderCue |
       if (month0 !== undefined && day >= 1 && day <= 31) {
         let year = explicitYear ?? now.getFullYear();
         let candidate = clampDayToMonth(year, month0, day);
-        if (!explicitYear && !explicitRemind && !isRecurring && isWithinPast3Months(candidate)) {
+        const prevYearCandidate = clampDayToMonth(year - 1, month0, day);
+        if (
+          !explicitYear &&
+          !explicitRemind &&
+          !isRecurring &&
+          (isWithinPast3Months(candidate) || isWithinPast3Months(prevYearCandidate))
+        ) {
           return null;
         }
         if (!explicitYear && candidate <= todayISO) {

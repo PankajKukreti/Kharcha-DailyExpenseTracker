@@ -26,6 +26,7 @@ export interface ParsedTransaction {
   category: CategoryId;
   paymentMode?: PaymentMode;
   note: string;
+  memo?: string;
   date: string; // YYYY-MM-DD local date
   rawText: string;
   aliasMatch?: AliasMatchInfo;
@@ -367,7 +368,7 @@ const CATEGORY_RULES: Array<{ category: CategoryId; pattern: RegExp }> = [
   {
     category: 'Bills',
     pattern:
-      /\b(rent|electricity|power|electric|water bill|water|gas bill|cooking gas|cylinders?|lpg|indane|hp\s*gas|bharat\s*gas|png|wifi|wi-fi|internet|broadband|phone bill|postpaid|dth|cable|tata sky|society fees?|newspaper|utilit(?:y|ies)|insurance|tax(?:es)?|emi|loans?|mortgage|maintenance|society|factura|alquiler|luz|agua|bijli|kiraya)\b/i,
+      /\b(rent|electricity|power|electric|water bill|water|gas bill|cooking gas|cylinders?|lpg|indane|hp\s*gas|bharat\s*gas|png|wifi|wi-fi|internet|broadband|phone bill|postpaid|dth|cable|tata sky|society fees?|newspaper|utilit(?:y|ies)|insurance|polic(?:y|ies)|lic|term\s+plan|life\s+insurance|tax(?:es)?|emi|loans?|mortgage|maintenance|society|factura|alquiler|luz|agua|bijli|kiraya)\b/i,
   },
   {
     category: 'Health',
@@ -796,6 +797,38 @@ export function checkUnusuallyHighAmount(
   };
 }
 
+function extractMemoClause(text: string): { memo?: string; cleanedText: string } {
+  const patterns: RegExp[] = [
+    /\b(?:with\s+(?:a\s+|the\s+|that\s+)?(?:note|memo|tag)|and\s+(?:a\s+)?(?:note|memo|tag))\s*[:,-]?\s+(.+)$/i,
+    /(?:,\s*|\s+)(?:note|memo|tag(?:ged)?)\s*[:=-]\s*(.+)$/i,
+    /\s+(?:tagged)\s+(.+)$/i,
+    /\s+(?:note|memo)\s+(for\s+.+)$/i,
+  ];
+  for (const re of patterns) {
+    const m = text.match(re);
+    if (m && m[1]) {
+      let candidate = m[1]
+        .replace(/[.!?]+$/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      let before = text.slice(0, m.index).replace(/[\s,;-]+$/g, '').trim();
+      // If amount sits AFTER the note (e.g. "burger with note for party 150"), move it back to before!
+      if (before && !/\d/.test(before)) {
+        const trailingAmt = candidate.match(/^(.*?)\s+(\d+(?:\.\d{1,2})?)$/);
+        if (trailingAmt && trailingAmt[1].trim()) {
+          candidate = trailingAmt[1].trim();
+          before = `${before} ${trailingAmt[2]}`;
+        }
+      }
+      candidate = candidate.slice(0, 120);
+      if (candidate && before) {
+        return { memo: candidate, cleanedText: before };
+      }
+    }
+  }
+  return { cleanedText: text };
+}
+
 function parseSingleSegment(
   segmentText: string,
   currencyCode: string,
@@ -805,20 +838,35 @@ function parseSingleSegment(
   const trimmed = normalizeSpeechSlips(segmentText.trim());
   if (!trimmed) return null;
 
+  // Extract optional searchable note/tag BEFORE cleaning item name
+  // e.g. "add burger 150 with note for party" -> note: "Burger", memo: "for party"
+  const memoExtract = extractMemoClause(trimmed);
+  const baseText = memoExtract.cleanedText || trimmed;
+
   // Detect explicit category override like "put coffee in food" -> category Food, note "Coffee"
-  const override = extractExplicitCategoryOverride(trimmed);
-  const workingText = override.cleanedText || trimmed;
+  const override = extractExplicitCategoryOverride(baseText);
+  const workingText = override.cleanedText || baseText;
 
   const { amount, cleaned } = extractAmount(workingText);
   if (amount === null || amount <= 0) return null;
 
   const type: TransactionType = 'expense';
-  const category =
+  let category =
     override.category ?? detectCategory(workingText, type, currencyCode, history);
+  // Smart policy / insurance routing: "policy kid" / "kid insurance" -> Kids; "health insurance" -> Health; else Bills
+  if (!override.category && /\b(polic(?:y|ies)|lic|term\s+plan|life\s+insurance|insurance)\b/i.test(workingText)) {
+    if (/\b(health|medical|hospital|mediclaim)\b/i.test(workingText)) {
+      category = 'Health';
+    } else if (/\b(kids?|child(?:ren)?|baby|son|daughter)\b/i.test(workingText)) {
+      category = 'Kids';
+    } else {
+      category = 'Bills';
+    }
+  }
   const paymentMode = detectPaymentMode(workingText);
-  const ownDate = detectDateISO(trimmed);
+  const ownDate = detectDateISO(baseText);
   const hasExplicitDate = /\b(yesterday|last night|kal|ayer|day before yesterday|parso|parson|today|aaj|hoy|days?\s+ago|this\s+month|on\s+(?:the\s+)?\d{1,2}(?:st|nd|rd|th)|last\s+(?:sun|sunday|mon|monday|tue|tues|tuesday|wed|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday)|jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december)\b/i.test(
-    trimmed
+    baseText
   );
   const date = hasExplicitDate ? ownDate : inheritedDateISO ?? ownDate;
   const { note, aliasMatch, hadExtraDetails } = buildCleanNoteWithMeta(
@@ -834,6 +882,7 @@ function parseSingleSegment(
     category,
     paymentMode,
     note,
+    ...(memoExtract.memo ? { memo: memoExtract.memo } : {}),
     date,
     rawText: segmentText.trim(),
     aliasMatch,
@@ -1277,12 +1326,14 @@ const CATEGORY_DISPLAY_TERMS: Record<CategoryId, string[]> = {
 };
 
 function matchSingleSearchToken(
-  tx: { note: string; category: CategoryId; paymentMode?: PaymentMode; amount: number },
+  tx: { note: string; memo?: string; category: CategoryId; paymentMode?: PaymentMode; amount: number },
   token: string,
   allowCategoryFallback: boolean
 ): SearchMatchTier {
   const noteLower = tx.note.toLowerCase();
   const noteWords = noteLower.split(/[\s,&/-]+/).filter(Boolean);
+  const memoLower = (tx.memo ?? '').toLowerCase();
+  const memoWords = memoLower.split(/[\s,&/-]+/).filter(Boolean);
   const modeLower = (tx.paymentMode ?? '').toLowerCase();
 
   // Numeric amount match for standalone numeric tokens (e.g. "205")
@@ -1292,8 +1343,11 @@ function matchSingleSearchToken(
       : 'none';
   }
 
-  // Direct word-start match on note, payment mode, or explicit category name/label
+  // Direct word-start match on note, optional memo/tag, payment mode, or explicit category name/label
   if (noteLower.startsWith(token) || noteWords.some((w) => w.startsWith(token))) {
+    return 'direct';
+  }
+  if (memoLower && (memoLower.startsWith(token) || memoWords.some((w) => w.startsWith(token)))) {
     return 'direct';
   }
   if (
@@ -1377,6 +1431,7 @@ function matchesTimeFilter(
 export function classifySearchMatch(
   tx: {
     note: string;
+    memo?: string;
     category: CategoryId;
     paymentMode?: PaymentMode;
     amount: number;
@@ -1513,6 +1568,7 @@ export function classifySearchMatch(
 export function smartSearchMatches(
   tx: {
     note: string;
+    memo?: string;
     category: CategoryId;
     paymentMode?: PaymentMode;
     amount: number;

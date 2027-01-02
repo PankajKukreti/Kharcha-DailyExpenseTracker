@@ -212,6 +212,10 @@ function buildExpensePayload(uid: string, tx: Transaction): Record<string, unkno
   if (tx.paymentMode && VALID_PAYMENT_MODES.has(tx.paymentMode)) {
     payload.paymentMode = tx.paymentMode;
   }
+  const trimmedMemo = typeof tx.memo === 'string' ? tx.memo.trim().slice(0, 120) : '';
+  if (trimmedMemo) {
+    payload.memo = trimmedMemo;
+  }
   return payload;
 }
 
@@ -384,6 +388,9 @@ export async function fetchCloudSnapshot(uid: string): Promise<{
             ? (d.paymentMode as PaymentMode)
             : undefined,
           note: typeof d.note === 'string' ? d.note : 'Expense',
+          ...(typeof d.memo === 'string' && d.memo.trim()
+            ? { memo: d.memo.trim().slice(0, 120) }
+            : {}),
           date: d.date,
           createdAt: typeof d.createdAt === 'number' ? d.createdAt : Date.now(),
         });
@@ -665,6 +672,9 @@ export function subscribeToCloudExpenses(
               ? (d.paymentMode as PaymentMode)
               : undefined,
             note: typeof d.note === 'string' ? d.note : 'Expense',
+            ...(typeof d.memo === 'string' && d.memo.trim()
+              ? { memo: d.memo.trim().slice(0, 120) }
+              : {}),
             date: d.date,
             createdAt: typeof d.createdAt === 'number' ? d.createdAt : Date.now(),
           });

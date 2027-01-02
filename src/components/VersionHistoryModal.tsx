@@ -1,5 +1,5 @@
 import { History, Sparkles } from 'lucide-react';
-import { FUTURE_LIST, VERSION_HISTORY } from '../data/versionHistory';
+import { formatBuildDateTime, FUTURE_LIST, VERSION_HISTORY } from '../data/versionHistory';
 import { SheetShell } from './SheetShell';
 
 interface VersionHistoryModalProps {
@@ -11,7 +11,7 @@ export function VersionHistoryModal({ onClose }: VersionHistoryModalProps) {
     <SheetShell
       ariaLabel="Version history and future list"
       title="Version History"
-      subtitle={`Current: v${__APP_VERSION__} · Updated ${__BUILD_DATE__}`}
+      subtitle={`Current: v${__APP_VERSION__} · Updated ${formatBuildDateTime()}`}
       icon={<History className="h-4 w-4" />}
       zIndexClass="z-[80]"
       onClose={onClose}
